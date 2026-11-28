@@ -129,7 +129,12 @@ class AssignmentWorkspacePage extends StatelessWidget {
                   textDirection: TextDirection.rtl,
                 ),
               )
-            : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            : Column(
+                children: [
+                  if (supervisorMode && projectIds.isNotEmpty)
+                    _LinkedProjectsHeader(projectIds: projectIds),
+                  Expanded(
+                    child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                 stream: assignmentsStream(),
                 builder: (
                   context,
@@ -341,46 +346,8 @@ class AssignmentWorkspacePage extends StatelessWidget {
                               context,
                               detailsSnapshot,
                             ) {
-                              // =================================================
-                              // تحميل التفاصيل
-                              // =================================================
-
-                              if (detailsSnapshot.connectionState ==
-                                  ConnectionState.waiting) {
-                                return const Card(
-                                  margin: EdgeInsets.only(
-                                    bottom: 15,
-                                  ),
-                                  child: Padding(
-                                    padding: EdgeInsets.all(25),
-                                    child: Center(
-                                      child: CircularProgressIndicator(),
-                                    ),
-                                  ),
-                                );
-                              }
-
-                              // =================================================
-                              // خطأ في التفاصيل
-                              // =================================================
-
-                              if (detailsSnapshot.hasError) {
-                                return Card(
-                                  margin: const EdgeInsets.only(
-                                    bottom: 15,
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(16),
-                                    child: Text(
-                                      'حدث خطأ أثناء تحميل تفاصيل البند:\n'
-                                      '${detailsSnapshot.error}',
-                                      textAlign: TextAlign.center,
-                                      textDirection: TextDirection.rtl,
-                                    ),
-                                  ),
-                                );
-                              }
-
+                              // لا نؤخر عرض البند حتى تصل تفاصيله؛
+                              // تُحدّث البطاقة تلقائيًا عند وصولها.
                               // =================================================
                               // بيانات التفاصيل
                               // =================================================
@@ -394,7 +361,13 @@ class AssignmentWorkspacePage extends StatelessWidget {
 
                               return _AssignmentItemCard(
                                 data: itemData,
+                                projectId: itemProjectId,
                                 detailsData: detailsData,
+                                detailsStatus: detailsSnapshot.hasError
+                                    ? 'تعذر تحميل تفاصيل الكميات المخططة'
+                                    : !detailsSnapshot.hasData
+                                        ? 'جاري تحميل تفاصيل الكميات المخططة...'
+                                        : null,
                                 formatNumber: formatNumber,
                                 toDouble: toDouble,
                                 supervisorMode: supervisorMode,
@@ -419,8 +392,75 @@ class AssignmentWorkspacePage extends StatelessWidget {
                     },
                   );
                 },
+                    ),
+                  ),
+                ],
               ),
       ),
+    );
+  }
+}
+
+/// أسماء المشاريع المرتبطة تظهر حتى قبل تحميل الإسنادات أو عند عدم وجودها.
+class _LinkedProjectsHeader extends StatelessWidget {
+  const _LinkedProjectsHeader({required this.projectIds});
+  final List<String> projectIds;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      color: Theme.of(context).colorScheme.primaryContainer,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('المشاريع المرتبطة', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: projectIds.toSet().map((id) => Padding(
+                padding: const EdgeInsetsDirectional.only(end: 14),
+                child: _ProjectName(projectId: id),
+              )).toList(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// الاسم الحالي من المشروع، مع اسم البند المحفوظ كبديل أثناء التحميل.
+class _ProjectName extends StatelessWidget {
+  const _ProjectName({required this.projectId, this.fallback});
+  final String projectId;
+  final String? fallback;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance.collection('projects').doc(projectId).snapshots(),
+      builder: (context, snapshot) {
+        final savedName = (fallback ?? '').trim();
+        final currentName = (snapshot.data?.data()?['name'] ?? '').toString().trim();
+        final String name;
+        if (snapshot.hasData && !snapshot.data!.exists) {
+          name = 'المشروع غير متاح';
+        } else if (currentName.isNotEmpty) {
+          name = currentName;
+        } else if (savedName.isNotEmpty) {
+          name = savedName;
+        } else if (snapshot.hasError) {
+          name = 'تعذر تحميل اسم المشروع';
+        } else if (!snapshot.hasData) {
+          name = 'جاري تحميل اسم المشروع...';
+        } else {
+          name = 'المشروع غير متاح';
+        }
+        return Text('المشروع: $name', style: TextStyle(color: Colors.grey.shade700, fontSize: 13));
+      },
     );
   }
 }
@@ -431,7 +471,9 @@ class AssignmentWorkspacePage extends StatelessWidget {
 
 class _AssignmentItemCard extends StatelessWidget {
   final Map<String, dynamic> data;
+  final String projectId;
   final Map<String, dynamic> detailsData;
+  final String? detailsStatus;
   final String Function(dynamic) formatNumber;
   final double Function(dynamic) toDouble;
   final bool supervisorMode;
@@ -440,7 +482,9 @@ class _AssignmentItemCard extends StatelessWidget {
 
   const _AssignmentItemCard({
     required this.data,
+    required this.projectId,
     required this.detailsData,
+    this.detailsStatus,
     required this.formatNumber,
     required this.toDouble,
     required this.supervisorMode,
@@ -558,6 +602,13 @@ class _AssignmentItemCard extends StatelessWidget {
                           ),
                           textDirection: TextDirection.rtl,
                         ),
+                        if (supervisorMode) ...[
+                          const SizedBox(height: 4),
+                          _ProjectName(
+                            projectId: projectId,
+                            fallback: data['projectName']?.toString(),
+                          ),
+                        ],
                         if (typeName.isNotEmpty) ...[
                           const SizedBox(height: 4),
                           Text(
@@ -658,6 +709,9 @@ class _AssignmentItemCard extends StatelessWidget {
               // الكميات المخططة (من مدير المشروع)
               // =================================================
 
+              if (detailsStatus != null)
+                Text(detailsStatus!, style: TextStyle(color: Colors.grey.shade700))
+              else ...[
               const Text(
                 'الكميات المخططة من مدير المشروع',
                 style: TextStyle(
@@ -702,6 +756,7 @@ class _AssignmentItemCard extends StatelessWidget {
                 icon: Icons.oil_barrel,
               ),
 
+              ],
               const SizedBox(height: 18),
 
               // =================================================
