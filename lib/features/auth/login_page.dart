@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
+import '../../firebase_options.dart';
 
 import '../admin/admin_page.dart';
 import 'role_route.dart';
@@ -20,13 +21,13 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   // ============================================================
-  // Firebase
+  // Firebase (تهيئة كسولة حتى لا تؤخر رسم الصفحة الأولى)
   // ============================================================
 
-  final FirebaseAuth _auth =
+  FirebaseAuth get _auth =>
       FirebaseAuth.instance;
 
-  final FirebaseFirestore _firestore =
+  FirebaseFirestore get _firestore =>
       FirebaseFirestore.instance;
 
   // ============================================================
@@ -162,6 +163,8 @@ class _LoginPageState extends State<LoginPage> {
     });
 
     try {
+      await ensureFirebaseInitialized();
+
       // ========================================================
       // تحديد بريد Firebase Authentication
       // ========================================================
@@ -650,13 +653,24 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                 ),
               ),
+              clipBehavior:
+                  Clip.antiAlias,
               child:
-                  const Icon(
-                Icons
-                    .account_tree_rounded,
-                color:
-                    Colors.white,
-                size: 46,
+                  Image.asset(
+                'assets/icon/network.png',
+                fit: BoxFit.cover,
+                errorBuilder: (
+                  _,
+                  __,
+                  ___,
+                ) =>
+                    const Icon(
+                  Icons
+                      .account_tree_rounded,
+                  color:
+                      Colors.white,
+                  size: 46,
+                ),
               ),
             ),
 
@@ -810,13 +824,24 @@ class _LoginPageState extends State<LoginPage> {
               ),
             ],
           ),
+          clipBehavior:
+              Clip.antiAlias,
           child:
-              const Icon(
-            Icons
-                .account_tree_rounded,
-            color:
-                Colors.white,
-            size: 46,
+              Image.asset(
+            'assets/icon/network.png',
+            fit: BoxFit.cover,
+            errorBuilder: (
+              _,
+              __,
+              ___,
+            ) =>
+                const Icon(
+              Icons
+                  .account_tree_rounded,
+              color:
+                  Colors.white,
+              size: 46,
+            ),
           ),
         ),
 

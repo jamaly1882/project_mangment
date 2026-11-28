@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../firebase_options.dart';
 import 'login_page.dart';
 import 'role_route.dart';
 
@@ -27,6 +28,8 @@ class _SplashPageState extends State<SplashPage> {
 
   Future<void> _checkUser() async {
     try {
+      await ensureFirebaseInitialized();
+
       final auth = FirebaseAuth.instance;
       final firestore = FirebaseFirestore.instance;
 

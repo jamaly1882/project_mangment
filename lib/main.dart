@@ -1,46 +1,26 @@
-import 'package:firebase_core/firebase_core.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
-import 'firebase_options.dart';
 import 'features/auth/login_page.dart';
+import 'firebase_options.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
-  try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
+  // نبدأ تهيئة Firebase في الخلفية فوراً ونعرض واجهة التطبيق مباشرة
+  // دون انتظار حتى تظهر الصفحة الأولى بأقصى سرعة.
+  unawaited(
+    ensureFirebaseInitialized().catchError((Object e, StackTrace stackTrace) {
+      debugPrint('================================');
+      debugPrint('FIREBASE INITIALIZATION ERROR');
+      debugPrint('$e');
+      debugPrint('$stackTrace');
+      debugPrint('================================');
+    }),
+  );
 
-    runApp(const MyApp());
-  } catch (e, stackTrace) {
-    debugPrint('================================');
-    debugPrint('FIREBASE INITIALIZATION ERROR');
-    debugPrint('$e');
-    debugPrint('$stackTrace');
-    debugPrint('================================');
-
-    runApp(
-      MaterialApp(
-        debugShowCheckedModeBanner: false,
-        locale: const Locale('ar'),
-        home: Directionality(
-          textDirection: TextDirection.rtl,
-          child: Scaffold(
-            body: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Text(
-                  'خطأ في تهيئة Firebase:\n\n$e',
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  runApp(const MyApp());
 }
 
 class MyApp extends StatelessWidget {
@@ -52,10 +32,10 @@ class MyApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
 
       // =====================================================
-      // معلومات التطبيق
+      // معلومات التطبيق وعنوان الرابط
       // =====================================================
 
-      title: 'نظام إدارة المشاريع',
+      title: 'نظام ادارة مشاريع',
 
       // =====================================================
       // اللغة العربية
@@ -75,11 +55,13 @@ class MyApp extends StatelessWidget {
       },
 
       // =====================================================
-      // Theme
+      // Theme — استخدام الخط العربي المحلي لمنع تأخير جلب خطوط خارجية
       // =====================================================
 
       theme: ThemeData(
         useMaterial3: true,
+        fontFamily: 'NotoKufiArabic',
+        fontFamilyFallback: const <String>['Roboto'],
 
         // الاتجاه الافتراضي للنصوص
         textTheme: const TextTheme(
@@ -119,7 +101,7 @@ class MyApp extends StatelessWidget {
         // Input
         // ===================================================
 
-        inputDecorationTheme: InputDecorationTheme(
+        inputDecorationTheme: const InputDecorationTheme(
           filled: true,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.all(
@@ -145,16 +127,14 @@ class MyApp extends StatelessWidget {
         // Elevated Button
         // ===================================================
 
-        elevatedButtonTheme:
-            ElevatedButtonThemeData(
+        elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
             minimumSize: const Size(
               double.infinity,
               50,
             ),
             shape: RoundedRectangleBorder(
-              borderRadius:
-                  BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(12),
             ),
           ),
         ),
@@ -167,8 +147,7 @@ class MyApp extends StatelessWidget {
           elevation: 1,
           margin: EdgeInsets.zero,
           shape: RoundedRectangleBorder(
-            borderRadius:
-                BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(14),
           ),
         ),
       ),

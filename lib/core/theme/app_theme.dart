@@ -15,6 +15,8 @@ class AppTheme {
 
   static ThemeData lightTheme = ThemeData(
     useMaterial3: true,
+    fontFamily: 'NotoKufiArabic',
+    fontFamilyFallback: const <String>['Roboto'],
 
     colorScheme: ColorScheme.fromSeed(
       seedColor: AppColors.primary,
@@ -135,6 +137,8 @@ class AppTheme {
 
   static ThemeData darkTheme = ThemeData(
     useMaterial3: true,
+    fontFamily: 'NotoKufiArabic',
+    fontFamilyFallback: const <String>['Roboto'],
 
     colorScheme: ColorScheme.fromSeed(
       seedColor: AppColors.primary,

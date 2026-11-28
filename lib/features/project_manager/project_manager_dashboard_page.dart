@@ -50,15 +50,18 @@ class ProjectManagerDashboardPage extends StatelessWidget {
   // =============================================================
 
   Future<int> countItems() async {
-    final snapshot = await firestore
-        .collection('items')
-        .where(
+    final query = firestore.collection('items').where(
           'projectId',
           isEqualTo: projectId,
-        )
-        .get();
+        );
 
-    return snapshot.size;
+    try {
+      final aggregate = await query.count().get();
+      return aggregate.count ?? 0;
+    } catch (_) {
+      final snapshot = await query.get();
+      return snapshot.size;
+    }
   }
 
   // =============================================================

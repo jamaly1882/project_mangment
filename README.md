@@ -1,6 +1,6 @@
-# azal
+# نظام ادارة مشاريع
 
-A new Flutter project.
+منصة متكاملة لإدارة المشاريع والبنود والتنفيذ والحسابات (Flutter + Firebase).
 
 ## Getting Started
 

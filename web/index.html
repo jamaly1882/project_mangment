@@ -1,38 +1,165 @@
 <!DOCTYPE html>
-<html>
+<html lang="ar" dir="rtl">
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+  <meta name="description" content="نظام ادارة مشاريع - منصة متكاملة لإدارة المشاريع والبنود والتنفيذ والحسابات">
+  <meta name="application-name" content="نظام ادارة مشاريع">
+  <meta name="theme-color" content="#1565C0">
+
+  <!-- Open Graph / WhatsApp / Telegram Link Preview -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="نظام ادارة مشاريع">
+  <meta property="og:site_name" content="نظام ادارة مشاريع">
+  <meta property="og:description" content="منصة متكاملة لإدارة المشاريع والبنود والتنفيذ والحسابات">
+  <meta property="og:image" content="icons/Icon-512.png">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="نظام ادارة مشاريع">
+  <meta name="twitter:description" content="منصة متكاملة لإدارة المشاريع والبنود والتنفيذ والحسابات">
+  <meta name="twitter:image" content="icons/Icon-512.png">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="azal">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="نظام ادارة مشاريع">
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/Icon-192.png">
 
   <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png"/>
+  <link rel="shortcut icon" type="image/png" href="favicon.png"/>
 
-  <title>azal</title>
+  <!-- Preconnect to Firebase endpoints & preload Arabic fonts for faster startup -->
+  <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+  <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
+  <link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin>
+  <link rel="preload" href="assets/assets/fonts/NotoKufiArabic-Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="assets/assets/fonts/NotoKufiArabic-Bold.ttf" as="font" type="font/ttf" crossorigin>
+
+  <title>نظام ادارة مشاريع</title>
   <link rel="manifest" href="manifest.json">
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #F5F7FA;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+      direction: rtl;
+    }
+
+    #app-splash {
+      position: fixed;
+      inset: 0;
+      z-index: 999999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #0D47A1 0%, #1565C0 55%, #1E88E5 100%);
+      color: #FFFFFF;
+      text-align: center;
+      padding: 24px;
+      transition: opacity 0.28s ease-out, visibility 0.28s ease-out;
+    }
+
+    #app-splash.splash-hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .splash-icon-box {
+      width: 96px;
+      height: 96px;
+      border-radius: 24px;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      margin-bottom: 20px;
+    }
+
+    .splash-icon-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .splash-title {
+      font-size: 26px;
+      font-weight: 700;
+      margin: 0 0 8px 0;
+      letter-spacing: 0.2px;
+    }
+
+    .splash-subtitle {
+      font-size: 14px;
+      color: rgba(255, 255, 255, 0.85);
+      margin: 0 0 28px 0;
+    }
+
+    .splash-progress {
+      width: 180px;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.22);
+      border-radius: 999px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .splash-progress-bar {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 45%;
+      background: #FFFFFF;
+      border-radius: 999px;
+      animation: splashSlide 1.1s infinite ease-in-out;
+    }
+
+    @keyframes splashSlide {
+      0% { right: -45%; }
+      100% { right: 100%; }
+    }
+  </style>
 </head>
 <body>
+  <div id="app-splash" role="status" aria-label="جاري تحميل نظام ادارة مشاريع">
+    <div class="splash-icon-box">
+      <img src="icons/Icon-192.png" alt="نظام ادارة مشاريع">
+    </div>
+    <h1 class="splash-title">نظام ادارة مشاريع</h1>
+    <p class="splash-subtitle">منصة متكاملة لإدارة المشاريع والبنود والتنفيذ والحسابات</p>
+    <div class="splash-progress">
+      <div class="splash-progress-bar"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      function hideSplash() {
+        var el = document.getElementById('app-splash');
+        if (!el || el.classList.contains('splash-hidden')) return;
+        el.classList.add('splash-hidden');
+        setTimeout(function () {
+          if (el && el.parentNode) {
+            el.parentNode.removeChild(el);
+          }
+        }, 320);
+      }
+
+      window.addEventListener('flutter-first-frame', hideSplash, { once: true });
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

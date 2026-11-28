@@ -60,8 +60,13 @@ class _AdminPageState extends State<AdminPage> {
   }
 
   Future<int> _count(String collection) async {
-    final snapshot = await _firestore.collection(collection).get();
-    return snapshot.size;
+    try {
+      final aggregate = await _firestore.collection(collection).count().get();
+      return aggregate.count ?? 0;
+    } catch (_) {
+      final snapshot = await _firestore.collection(collection).get();
+      return snapshot.size;
+    }
   }
 
   Future<void> _refresh() async {
