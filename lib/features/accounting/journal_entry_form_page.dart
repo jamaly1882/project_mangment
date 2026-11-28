@@ -158,7 +158,7 @@ class _JournalEntryFormPageState extends State<JournalEntryFormPage> {
     return _buildLines().fold<double>(0, (sum, line) => sum + line.credit);
   }
 
-  double get _difference => _totalDebit - _totalCredit;
+ 
 
   bool get _allLinesFilled {
     if (_lines.length < 2) return false;
@@ -172,7 +172,7 @@ class _JournalEntryFormPageState extends State<JournalEntryFormPage> {
     return true;
   }
 
-  bool get _isBalanced => _allLinesFilled && _difference.abs() < 0.005;
+ 
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
