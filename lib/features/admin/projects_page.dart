@@ -5,7 +5,37 @@ import '../../core/services/project_cost_sync.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
+import '../../core/utils/project_statistics.dart';
 import '../../core/widgets/app_widgets.dart';
+
+/// Deletes only the project document. Related records are not removed by Firestore.
+Future<bool> confirmDeleteProject(
+  BuildContext context,
+  String projectId,
+  Map<String, dynamic> data,
+) async {
+  final name = data['name']?.toString() ?? 'هذا المشروع';
+  final confirmed = await AppWidgets.showConfirmDialog(
+    context: context,
+    title: 'حذف المشروع',
+    message: 'هل أنت متأكد من حذف المشروع "$name"؟\n\n'
+        'سيُحذف سجل المشروع فقط، ولن تُحذف البنود أو المستخدمون أو البيانات المرتبطة به. '
+        'يمكنك تعطيل المشروع بدلاً من حذفه.',
+    confirmText: 'حذف',
+    cancelText: 'إلغاء',
+    danger: true,
+  );
+  if (!confirmed || !context.mounted) return false;
+  try {
+    await FirebaseFirestore.instance.collection('projects').doc(projectId).delete();
+    if (context.mounted) AppWidgets.showSuccess(context, 'تم حذف المشروع');
+    return true;
+  } catch (e) {
+    debugPrint('Delete project error: $e');
+    if (context.mounted) AppWidgets.showError(context, 'حدث خطأ أثناء حذف المشروع');
+    return false;
+  }
+}
 
 class ProjectsPage extends StatefulWidget {
   const ProjectsPage({
@@ -25,20 +55,20 @@ class _ProjectsPageState extends State<ProjectsPage> {
 
   String _searchText = '';
 
-  int _totalProjects = 0;
-  int _activeProjects = 0;
-  int _inactiveProjects = 0;
-  int _withoutManager = 0;
+  // Both the list and the counters use the same live subscription.
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _projectSnapshots;
 
-  bool _loadingStats = true;
+  Stream<QuerySnapshot<Map<String, dynamic>>> _createProjectSnapshots() =>
+      _firestore.collection('projects').snapshots().asBroadcastStream(
+        onCancel: (subscription) => subscription.cancel(),
+      );
 
   @override
   void initState() {
     super.initState();
 
     _searchController.addListener(_onSearchChanged);
-
-    _loadStats();
+    _projectSnapshots = _createProjectSnapshots();
   }
 
   @override
@@ -105,66 +135,13 @@ class _ProjectsPageState extends State<ProjectsPage> {
   // الإحصائيات
   // ============================================================
 
-  Future<void> _loadStats() async {
-    if (mounted) {
-      setState(() {
-        _loadingStats = true;
-      });
-    }
-
+  Future<void> _refreshProjects() async {
     try {
-      final snapshot =
-          await _firestore
-              .collection('projects')
-              .get();
-
-      int total = 0;
-      int active = 0;
-      int inactive = 0;
-      int withoutManager = 0;
-
-      for (final doc in snapshot.docs) {
-        final data = doc.data();
-
-        total++;
-
-        if (data['status'] == 'active') {
-          active++;
-        } else {
-          inactive++;
-        }
-
-        final managerId = data['managerId'];
-
-        if (managerId == null ||
-            managerId.toString().trim().isEmpty) {
-          withoutManager++;
-        }
-      }
-
-      if (!mounted) return;
-
-      setState(() {
-        _totalProjects = total;
-        _activeProjects = active;
-        _inactiveProjects = inactive;
-        _withoutManager = withoutManager;
-        _loadingStats = false;
-      });
-    } catch (e, stackTrace) {
-      debugPrint(
-        'Load projects stats error: $e',
-      );
-
-      debugPrint(
-        stackTrace.toString(),
-      );
-
-      if (!mounted) return;
-
-      setState(() {
-        _loadingStats = false;
-      });
+      // Normal updates arrive through the listener; only an explicit pull
+      // requests the server again.
+      await _firestore.collection('projects').get(const GetOptions(source: Source.server));
+    } catch (e) {
+      if (mounted) AppWidgets.showError(context, 'تعذر تحديث المشاريع. تحقق من الاتصال.');
     }
   }
 
@@ -177,13 +154,9 @@ class _ProjectsPageState extends State<ProjectsPage> {
       context: context,
       barrierDismissible: false,
       builder: (_) {
-        return const _ProjectFormDialog();
+        return const ProjectFormDialog();
       },
     );
-
-    if (!mounted) return;
-
-    await _loadStats();
   }
 
   // ============================================================
@@ -198,16 +171,12 @@ class _ProjectsPageState extends State<ProjectsPage> {
       context: context,
       barrierDismissible: false,
       builder: (_) {
-        return _ProjectFormDialog(
+        return ProjectFormDialog(
           projectId: projectId,
           existingData: data,
         );
       },
     );
-
-    if (!mounted) return;
-
-    await _loadStats();
   }
 
   // ============================================================
@@ -261,7 +230,6 @@ class _ProjectsPageState extends State<ProjectsPage> {
             : 'تم تفعيل المشروع',
       );
 
-      await _loadStats();
     } catch (e, stackTrace) {
       debugPrint(
         'Toggle project error: $e',
@@ -288,54 +256,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
     String projectId,
     Map<String, dynamic> data,
   ) async {
-    final projectName =
-        data['name']?.toString() ??
-            'هذا المشروع';
-
-    final confirmed =
-        await AppWidgets.showConfirmDialog(
-      context: context,
-      title: 'حذف المشروع',
-      message:
-          'هل أنت متأكد من حذف المشروع "$projectName"؟\n\n'
-          'يفضل تعطيل المشروع بدلًا من حذفه إذا كان يحتوي على بيانات مرتبطة.',
-      confirmText: 'حذف',
-      cancelText: 'إلغاء',
-      danger: true,
-    );
-
-    if (!confirmed) return;
-
-    try {
-      await _firestore
-          .collection('projects')
-          .doc(projectId)
-          .delete();
-
-      if (!mounted) return;
-
-      AppWidgets.showSuccess(
-        context,
-        'تم حذف المشروع',
-      );
-
-      await _loadStats();
-    } catch (e, stackTrace) {
-      debugPrint(
-        'Delete project error: $e',
-      );
-
-      debugPrint(
-        stackTrace.toString(),
-      );
-
-      if (!mounted) return;
-
-      AppWidgets.showError(
-        context,
-        'حدث خطأ أثناء حذف المشروع',
-      );
-    }
+    await confirmDeleteProject(context, projectId, data);
   }
 
   // ============================================================
@@ -435,17 +356,11 @@ class _ProjectsPageState extends State<ProjectsPage> {
 
               Expanded(
                 child: RefreshIndicator(
-                  onRefresh: _loadStats,
+                  onRefresh: _refreshProjects,
                   child: StreamBuilder<
                       QuerySnapshot<
                           Map<String, dynamic>>>(
-                    stream: _firestore
-                        .collection('projects')
-                        .orderBy(
-                          'createdAt',
-                          descending: true,
-                        )
-                        .snapshots(),
+                    stream: _projectSnapshots,
                     builder: (
                       context,
                       snapshot,
@@ -467,7 +382,9 @@ class _ProjectsPageState extends State<ProjectsPage> {
                           message:
                               'حدث خطأ أثناء تحميل المشاريع',
                           onRetry: () {
-                            setState(() {});
+                            setState(() {
+                              _projectSnapshots = _createProjectSnapshots();
+                            });
                           },
                         );
                       }
@@ -482,7 +399,14 @@ class _ProjectsPageState extends State<ProjectsPage> {
                             doc.data(),
                           );
                         },
-                      ).toList();
+                      ).toList()
+                        ..sort((a, b) {
+                          final aDate = a.data()['createdAt'];
+                          final bDate = b.data()['createdAt'];
+                          final aMillis = aDate is Timestamp ? aDate.millisecondsSinceEpoch : 0;
+                          final bMillis = bDate is Timestamp ? bDate.millisecondsSinceEpoch : 0;
+                          return bMillis.compareTo(aMillis);
+                        });
 
                       if (docs.isEmpty) {
                         return const AppEmpty(
@@ -573,7 +497,14 @@ class _ProjectsPageState extends State<ProjectsPage> {
   // ============================================================
 
   Widget _buildStatistics() {
-    if (_loadingStats) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _projectSnapshots,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Text('تعذر تحميل إحصاءات المشاريع');
+        }
+        final docs = snapshot.data?.docs;
+        if (docs == null) {
       return AppResponsiveGrid(
         minItemWidth: 220,
         spacing: 16,
@@ -606,35 +537,38 @@ class _ProjectsPageState extends State<ProjectsPage> {
       );
     }
 
-    return AppResponsiveGrid(
+        final stats = ProjectStatistics.fromProjects(docs.map((doc) => doc.data()));
+        return AppResponsiveGrid(
       minItemWidth: 220,
       spacing: 16,
       children: [
         AppStatCard(
           title: 'إجمالي المشاريع',
-          value: '$_totalProjects',
+          value: '${stats.total}',
           icon: Icons.business,
           color: AppColors.primary,
         ),
         AppStatCard(
           title: 'المشاريع النشطة',
-          value: '$_activeProjects',
+          value: '${stats.active}',
           icon: Icons.check_circle,
           color: AppColors.success,
         ),
         AppStatCard(
           title: 'المشاريع المعطلة',
-          value: '$_inactiveProjects',
+          value: '${stats.inactive}',
           icon: Icons.pause_circle,
           color: AppColors.warning,
         ),
         AppStatCard(
           title: 'بدون مدير',
-          value: '$_withoutManager',
+          value: '${stats.withoutManager}',
           icon: Icons.person_off,
           color: AppColors.danger,
         ),
       ],
+    );
+      },
     );
   }
 }
@@ -1246,24 +1180,25 @@ class _ProjectCardState
 // نموذج إضافة / تعديل المشروع
 // ==================================================================
 
-class _ProjectFormDialog
+class ProjectFormDialog
     extends StatefulWidget {
   final String? projectId;
   final Map<String, dynamic>?
       existingData;
 
-  const _ProjectFormDialog({
+  const ProjectFormDialog({
+    super.key,
     this.projectId,
     this.existingData,
   });
 
   @override
-  State<_ProjectFormDialog> createState() =>
+  State<ProjectFormDialog> createState() =>
       _ProjectFormDialogState();
 }
 
 class _ProjectFormDialogState
-    extends State<_ProjectFormDialog> {
+    extends State<ProjectFormDialog> {
   final FirebaseFirestore _firestore =
       FirebaseFirestore.instance;
 
@@ -1661,23 +1596,11 @@ class _ProjectFormDialogState
 
       if (!mounted) return;
 
+      AppWidgets.showSuccess(
+        context,
+        _isEditing ? 'تم تعديل المشروع بنجاح' : 'تمت إضافة المشروع بنجاح',
+      );
       Navigator.of(context).pop();
-
-      // ========================================================
-      // ملاحظة:
-      // نعرض الرسالة بعد إغلاق Dialog.
-      // ========================================================
-
-      Future.microtask(() {
-        if (!mounted) return;
-
-        AppWidgets.showSuccess(
-          context,
-          _isEditing
-              ? 'تم تعديل المشروع بنجاح'
-              : 'تمت إضافة المشروع بنجاح',
-        );
-      });
     } catch (e, stackTrace) {
       debugPrint(
         'SAVE PROJECT ERROR: $e',

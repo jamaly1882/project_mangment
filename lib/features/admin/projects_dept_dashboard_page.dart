@@ -1,31 +1,31 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/roles.dart';
+import '../../core/utils/project_statistics.dart';
 import 'department_users_page.dart';
 import 'item_band_page.dart';
 import 'material_page.dart' as materials;
 import 'project_managers_page.dart';
 import 'projects_page.dart';
 
-// ============================================================
-// لوحة مدير إدارة المشاريع
-// ============================================================
-//
-// قاعدة النظام: المشرف الرئيسي ينشئ مدير إدارة المشاريع فقط،
-// ومدير إدارة المشاريع من هنا:
-// • ينشئ المشروع ويدير المشاريع (ProjectsPage).
-// • ينشئ حسابات كل إدارته: مدير الجودة والتكلفة، مهندس
-//   المشروع (= مدير المشروع، مرتبطًا بمشروعه)، ومشرف
-//   المشروع — عبر صفحة «مستخدمي إدارة المشاريع»
-//   (DepartmentUsersPage بأدوار creatableBy)، إضافة إلى
-//   صفحة «مديرو المشاريع» التفصيلية الحالية لتعيين مدير
-//   لكل مشروع.
-// • يحدد البنود وأنواعها والمواد.
-// ============================================================
-
+/// لوحة مدير إدارة المشاريع، وتعرض البيانات المباشرة من Firestore.
 class ProjectsDeptDashboardPage extends StatelessWidget {
   const ProjectsDeptDashboardPage({super.key});
+
+  static const _ink = Color(0xFF17324D);
+  static const _blue = Color(0xFF1565C0);
+
+  void _push(BuildContext context, Widget page) {
+    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
+  }
+
+  DepartmentUsersPage _usersPage() => DepartmentUsersPage(
+        title: 'مستخدمو إدارة المشاريع',
+        subtitle: 'حسابات إدارتك فقط وربط المهندسين والمشرفين بمشاريعهم.',
+        roles: AppRoles.creatableBy(AppRoles.projectsDeptManager),
+      );
 
   Future<void> _logout(BuildContext context) async {
     await FirebaseAuth.instance.signOut();
@@ -33,153 +33,338 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
     Navigator.of(context).pushNamedAndRemoveUntil('/', (route) => false);
   }
 
-  void _push(BuildContext context, Widget page) {
-    Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => page),
-    );
-  }
-
-  Widget _tile(
-    BuildContext context, {
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-  }) {
-    return Card(
-      margin: const EdgeInsets.symmetric(vertical: 5),
-      child: ListTile(
-        leading: CircleAvatar(child: Icon(icon)),
-        title: Text(
-          title,
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-        subtitle: Text(subtitle),
-        trailing: const Icon(Icons.arrow_back_ios, size: 16),
-        onTap: onTap,
-      ),
-    );
-  }
-
-  Widget _section(String title) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 18, 4, 6),
-      child: Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: Text(
-          title,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
+        backgroundColor: const Color(0xFFF4F7FB),
         appBar: AppBar(
           title: const Text('إدارة المشاريع'),
-          centerTitle: true,
-          actions: <Widget>[
+          actions: [
             IconButton(
               tooltip: 'تسجيل الخروج',
-              icon: const Icon(Icons.logout),
               onPressed: () => _logout(context),
+              icon: const Icon(Icons.logout),
             ),
           ],
         ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
-          children: <Widget>[
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: <Widget>[
-                    const CircleAvatar(
-                      radius: 24,
-                      child: Icon(Icons.apartment, size: 26),
-                    ),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            'لوحة مدير إدارة المشاريع',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                            ),
-                          ),
-                          SizedBox(height: 4),
-                          Text(
-                            'تنشئ من هنا المشروع ومهندسه ومدير الجودة '
-                            'ومشرفي المشروع، وتحدد البنود وأنواعها والمواد. '
-                            'بقية الإدارات تنشئ مستخدميها من صفحاتها.',
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1100),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
+              children: [
+                _header(),
+                const SizedBox(height: 28),
+                _sectionHeader(
+                  context,
+                  title: 'المشاريع',
+                  subtitle: 'معاينة حتى 5 مشاريع؛ القائمة الكاملة في إدارة المشاريع',
+                  button: 'إدارة المشاريع',
+                  onPressed: () => _push(context, const ProjectsPage()),
                 ),
-              ),
-            ),
-            _section('المشاريع'),
-            _tile(
-              context,
-              icon: Icons.apartment_outlined,
-              title: 'المشاريع',
-              subtitle: 'إنشاء المشاريع وإدارتها (رقم المشروع وبياناته)',
-              onTap: () => _push(context, const ProjectsPage()),
-            ),
-            _section('مستخدمو إدارتك'),
-            _tile(
-              context,
-              icon: Icons.group_outlined,
-              title: 'مستخدمو إدارة المشاريع',
-              subtitle:
-                  'إنشاء مدير الجودة والتكلفة ومهندس المشروع ومشرف المشروع',
-              onTap: () => _push(
-                context,
-                DepartmentUsersPage(
-                  title: 'مستخدمو إدارة المشاريع',
-                  subtitle:
-                      'حسابات إدارتك فقط: كل دور بتبويبه، وربط المهندس '
-                      'بمشروعه والمشرف بمشاريعه.',
-                  roles: AppRoles.creatableBy(
-                    AppRoles.projectsDeptManager,
+                const SizedBox(height: 14),
+                StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  // الترتيب حسب المعرّف يشمل الوثائق القديمة التي تفتقد createdAt.
+                  stream: FirebaseFirestore.instance.collection('projects')
+                      .orderBy(FieldPath.documentId).limit(5).snapshots(),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) return _notice('تعذر تحميل المشاريع. تحقق من الاتصال والصلاحيات.', Icons.error_outline);
+                    if (!snapshot.hasData) return _loading();
+                    final projects = snapshot.data!.docs;
+                    if (projects.isEmpty) {
+                      return _notice('لا توجد مشاريع حتى الآن. أضف مشروعاً من صفحة إدارة المشاريع.', Icons.folder_open_outlined);
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ...projects.map((doc) => _projectCard(context, doc)),
+                        if (projects.length == 5)
+                          TextButton(
+                            onPressed: () => _push(context, const ProjectsPage()),
+                            child: const Text('عرض جميع المشاريع'),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+                _DeferredStatistics(
+                  label: 'عرض إحصاءات المشاريع',
+                  builder: (context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: FirebaseFirestore.instance.collection('projects').snapshots(),
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) return _notice('تعذر تحميل إحصاءات المشاريع.', Icons.error_outline);
+                      if (!snapshot.hasData) return _loading();
+                      final stats = ProjectStatistics.fromProjects(snapshot.data!.docs.map((doc) => doc.data()));
+                      return _stats(context, [
+                        _Stat('إجمالي المشاريع', '${stats.total}', Icons.folder_copy_outlined, _blue),
+                        _Stat('مشاريع نشطة', '${stats.active}', Icons.check_circle_outline, const Color(0xFF008A72)),
+                        _Stat('بدون مدير', '${stats.withoutManager}', Icons.person_search_outlined, const Color(0xFFD48A24)),
+                      ]);
+                    },
                   ),
                 ),
-              ),
+                const SizedBox(height: 28),
+                _sectionHeader(
+                  context,
+                  title: 'مستخدمو الإدارة',
+                  subtitle: 'معاينة حتى 5 حسابات؛ القائمة الكاملة في إدارة المستخدمين',
+                  button: 'إدارة المستخدمين',
+                  onPressed: () => _push(context, _usersPage()),
+                ),
+                const SizedBox(height: 14),
+                StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  // مفاتيح الأدوار الحالية والقديمة الشائعة؛ القائمة الكاملة
+                  // في صفحة المستخدمين تشمل أيضًا أي مفاتيح قديمة غير قياسية.
+                  stream: FirebaseFirestore.instance.collection('users').where(
+                    'role',
+                    whereIn: const [
+                      AppRoles.qualityCostManager,
+                      AppRoles.projectEngineer,
+                      AppRoles.projectSupervisor,
+                      AppRoles.projectManager,
+                      AppRoles.engineer,
+                      AppRoles.supervisor,
+                      AppRoles.driver,
+                    ],
+                  ).limit(5).snapshots(),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) return _notice('تعذر تحميل المستخدمين. تحقق من الاتصال والصلاحيات.', Icons.error_outline);
+                    if (!snapshot.hasData) return _loading();
+                    final users = snapshot.data!.docs;
+                    if (users.isEmpty) {
+                      return _notice('لا توجد حسابات في المعاينة. راجع إدارة المستخدمين للقائمة الكاملة.', Icons.group_outlined);
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ...users.map((doc) => _userCard(doc.data())),
+                        TextButton(
+                          onPressed: () => _push(context, _usersPage()),
+                          child: const Text('عرض جميع المستخدمين'),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+                _DeferredStatistics(
+                  label: 'عرض إحصاءات المستخدمين',
+                  builder: (context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: FirebaseFirestore.instance.collection('users').snapshots(),
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) return _notice('تعذر تحميل إحصاءات المستخدمين.', Icons.error_outline);
+                      if (!snapshot.hasData) return _loading();
+                      final roles = AppRoles.creatableBy(AppRoles.projectsDeptManager);
+                      final users = snapshot.data!.docs.where((doc) => roles.contains(AppRoles.normalize(doc.data()['role']?.toString()))).toList();
+                      return _stats(context, [
+                        _Stat('مستخدمو الإدارة', '${users.length}', Icons.people_outline, _blue),
+                        _Stat('حسابات نشطة', '${users.where((doc) => doc.data()['active'] != false).length}', Icons.verified_user_outlined, const Color(0xFF008A72)),
+                        _Stat('حسابات معطلة', '${users.where((doc) => doc.data()['active'] == false).length}', Icons.person_off_outlined, const Color(0xFFD48A24)),
+                      ]);
+                    },
+                  ),
+                ),
+                const SizedBox(height: 28),
+                const Text('أدوات الإدارة', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: _ink)),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    _tool(context, Icons.engineering_outlined, 'مديرو المشاريع', () => _push(context, const ProjectManagersPage())),
+                    _tool(context, Icons.list_alt_outlined, 'بنود العمل', () => _push(context, const ItemBandPage())),
+                    _tool(context, Icons.inventory_2_outlined, 'المواد', () => _push(context, const materials.MaterialPage())),
+                  ],
+                ),
+              ],
             ),
-            _tile(
-              context,
-              icon: Icons.engineering_outlined,
-              title: 'مديرو المشاريع (حسب المشروع)',
-              subtitle: 'الشاشة التفصيلية لتعيين مهندس (مدير) لكل مشروع',
-              onTap: () => _push(context, const ProjectManagersPage()),
-            ),
-            _section('البنود والمواد'),
-            _tile(
-              context,
-              icon: Icons.list_alt_outlined,
-              title: 'بنود العمل',
-              subtitle: 'تعريف بنود الأعمال وأنواع كل بند المستخدمة في المشاريع',
-              onTap: () => _push(context, const ItemBandPage()),
-            ),
-            _tile(
-              context,
-              icon: Icons.inventory_2_outlined,
-              title: 'المواد',
-              subtitle: 'مواد البناء وأنواعها وأسعارها',
-              onTap: () => _push(context, const materials.MaterialPage()),
-            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _header() => Container(
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [Color(0xFF103C68), Color(0xFF1769AA)]),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('نظرة عامة', style: TextStyle(color: Color(0xFFB5DAF8), fontWeight: FontWeight.bold)),
+            SizedBox(height: 8),
+            Text('لوحة مدير إدارة المشاريع', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 23)),
+            SizedBox(height: 8),
+            Text('كل ما تحتاجه لمتابعة المشاريع وفريق العمل في مكان واحد.', style: TextStyle(color: Color(0xFFD6E9F8), height: 1.6)),
           ],
         ),
+      );
+
+  Widget _sectionHeader(BuildContext context, {required String title, required String subtitle, required String button, required VoidCallback onPressed}) => Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 8,
+        children: [
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: _ink)),
+            const SizedBox(height: 4),
+            Text(subtitle, style: const TextStyle(color: Color(0xFF728195), fontSize: 12)),
+          ]),
+          TextButton.icon(onPressed: onPressed, icon: const Icon(Icons.arrow_back, size: 18), label: Text(button)),
+        ],
+      );
+
+  Widget _stats(BuildContext context, List<_Stat> stats) => LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = constraints.maxWidth < 500 ? 1 : 3;
+          final width = (constraints.maxWidth - (columns - 1) * 12) / columns;
+          return Wrap(spacing: 12, runSpacing: 12, children: stats.map((stat) => SizedBox(
+            width: width,
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: _cardDecoration(),
+              child: Row(children: [
+                Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: stat.color.withOpacity(.09), borderRadius: BorderRadius.circular(12)), child: Icon(stat.icon, color: stat.color)),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(stat.label, style: const TextStyle(color: Color(0xFF728195), fontSize: 12)),
+                  Text(stat.value, style: const TextStyle(color: _ink, fontWeight: FontWeight.bold, fontSize: 22)),
+                ])),
+              ]),
+            ),
+          )).toList());
+        },
+      );
+
+  Widget _projectCard(BuildContext context, QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data();
+    final active = (data['status'] ?? 'active') == 'active';
+    final location = [data['governorateName'], data['districtName']].where((v) => v != null && v.toString().trim().isNotEmpty).join(' • ');
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(16),
+      decoration: _cardDecoration(),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const CircleAvatar(backgroundColor: Color(0xFFEAF3FC), child: Icon(Icons.business_outlined, color: _blue)),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text((data['name'] ?? 'مشروع بدون اسم').toString(), style: const TextStyle(fontWeight: FontWeight.bold, color: _ink)),
+            const SizedBox(height: 4),
+            Text('رقم المشروع: ${data['code'] ?? '—'}', style: const TextStyle(color: Color(0xFF728195), fontSize: 12)),
+          ])),
+          _badge(active ? 'نشط' : 'غير نشط', active),
+        ]),
+        const SizedBox(height: 12),
+        Text('المدير: ${(data['managerName'] ?? '').toString().trim().isEmpty ? 'غير معين' : data['managerName']}', style: const TextStyle(color: Color(0xFF607286), fontSize: 12)),
+        if (location.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(location, style: const TextStyle(color: Color(0xFF607286), fontSize: 12))),
+        const Divider(height: 24),
+        Wrap(spacing: 8, children: [
+          TextButton.icon(
+            onPressed: () => showDialog<void>(context: context, barrierDismissible: false, builder: (_) => ProjectFormDialog(projectId: doc.id, existingData: data)),
+            icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('تعديل'),
+          ),
+          TextButton.icon(
+            onPressed: () => confirmDeleteProject(context, doc.id, data),
+            style: TextButton.styleFrom(foregroundColor: const Color(0xFFC14C50)),
+            icon: const Icon(Icons.delete_outline, size: 18), label: const Text('حذف'),
+          ),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _userCard(Map<String, dynamic> data) {
+    final active = data['active'] != false;
+    final role = AppRoles.label(data['role']?.toString());
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(16),
+      decoration: _cardDecoration(),
+      child: Row(children: [
+        const CircleAvatar(backgroundColor: Color(0xFFEAF3FC), child: Icon(Icons.person_outline, color: _blue)),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text((data['name'] ?? data['username'] ?? 'مستخدم بدون اسم').toString(), style: const TextStyle(fontWeight: FontWeight.bold, color: _ink)),
+          const SizedBox(height: 4),
+          Text(role, style: const TextStyle(color: Color(0xFF728195), fontSize: 12)),
+        ])),
+        _badge(active ? 'نشط' : 'معطل', active),
+      ]),
+    );
+  }
+
+  Widget _badge(String label, bool active) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(color: active ? const Color(0xFFE4F5EE) : const Color(0xFFF1F3F5), borderRadius: BorderRadius.circular(20)),
+        child: Text(label, style: TextStyle(color: active ? const Color(0xFF168568) : const Color(0xFF77828D), fontSize: 11, fontWeight: FontWeight.bold)),
+      );
+
+  Widget _tool(BuildContext context, IconData icon, String title, VoidCallback onPressed) => OutlinedButton.icon(
+        onPressed: onPressed,
+        icon: Icon(icon, size: 19),
+        label: Text(title),
+        style: OutlinedButton.styleFrom(backgroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16)),
+      );
+
+  Widget _loading() => const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()));
+
+  Widget _notice(String text, IconData icon) => Container(
+        padding: const EdgeInsets.all(20), decoration: _cardDecoration(),
+        child: Row(children: [Icon(icon, color: const Color(0xFF8799AC)), const SizedBox(width: 12), Expanded(child: Text(text, style: const TextStyle(color: Color(0xFF728195))))]),
+      );
+
+  BoxDecoration _cardDecoration() => BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFE6ECF2)));
+}
+
+class _Stat {
+  const _Stat(this.label, this.value, this.icon, this.color);
+  final String label;
+  final String value;
+  final IconData icon;
+  final Color color;
+}
+
+/// لا تقرأ المجموعة كاملة لحساب الإحصاءات إلا بطلب المستخدم.
+class _DeferredStatistics extends StatefulWidget {
+  const _DeferredStatistics({required this.label, required this.builder});
+
+  final String label;
+  final WidgetBuilder builder;
+
+  @override
+  State<_DeferredStatistics> createState() => _DeferredStatisticsState();
+}
+
+class _DeferredStatisticsState extends State<_DeferredStatistics>
+    with AutomaticKeepAliveClientMixin {
+  bool _show = false;
+
+  @override
+  bool get wantKeepAlive => _show;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    if (_show) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: widget.builder(context),
+      );
+    }
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: TextButton.icon(
+        onPressed: () {
+          setState(() => _show = true);
+          updateKeepAlive();
+        },
+        icon: const Icon(Icons.bar_chart),
+        label: Text(widget.label),
       ),
     );
   }
