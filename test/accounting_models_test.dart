@@ -481,4 +481,97 @@ void main() {
       expect(entry.lines.first.accountName, 'الصندوق (النقدية)');
     });
   });
+
+  group('الضريبة وحساب صندوق المشروع والتحقق من التسعيرة', () {
+    test('computeTaxBreakdown يحسب الضريبة والإجمالي بدقة', () {
+      final TaxBreakdown withTax = computeTaxBreakdown(
+        baseAmount: 1000,
+        taxRate: 15,
+        applyTax: true,
+      );
+      expect(withTax.baseAmount, 1000);
+      expect(withTax.taxRate, 15);
+      expect(withTax.taxAmount, 150);
+      expect(withTax.totalAmount, 1150);
+
+      final TaxBreakdown disabled = computeTaxBreakdown(
+        baseAmount: 1000,
+        taxRate: 15,
+        applyTax: false,
+      );
+      expect(disabled.taxAmount, 0);
+      expect(disabled.totalAmount, 1000);
+    });
+
+    test('ProjectCashAccount يحسب رصيد صندوق المشروع الوهمي من السندات', () {
+      const ProjectCashAccount account = ProjectCashAccount(
+        id: 'ca1',
+        projectId: 'p1',
+        projectName: 'طريق إب',
+        accountCode: '1000-P1-1',
+        accountName: 'صندوق طريق إب',
+        openingBalance: 5000,
+      );
+
+      final List<Voucher> vouchers = <Voucher>[
+        Voucher(
+          id: 'v1',
+          kind: VoucherKind.receipt,
+          number: 'قبض-0001',
+          date: DateTime(2026, 10, 10),
+          amount: 2000,
+          method: PaymentMethod.cash,
+          partyName: 'عميل',
+          description: 'دفعة',
+          accountCode: '4000',
+          accountName: 'إيرادات',
+          cashAccountCode: '1000-P1-1',
+          cashAccountName: 'صندوق طريق إب',
+        ),
+        Voucher(
+          id: 'v2',
+          kind: VoucherKind.payment,
+          number: 'صرف-0001',
+          date: DateTime(2026, 10, 11),
+          amount: 1200,
+          method: PaymentMethod.cash,
+          partyName: 'مورد',
+          description: 'مواد',
+          accountCode: '5100',
+          accountName: 'مواد',
+          cashAccountCode: '1000-P1-1',
+          cashAccountName: 'صندوق طريق إب',
+        ),
+      ];
+
+      expect(account.balanceFromVouchers(vouchers), 5800);
+    });
+
+    test('ProjectPricingSummary يمنع الصرف بدون تسعيرة أو عند تجاوزها', () {
+      const ProjectPricingSummary empty = ProjectPricingSummary(
+        projectId: 'p1',
+        totalAllowed: 0,
+        totalSpent: 0,
+        lines: <ProjectPricingLine>[],
+      );
+      expect(empty.validateExpense(amount: 100), isNotNull);
+
+      const ProjectPricingSummary priced = ProjectPricingSummary(
+        projectId: 'p1',
+        totalAllowed: 10000,
+        totalSpent: 4000,
+        lines: <ProjectPricingLine>[
+          ProjectPricingLine(
+            id: 'item1',
+            name: 'حفر',
+            allowedAmount: 6000,
+            spentAmount: 4000,
+          ),
+        ],
+      );
+      expect(priced.validateExpense(amount: 2000, lineId: 'item1'), isNull);
+      expect(priced.validateExpense(amount: 2500, lineId: 'item1'), isNotNull);
+      expect(priced.validateExpense(amount: 6500), isNotNull);
+    });
+  });
 }

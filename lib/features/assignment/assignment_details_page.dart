@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/roles.dart';
+import '../../core/services/cost_prices.dart';
 import '../../core/services/item_approvals.dart';
 import '../../core/services/project_cost_sync.dart';
 import '../../core/theme/app_colors.dart';
@@ -1663,6 +1664,246 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
   }
 
   // ============================================================
+  // طلب احتياج من المشتريات المركزية
+  // ============================================================
+
+  Future<void> _showNeedRequestDialog() async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      AppWidgets.showError(context, 'انتهت جلسة تسجيل الدخول.');
+      return;
+    }
+
+    final item = _itemData ?? const <String, dynamic>{};
+    String categoryKey = ProjectCosts.categories.first.key;
+    final titleCtrl = TextEditingController();
+    final qtyCtrl = TextEditingController(text: '1');
+    final unitCtrl = TextEditingController(
+      text: _stringValue(item['unit'], fallback: 'وحدة'),
+    );
+    final plannedPriceCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+
+    final planned = _plannedLines;
+
+    List<Map<String, dynamic>> pricedLinesForCategory(String catKey) {
+      for (final kind in CostLineKind.values) {
+        if (kind.categoryKey == catKey) {
+          return planned[kind];
+        }
+      }
+      return const <Map<String, dynamic>>[];
+    }
+
+    CostLineKind? kindForCategory(String catKey) {
+      for (final kind in CostLineKind.values) {
+        if (kind.categoryKey == catKey) return kind;
+      }
+      return null;
+    }
+
+    String? selectedLineLabel;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final kind = kindForCategory(categoryKey);
+          final schema = kind == null ? null : CostLineSchema.of(kind);
+          final lines = pricedLinesForCategory(categoryKey);
+          final options = <String, double>{};
+          if (kind != null && schema != null) {
+            for (final line in lines) {
+              final label = CostLineSchema.text(line, schema.titleKey);
+              if (label.isNotEmpty) {
+                options[label] = CostPrices.priceOf(kind, line);
+              }
+            }
+          }
+
+          return AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.shopping_cart_checkout,
+                    color: AppColors.centralPurchasing),
+                SizedBox(width: 8),
+                Expanded(child: Text('طلب احتياج إلى المشتريات')),
+              ],
+            ),
+            content: SizedBox(
+              width: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'يُرسل طلب الاحتياج إلى المشتريات المركزية لتقديم عرض '
+                      'سعر وعينة ثم يعود إليك في «الرد على طلبات الاحتياج».',
+                      style: AppTextStyles.bodySecondary,
+                    ),
+                    AppSpacing.verticalMd,
+                    AppDropdown<String>(
+                      label: 'قسم التكلفة',
+                      value: categoryKey,
+                      items: [
+                        for (final c in ProjectCosts.categories)
+                          DropdownMenuItem<String>(
+                            value: c.key,
+                            child: Text(c.label),
+                          ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setDialogState(() {
+                            categoryKey = v;
+                            selectedLineLabel = null;
+                          });
+                        }
+                      },
+                    ),
+                    if (options.isNotEmpty) ...[
+                      AppSpacing.verticalSm,
+                      AppDropdown<String>(
+                        label: 'اختيار بند من التسعيرة (اختياري)',
+                        value: selectedLineLabel,
+                        items: [
+                          for (final entry in options.entries)
+                            DropdownMenuItem<String>(
+                              value: entry.key,
+                              child: Text(
+                                '${entry.key} (${ProjectCosts.formatMoney(entry.value)})',
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) {
+                          if (v == null) return;
+                          setDialogState(() {
+                            selectedLineLabel = v;
+                            titleCtrl.text = v;
+                            final p = options[v] ?? 0;
+                            plannedPriceCtrl.text =
+                                p > 0 ? ProjectCosts.toEditText(p) : '';
+                          });
+                        },
+                      ),
+                    ],
+                    AppSpacing.verticalSm,
+                    AppTextField(
+                      controller: titleCtrl,
+                      label: 'الاحتياج / الصنف المطلوب *',
+                      hint: 'مثال: إسمنت، ديزل، حديد...',
+                    ),
+                    AppSpacing.verticalSm,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: AppNumberField(
+                            controller: qtyCtrl,
+                            label: 'الكمية *',
+                          ),
+                        ),
+                        AppSpacing.horizontalSm,
+                        Expanded(
+                          child: AppTextField(
+                            controller: unitCtrl,
+                            label: 'الوحدة',
+                          ),
+                        ),
+                      ],
+                    ),
+                    AppSpacing.verticalSm,
+                    AppNumberField(
+                      controller: plannedPriceCtrl,
+                      label: 'السعر المرجعي في التسعيرة (اختياري)',
+                      suffixText: ProjectCosts.currency,
+                    ),
+                    AppSpacing.verticalSm,
+                    AppTextField(
+                      controller: noteCtrl,
+                      label: 'ملاحظات ومواصفات مطلوبة',
+                      maxLines: 2,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('إلغاء'),
+              ),
+              TextButton(
+                onPressed: () {
+                  if (titleCtrl.text.trim().isEmpty) {
+                    AppWidgets.showWarning(
+                        context, 'أدخل الصنف / الاحتياج المطلوب.');
+                    return;
+                  }
+                  if (ProjectCosts.parseNumber(qtyCtrl.text) <= 0) {
+                    AppWidgets.showWarning(context, 'أدخل كمية أكبر من صفر.');
+                    return;
+                  }
+                  Navigator.pop(dialogContext, true);
+                },
+                child: const Text('إرسال للمشتريات'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (ok != true) {
+      titleCtrl.dispose();
+      qtyCtrl.dispose();
+      unitCtrl.dispose();
+      plannedPriceCtrl.dispose();
+      noteCtrl.dispose();
+      return;
+    }
+
+    try {
+      final categoryLabel =
+          ProjectCosts.categoryByKey(categoryKey)?.label ?? '';
+      await _firestore.collection('need_requests').add(<String, dynamic>{
+        'projectId': widget.projectId,
+        'projectCode': _stringValue(item['projectCode']),
+        'projectName': _stringValue(item['projectName'], fallback: widget.projectId),
+        'itemId': widget.itemId,
+        'itemName': _itemName(item),
+        'categoryKey': categoryKey,
+        'categoryLabel': categoryLabel,
+        'title': titleCtrl.text.trim(),
+        'quantity': ProjectCosts.parseNumber(qtyCtrl.text),
+        'unit': unitCtrl.text.trim().isEmpty ? 'وحدة' : unitCtrl.text.trim(),
+        'plannedUnitPrice': ProjectCosts.parseNumber(plannedPriceCtrl.text),
+        'note': noteCtrl.text.trim(),
+        'status': 'sent_to_purchasing',
+        'decisionNote': '',
+        'createdBy': user.uid,
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      if (!mounted) return;
+      AppWidgets.showSuccess(
+        context,
+        'تم ترحيل طلب الاحتياج إلى المشتريات المركزية بنجاح.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      AppWidgets.showError(context, 'تعذر إرسال طلب الاحتياج:\n$e');
+    } finally {
+      titleCtrl.dispose();
+      qtyCtrl.dispose();
+      unitCtrl.dispose();
+      plannedPriceCtrl.dispose();
+      noteCtrl.dispose();
+    }
+  }
+
+  // ============================================================
   // التكاليف الفعلية للبند + تكاليف المشروع
   // ============================================================
 
@@ -1721,6 +1962,41 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
             ),
           ),
           AppSpacing.verticalMd,
+
+          if (ProjectCosts.nonNegative(_itemData?['executedQuantity']) > 0) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.centralPurchasing.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: AppColors.centralPurchasing.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.shopping_cart_checkout,
+                    color: AppColors.centralPurchasing,
+                  ),
+                  AppSpacing.horizontalSm,
+                  const Expanded(
+                    child: Text(
+                      'طلب احتياج: أرسل احتياج البند إلى المشتريات المركزية لتقديم عرض سعر وعينة.',
+                      style: AppTextStyles.small,
+                    ),
+                  ),
+                  AppSpacing.horizontalSm,
+                  FilledButton.icon(
+                    onPressed: _showNeedRequestDialog,
+                    icon: const Icon(Icons.send_outlined, size: 16),
+                    label: const Text('طلب احتياج'),
+                  ),
+                ],
+              ),
+            ),
+            AppSpacing.verticalMd,
+          ],
 
           // جداول الاختيار: علّم ✓ على السطر ثم أدخل الكمية/العدد والمدة،
           // فتظهر التكلفة. الأسعار منقولة من التكلفة والإنتاج (مقفلة).

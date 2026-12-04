@@ -10,9 +10,11 @@ import '../accounting/project_planning_budget_page.dart';
 import '../project_manager/items_page.dart';
 import 'approvals_page.dart';
 import 'item_prices_page.dart';
+import 'non_matching_requests_page.dart';
 import 'project_items_page.dart';
 import 'project_overhead_costs_page.dart';
 import 'project_prices_page.dart';
+import 'project_tax_settings_page.dart';
 
 // =============================================================
 // لوحة مدير التكلفة والإنتاج
@@ -257,9 +259,25 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
               ],
             ),
 
+            AppSpacing.verticalSm,
+
+            AppOutlinedButton(
+              label: 'إعدادات الضريبة (%) للمشاريع',
+              icon: Icons.percent_outlined,
+              expanded: true,
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ProjectTaxSettingsPage(
+                    projectIds: widget.projectIds,
+                  ),
+                ),
+              ),
+            ),
+
             AppSpacing.verticalLg,
 
-            // أيقونتا الموافقات: الكميات الإضافية وتمديد الوقت.
+            // أيقونات الموافقات والطلبات غير المطابقة.
             Row(
               children: [
                 Expanded(
@@ -306,6 +324,18 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                   ),
                 ),
               ],
+            ),
+            AppSpacing.verticalSm,
+            _NonMatchingTile(
+              projectIds: widget.projectIds,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => NonMatchingRequestsPage(
+                    projectIds: widget.projectIds,
+                  ),
+                ),
+              ),
             ),
 
             AppSpacing.verticalLg,
@@ -488,6 +518,81 @@ class _ApprovalTile extends StatelessWidget {
           Text(
             'طلبات بانتظار قرارك',
             style: AppTextStyles.small,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NonMatchingTile extends StatelessWidget {
+  const _NonMatchingTile({
+    required this.projectIds,
+    required this.onTap,
+  });
+
+  final List<String> projectIds;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      onTap: onTap,
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: AppColors.danger.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(
+              Icons.rule_folder_outlined,
+              color: AppColors.danger,
+            ),
+          ),
+          AppSpacing.horizontalMd,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'الطلبات غير المطابقة',
+                  style: AppTextStyles.body.copyWith(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'طلبات الاحتياج المحالة من المشرف الرئيسي لعدم مطابقتها للتكاليف',
+                  style: AppTextStyles.small,
+                ),
+              ],
+            ),
+          ),
+          StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: FirebaseFirestore.instance
+                .collection('need_requests')
+                .snapshots(),
+            builder: (context, snapshot) {
+              final count = (snapshot.data?.docs ?? const []).where((doc) {
+                final d = doc.data();
+                if ((d['status'] ?? '').toString().trim() !=
+                    'non_matching_cost_mgr') {
+                  return false;
+                }
+                if (projectIds.isEmpty) return true;
+                return projectIds.contains((d['projectId'] ?? '').toString());
+              }).length;
+
+              if (count == 0) {
+                return const Icon(
+                  Icons.arrow_back_ios_new,
+                  size: 16,
+                  color: AppColors.textSecondary,
+                );
+              }
+              return AppStatusBadge(text: '$count', color: AppColors.danger);
+            },
           ),
         ],
       ),

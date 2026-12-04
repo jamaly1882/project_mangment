@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../core/utils/costs.dart';
 import 'accounting_models.dart';
 
 // ============================================================
@@ -747,6 +748,15 @@ class AccountingService {
       'projectName': voucher.projectName,
       'notes': voucher.notes.trim(),
       'journalEntryId': journalEntryId,
+      'baseAmount': _round(voucher.effectiveBaseAmount),
+      'taxRate': _round(voucher.taxRate),
+      'taxAmount': _round(voucher.taxAmount),
+      'cashAccountCode': voucher.cashAccountCode.trim(),
+      'cashAccountName': voucher.cashAccountName.trim(),
+      'pricingItemId': voucher.pricingItemId.trim(),
+      'pricingItemName': voucher.pricingItemName.trim(),
+      'pricingCategoryKey': voucher.pricingCategoryKey.trim(),
+      'pricingAllowedAmount': _round(voucher.pricingAllowedAmount),
       if (creating) 'createdBy': userId,
       if (creating) 'createdByName': userName,
       if (creating) 'createdAt': FieldValue.serverTimestamp(),
@@ -852,6 +862,15 @@ class AccountingService {
       journalEntryId: voucher.journalEntryId,
       createdByName: voucher.createdByName,
       createdAt: voucher.createdAt,
+      baseAmount: voucher.baseAmount,
+      taxRate: voucher.taxRate,
+      taxAmount: voucher.taxAmount,
+      cashAccountCode: voucher.cashAccountCode,
+      cashAccountName: voucher.cashAccountName,
+      pricingItemId: voucher.pricingItemId,
+      pricingItemName: voucher.pricingItemName,
+      pricingCategoryKey: voucher.pricingCategoryKey,
+      pricingAllowedAmount: voucher.pricingAllowedAmount,
     );
   }
 
@@ -889,13 +908,186 @@ class AccountingService {
   }
 
   // ==========================================================
+  // الضريبة + صناديق المشاريع الفرعية + التحقق من التسعيرة
+  // ==========================================================
+
+  Future<double> loadProjectTaxRate(String projectId) async {
+    final pid = projectId.trim();
+    if (pid.isEmpty) return 0;
+
+    try {
+      final doc =
+          await _db.collection('project_tax_settings').doc(pid).get();
+      if (doc.exists) {
+        return ProjectCosts.nonNegative(doc.data()?['taxRate']);
+      }
+      final projDoc = await _db.collection('projects').doc(pid).get();
+      if (projDoc.exists) {
+        return ProjectCosts.nonNegative(projDoc.data()?['taxRate']);
+      }
+    } catch (_) {}
+    return 0;
+  }
+
+  Future<List<ProjectCashAccount>> loadProjectCashAccounts({
+    String projectId = '',
+  }) async {
+    final snapshot = await _db.collection('project_cash_accounts').get();
+    final scope = projectId.trim();
+    return snapshot.docs
+        .map((d) => ProjectCashAccount.fromMap(d.id, d.data()))
+        .where((acc) => scope.isEmpty || acc.projectId == scope)
+        .toList();
+  }
+
+  Future<ProjectCashAccount> createProjectCashAccount({
+    required String projectId,
+    required String projectCode,
+    required String projectName,
+    required String accountName,
+    required double openingBalance,
+    required String userId,
+  }) async {
+    final cleanName = accountName.trim();
+    if (cleanName.isEmpty) {
+      throw const AccountingException('أدخل اسم حساب الصندوق للمشروع');
+    }
+
+    final existing = await loadProjectCashAccounts(projectId: projectId);
+    final seq = existing.length + 1;
+    final prefix = projectCode.trim().isNotEmpty
+        ? projectCode.trim()
+        : (projectId.length > 4 ? projectId.substring(0, 4) : projectId);
+    final code = '1000-$prefix-$seq';
+
+    final ref = _db.collection('project_cash_accounts').doc();
+    final data = <String, dynamic>{
+      'projectId': projectId.trim(),
+      'projectCode': projectCode.trim(),
+      'projectName': projectName.trim(),
+      'accountCode': code,
+      'accountName': cleanName,
+      'openingBalance': _round(openingBalance < 0 ? 0 : openingBalance),
+      'isVirtual': true,
+      'createdBy': userId,
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+    await ref.set(data);
+    return ProjectCashAccount.fromMap(ref.id, data);
+  }
+
+  Future<void> deleteProjectCashAccount(String id) async {
+    if (id.trim().isEmpty) return;
+    await _db.collection('project_cash_accounts').doc(id).delete();
+  }
+
+  Future<ProjectPricingSummary> loadProjectPricingSummary(
+    String projectId, {
+    String excludeVoucherId = '',
+  }) async {
+    final pid = projectId.trim();
+    if (pid.isEmpty) {
+      return const ProjectPricingSummary(
+        projectId: '',
+        totalAllowed: 0,
+        totalSpent: 0,
+        lines: <ProjectPricingLine>[],
+      );
+    }
+
+    final results = await Future.wait<QuerySnapshot<Map<String, dynamic>>>([
+      _db.collection('items').where('projectId', isEqualTo: pid).get(),
+      _db
+          .collection('project_overhead_costs')
+          .where('projectId', isEqualTo: pid)
+          .get(),
+      _vouchers.where('kind', isEqualTo: VoucherKind.payment.key).get(),
+    ]);
+
+    final itemDocs = results[0].docs;
+    final overheadDocs = results[1].docs;
+    final paymentVouchers = results[2].docs
+        .map((d) => Voucher.fromMap(d.id, d.data()))
+        .where((v) => v.projectId == pid && v.id != excludeVoucherId)
+        .toList();
+
+    final Map<String, double> spentByLine = <String, double>{};
+    double totalSpent = 0;
+    for (final v in paymentVouchers) {
+      totalSpent += v.amount;
+      if (v.pricingItemId.isNotEmpty) {
+        spentByLine[v.pricingItemId] =
+            (spentByLine[v.pricingItemId] ?? 0) + v.amount;
+      }
+    }
+
+    final List<ProjectPricingLine> lines = <ProjectPricingLine>[];
+    double totalAllowed = 0;
+
+    for (final doc in itemDocs) {
+      final d = doc.data();
+      final planned = ProjectCosts.totalOf(d);
+      final actual = ProjectCosts.actualTotalOf(d);
+      final allowed = planned > 0 ? planned : actual;
+      if (allowed <= 0) continue;
+      totalAllowed += allowed;
+      final name = (d['name'] ?? d['itemDefinitionName'] ?? d['typeName'] ?? 'بند')
+          .toString()
+          .trim();
+      lines.add(
+        ProjectPricingLine(
+          id: doc.id,
+          name: name,
+          allowedAmount: allowed,
+          spentAmount: spentByLine[doc.id] ?? 0,
+        ),
+      );
+    }
+
+    double overheadAllowed = 0;
+    for (final doc in overheadDocs) {
+      final d = doc.data();
+      final p = ProjectCosts.nonNegative(d['plannedCost']);
+      final a = ProjectCosts.nonNegative(d['actualCost']);
+      overheadAllowed += (p > 0 ? p : a);
+    }
+    if (overheadAllowed > 0) {
+      totalAllowed += overheadAllowed;
+      lines.add(
+        ProjectPricingLine(
+          id: '__overhead__',
+          name: 'تكاليف محملة على المشروع',
+          allowedAmount: overheadAllowed,
+          spentAmount: spentByLine['__overhead__'] ?? 0,
+        ),
+      );
+    }
+
+    return ProjectPricingSummary(
+      projectId: pid,
+      totalAllowed: totalAllowed,
+      totalSpent: totalSpent,
+      lines: lines,
+    );
+  }
+
+  // ==========================================================
   // أدوات داخلية
   // ==========================================================
 
   /// أسطر القيد الناتجة عن السند: الطرف النقدي مقابل الحساب.
   List<JournalLine> _voucherLines(Voucher voucher) {
     final FinanceAccount cashOrBank = voucher.method.isCash
-        ? cashFinanceAccount
+        ? (voucher.cashAccountCode.trim().isNotEmpty
+            ? FinanceAccount(
+                code: voucher.cashAccountCode.trim(),
+                name: voucher.cashAccountName.trim().isNotEmpty
+                    ? voucher.cashAccountName.trim()
+                    : cashFinanceAccount.name,
+                kind: FinanceAccountKind.asset,
+              )
+            : cashFinanceAccount)
         : bankFinanceAccount;
     final FinanceAccount? selected =
         financeAccountByCode(voucher.accountCode);

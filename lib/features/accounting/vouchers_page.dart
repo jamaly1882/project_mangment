@@ -161,6 +161,30 @@ class _VouchersPageState extends State<VouchersPage> {
                       icon: Icons.payments_outlined,
                       valueColor: voucherKindColor(voucher.kind),
                     ),
+                    if (voucher.hasTax) ...<Widget>[
+                      AccountingInfoRow(
+                        label: 'المبلغ الأساسي (قبل الضريبة)',
+                        value: formatMoneyWithCurrency(voucher.effectiveBaseAmount),
+                        icon: Icons.calculate_outlined,
+                      ),
+                      AccountingInfoRow(
+                        label: 'الضريبة (${voucher.taxRate.toStringAsFixed(1)}%)',
+                        value: formatMoneyWithCurrency(voucher.taxAmount),
+                        icon: Icons.percent,
+                      ),
+                    ],
+                    if (voucher.cashAccountName.isNotEmpty)
+                      AccountingInfoRow(
+                        label: 'حساب الصندوق',
+                        value: '${voucher.cashAccountCode} — ${voucher.cashAccountName}',
+                        icon: Icons.savings_outlined,
+                      ),
+                    if (voucher.pricingItemName.isNotEmpty)
+                      AccountingInfoRow(
+                        label: 'بند التسعيرة',
+                        value: voucher.pricingItemName,
+                        icon: Icons.price_check_outlined,
+                      ),
                     AccountingInfoRow(
                       label: widget.kind.partyLabel,
                       value: voucher.partyName,

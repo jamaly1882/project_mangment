@@ -15,7 +15,12 @@ import '../../core/widgets/app_widgets.dart';
 // =============================================================
 
 class DailyReportsPage extends StatelessWidget {
-  const DailyReportsPage({super.key});
+  const DailyReportsPage({
+    super.key,
+    this.projectIds = const <String>[],
+  });
+
+  final List<String> projectIds;
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +50,9 @@ class DailyReportsPage extends StatelessWidget {
                     onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => const ProjectSpentReportPage(),
+                        builder: (_) => ProjectSpentReportPage(
+                          projectIds: projectIds,
+                        ),
                       ),
                     ),
                   ),
@@ -61,7 +68,9 @@ class DailyReportsPage extends StatelessWidget {
                     onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => const ProjectProgressReportPage(),
+                        builder: (_) => ProjectProgressReportPage(
+                          projectIds: projectIds,
+                        ),
                       ),
                     ),
                   ),
@@ -169,7 +178,12 @@ bool _inRange(dynamic ts, DateTime? start) {
 // =============================================================
 
 class ProjectSpentReportPage extends StatefulWidget {
-  const ProjectSpentReportPage({super.key});
+  const ProjectSpentReportPage({
+    super.key,
+    this.projectIds = const <String>[],
+  });
+
+  final List<String> projectIds;
 
   @override
   State<ProjectSpentReportPage> createState() => _ProjectSpentReportPageState();
@@ -246,7 +260,10 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
           final data = snap.data!;
           final start = _rangeStart(_range);
 
-          final projects = data.projects.toList()
+          final projects = data.projects
+              .where((p) =>
+                  widget.projectIds.isEmpty || widget.projectIds.contains(p.id))
+              .toList()
             ..sort((a, b) =>
                 _text(a.data()['name']).compareTo(_text(b.data()['name'])));
 
@@ -592,7 +609,12 @@ class _ProjectSpendSummary {
 // =============================================================
 
 class ProjectProgressReportPage extends StatefulWidget {
-  const ProjectProgressReportPage({super.key});
+  const ProjectProgressReportPage({
+    super.key,
+    this.projectIds = const <String>[],
+  });
+
+  final List<String> projectIds;
 
   @override
   State<ProjectProgressReportPage> createState() =>
@@ -663,7 +685,10 @@ class _ProjectProgressReportPageState extends State<ProjectProgressReportPage> {
           final data = snap.data!;
           final start = _rangeStart(_range);
 
-          final projects = data.projects.toList()
+          final projects = data.projects
+              .where((p) =>
+                  widget.projectIds.isEmpty || widget.projectIds.contains(p.id))
+              .toList()
             ..sort((a, b) =>
                 _text(a.data()['name']).compareTo(_text(b.data()['name'])));
 

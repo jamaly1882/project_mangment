@@ -309,6 +309,180 @@ class _CentralPurchasingPageState extends State<CentralPurchasingPage> {
     }
   }
 
+  Future<void> _openQuoteAndSampleDialog(
+    String docId,
+    Map<String, dynamic> data,
+  ) async {
+    final qty = ProjectCosts.nonNegative(data['quantity']);
+    final supplierCtrl = TextEditingController(
+      text: _text(data['quoteSupplier']),
+    );
+    final unitPriceCtrl = TextEditingController(
+      text: ProjectCosts.nonNegative(data['quoteUnitPrice']) > 0
+          ? ProjectCosts.toEditText(
+              ProjectCosts.nonNegative(data['quoteUnitPrice']),
+            )
+          : '',
+    );
+    final sampleCtrl = TextEditingController(
+      text: _text(data['sampleDetails']),
+    );
+    final noteCtrl = TextEditingController(
+      text: _text(data['quoteNotes']),
+    );
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final up = ProjectCosts.parseNumber(unitPriceCtrl.text);
+          final total = up * qty;
+
+          return AlertDialog(
+            title: Text('عرض سعر وعينة — ${_text(data['title'])}'),
+            content: SizedBox(
+              width: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AppInfoRow(
+                      label: 'المشروع / البند',
+                      value: [
+                        _text(data['projectName'], fallback: '—'),
+                        if (_text(data['itemName']).isNotEmpty)
+                          _text(data['itemName']),
+                      ].join(' • '),
+                      icon: Icons.business_outlined,
+                    ),
+                    AppSpacing.verticalXs,
+                    AppInfoRow(
+                      label: 'الكمية المطلوبة',
+                      value:
+                          '${ProjectCosts.formatNumber(qty)} ${_text(data['unit'])}',
+                      icon: Icons.numbers_outlined,
+                    ),
+                    if (ProjectCosts.nonNegative(data['plannedUnitPrice']) >
+                        0) ...[
+                      AppSpacing.verticalXs,
+                      AppInfoRow(
+                        label: 'السعر المرجعي بالتسعيرة',
+                        value: ProjectCosts.formatMoney(
+                          ProjectCosts.nonNegative(data['plannedUnitPrice']),
+                        ),
+                        icon: Icons.price_check_outlined,
+                      ),
+                    ],
+                    AppSpacing.verticalMd,
+                    AppTextField(
+                      controller: supplierCtrl,
+                      label: 'اسم المورد *',
+                    ),
+                    AppSpacing.verticalSm,
+                    AppNumberField(
+                      controller: unitPriceCtrl,
+                      label: 'سعر الوحدة المعروض *',
+                      suffixText: ProjectCosts.currency,
+                      onChanged: (_) => setDialogState(() {}),
+                    ),
+                    if (total > 0) ...[
+                      AppSpacing.verticalXs,
+                      Text(
+                        'إجمالي العرض: ${ProjectCosts.formatMoney(total)}',
+                        style: AppTextStyles.small.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ],
+                    AppSpacing.verticalSm,
+                    AppTextField(
+                      controller: sampleCtrl,
+                      label: 'وصف / بيانات العينة *',
+                      hint: 'مثال: عينة مطابقة للمواصفات — رقم العينة...',
+                      maxLines: 2,
+                    ),
+                    AppSpacing.verticalSm,
+                    AppTextField(
+                      controller: noteCtrl,
+                      label: 'ملاحظات المشتريات',
+                      maxLines: 2,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('إلغاء'),
+              ),
+              TextButton(
+                onPressed: () {
+                  if (supplierCtrl.text.trim().isEmpty ||
+                      ProjectCosts.parseNumber(unitPriceCtrl.text) <= 0 ||
+                      sampleCtrl.text.trim().isEmpty) {
+                    AppWidgets.showWarning(
+                      context,
+                      'أدخل اسم المورد وسعر الوحدة وبيانات العينة.',
+                    );
+                    return;
+                  }
+                  Navigator.pop(dialogContext, true);
+                },
+                child: const Text('إرسال لمشرف المشروع'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (ok != true) {
+      supplierCtrl.dispose();
+      unitPriceCtrl.dispose();
+      sampleCtrl.dispose();
+      noteCtrl.dispose();
+      return;
+    }
+
+    final unitPrice = ProjectCosts.parseNumber(unitPriceCtrl.text);
+    final total = unitPrice * qty;
+
+    setState(() => _saving = true);
+    try {
+      await _firestore.collection('need_requests').doc(docId).set(
+        <String, dynamic>{
+          'quoteSupplier': supplierCtrl.text.trim(),
+          'quoteUnitPrice': unitPrice,
+          'quoteTotalPrice': total,
+          'sampleDetails': sampleCtrl.text.trim(),
+          'quoteNotes': noteCtrl.text.trim(),
+          'quotedBy': _auth.currentUser?.uid ?? '',
+          'quotedAt': FieldValue.serverTimestamp(),
+          'status': 'quoted_to_supervisor',
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+      if (!mounted) return;
+      AppWidgets.showSuccess(
+        context,
+        'تم إرسال عرض السعر والعينة إلى مشرف المشروع.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      AppWidgets.showError(context, 'تعذر حفظ عرض السعر:\n$e');
+    } finally {
+      supplierCtrl.dispose();
+      unitPriceCtrl.dispose();
+      sampleCtrl.dispose();
+      noteCtrl.dispose();
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return AppScaffold(
@@ -422,63 +596,127 @@ class _CentralPurchasingPageState extends State<CentralPurchasingPage> {
                         StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                           stream: _firestore
                               .collection('need_requests')
-                              .where('status', isEqualTo: 'approved')
                               .snapshots(),
                           builder: (context, reqSnap) {
-                            final approved = (reqSnap.data?.docs ?? const [])
+                            final allReqs = reqSnap.data?.docs ?? const [];
+                            final incomingQuotes = allReqs.where((d) {
+                              final st = _text(d.data()['status']);
+                              return st == 'sent_to_purchasing' ||
+                                  st == 'pending';
+                            }).toList();
+                            final approved = allReqs
                                 .where((d) =>
+                                    _text(d.data()['status']) == 'approved' &&
                                     d.data()['purchaseOrderCreated'] != true)
                                 .toList();
-                            if (approved.isEmpty) return const SizedBox.shrink();
+                            if (incomingQuotes.isEmpty && approved.isEmpty) {
+                              return const SizedBox.shrink();
+                            }
 
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                AppSectionTitle(
-                                  title:
-                                      'طلبات احتياج معتمدة جاهزة للشراء (${approved.length})',
-                                ),
-                                for (final req in approved) ...[
-                                  AppCard(
-                                    color:
-                                        AppColors.info.withValues(alpha: 0.05),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                _text(req.data()['title']),
-                                                style: AppTextStyles.cardTitle,
-                                              ),
-                                              Text(
-                                                '${_text(req.data()['projectName'])} • '
-                                                '${ProjectCosts.formatNumber(ProjectCosts.nonNegative(req.data()['quantity']))} '
-                                                '${_text(req.data()['unit'])}',
-                                                style:
-                                                    AppTextStyles.bodySecondary,
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        ElevatedButton.icon(
-                                          onPressed: () => _openCreateOrder(
-                                            fromNeedRequest: req.data(),
-                                            needRequestId: req.id,
-                                          ),
-                                          icon: const Icon(
-                                              Icons.shopping_cart_checkout,
-                                              size: 16),
-                                          label: const Text('شراء'),
-                                        ),
-                                      ],
-                                    ),
+                                if (incomingQuotes.isNotEmpty) ...[
+                                  AppSectionTitle(
+                                    title:
+                                        'طلبات احتياج بانتظار عرض السعر والعينة (${incomingQuotes.length})',
                                   ),
-                                  AppSpacing.verticalXs,
+                                  for (final req in incomingQuotes) ...[
+                                    AppCard(
+                                      color: AppColors.warning
+                                          .withValues(alpha: 0.06),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  _text(req.data()['title']),
+                                                  style: AppTextStyles.cardTitle,
+                                                ),
+                                                Text(
+                                                  '${_text(req.data()['projectName'])} • '
+                                                  '${ProjectCosts.formatNumber(ProjectCosts.nonNegative(req.data()['quantity']))} '
+                                                  '${_text(req.data()['unit'])}',
+                                                  style: AppTextStyles
+                                                      .bodySecondary,
+                                                ),
+                                                if (_text(req.data()['itemName'])
+                                                    .isNotEmpty)
+                                                  Text(
+                                                    'البند: ${_text(req.data()['itemName'])}',
+                                                    style: AppTextStyles.small,
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                          ElevatedButton.icon(
+                                            onPressed: () =>
+                                                _openQuoteAndSampleDialog(
+                                              req.id,
+                                              req.data(),
+                                            ),
+                                            icon: const Icon(
+                                                Icons.request_quote_outlined,
+                                                size: 16),
+                                            label: const Text('عرض سعر وعينة'),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    AppSpacing.verticalXs,
+                                  ],
+                                  AppSpacing.verticalMd,
                                 ],
-                                AppSpacing.verticalMd,
+                                if (approved.isNotEmpty) ...[
+                                  AppSectionTitle(
+                                    title:
+                                        'طلبات احتياج معتمدة جاهزة للشراء (${approved.length})',
+                                  ),
+                                  for (final req in approved) ...[
+                                    AppCard(
+                                      color: AppColors.info
+                                          .withValues(alpha: 0.05),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  _text(req.data()['title']),
+                                                  style: AppTextStyles.cardTitle,
+                                                ),
+                                                Text(
+                                                  '${_text(req.data()['projectName'])} • '
+                                                  '${ProjectCosts.formatNumber(ProjectCosts.nonNegative(req.data()['quantity']))} '
+                                                  '${_text(req.data()['unit'])}',
+                                                  style: AppTextStyles
+                                                      .bodySecondary,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          ElevatedButton.icon(
+                                            onPressed: () => _openCreateOrder(
+                                              fromNeedRequest: req.data(),
+                                              needRequestId: req.id,
+                                            ),
+                                            icon: const Icon(
+                                                Icons.shopping_cart_checkout,
+                                                size: 16),
+                                            label: const Text('شراء'),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    AppSpacing.verticalXs,
+                                  ],
+                                  AppSpacing.verticalMd,
+                                ],
                               ],
                             );
                           },

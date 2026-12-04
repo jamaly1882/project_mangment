@@ -34,6 +34,10 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
   bool _saving = false;
 
   static const Map<String, String> _statusLabels = <String, String>{
+    'sent_to_purchasing': 'لدى المشتريات',
+    'quoted_to_supervisor': 'مسعّر لدى المشرف',
+    'sent_to_admin': 'بانتظار قرار المشرف الرئيسي',
+    'non_matching_cost_mgr': 'محال لمدير التكلفة والإنتاج',
     'pending': 'قيد الانتظار',
     'approved': 'معتمد',
     'fulfilled': 'تم الصرف / التوريد',
@@ -52,7 +56,12 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
       case 'fulfilled':
         return AppColors.success;
       case 'rejected':
+      case 'non_matching_cost_mgr':
         return AppColors.danger;
+      case 'sent_to_admin':
+      case 'quoted_to_supervisor':
+        return AppColors.primary;
+      case 'sent_to_purchasing':
       case 'pending':
       default:
         return AppColors.warning;
@@ -479,6 +488,46 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
                                     icon: Icons.category_outlined,
                                   ),
                                 ],
+                                if (ProjectCosts.nonNegative(
+                                        data['quoteUnitPrice']) >
+                                    0) ...[
+                                  AppSpacing.verticalXs,
+                                  AppInfoRow(
+                                    label: 'عرض المشتريات',
+                                    value:
+                                        '${_text(data['quoteSupplier'], fallback: 'مورد')} • '
+                                        '${ProjectCosts.formatMoney(ProjectCosts.nonNegative(data['quoteUnitPrice']))} للوحدة',
+                                    icon: Icons.request_quote_outlined,
+                                  ),
+                                ],
+                                if (_text(data['sampleDetails']).isNotEmpty) ...[
+                                  AppSpacing.verticalXs,
+                                  AppInfoRow(
+                                    label: 'العينة',
+                                    value: _text(data['sampleDetails']),
+                                    icon: Icons.science_outlined,
+                                  ),
+                                ],
+                                if (data.containsKey('supervisorMatch')) ...[
+                                  AppSpacing.verticalXs,
+                                  AppInfoRow(
+                                    label: 'تأكيد مشرف المشروع',
+                                    value: data['supervisorMatch'] == true
+                                        ? 'مطابق للتكاليف'
+                                        : 'غير مطابق للتكاليف',
+                                    icon: data['supervisorMatch'] == true
+                                        ? Icons.verified_outlined
+                                        : Icons.warning_amber_outlined,
+                                  ),
+                                ],
+                                if (_text(data['supervisorDecisionNote'])
+                                    .isNotEmpty) ...[
+                                  AppSpacing.verticalXs,
+                                  Text(
+                                    'ملاحظة المشرف: ${_text(data['supervisorDecisionNote'])}',
+                                    style: AppTextStyles.small,
+                                  ),
+                                ],
                                 if (_text(data['note']).isNotEmpty) ...[
                                   AppSpacing.verticalXs,
                                   Text(_text(data['note']),
@@ -499,13 +548,32 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
                                     spacing: 8,
                                     runSpacing: 6,
                                     children: [
-                                      if (status == 'pending')
+                                      if (status == 'pending' ||
+                                          status == 'sent_to_admin')
                                         OutlinedButton.icon(
                                           onPressed: () => _updateDecision(
                                               doc.id, data, 'approved'),
                                           icon: const Icon(Icons.check,
                                               size: 16, color: AppColors.info),
                                           label: const Text('اعتماد'),
+                                        ),
+                                      if (status == 'sent_to_admin' ||
+                                          status == 'pending' ||
+                                          status == 'quoted_to_supervisor')
+                                        OutlinedButton.icon(
+                                          onPressed: () => _updateDecision(
+                                            doc.id,
+                                            data,
+                                            'non_matching_cost_mgr',
+                                          ),
+                                          icon: const Icon(
+                                            Icons.rule_folder_outlined,
+                                            size: 16,
+                                            color: AppColors.danger,
+                                          ),
+                                          label: const Text(
+                                            'إرسال لمدير التكلفة والإنتاج (غير مطابق)',
+                                          ),
                                         ),
                                       if (status != 'fulfilled' &&
                                           status != 'rejected')
@@ -519,7 +587,8 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
                                           ),
                                           label: const Text('تم الصرف'),
                                         ),
-                                      if (status == 'pending')
+                                      if (status == 'pending' ||
+                                          status == 'sent_to_admin')
                                         OutlinedButton.icon(
                                           onPressed: () => _updateDecision(
                                               doc.id, data, 'rejected'),

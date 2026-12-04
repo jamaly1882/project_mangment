@@ -328,6 +328,15 @@ class Voucher {
     this.journalEntryId = '',
     this.createdByName = '',
     this.createdAt,
+    this.baseAmount = 0,
+    this.taxRate = 0,
+    this.taxAmount = 0,
+    this.cashAccountCode = '',
+    this.cashAccountName = '',
+    this.pricingItemId = '',
+    this.pricingItemName = '',
+    this.pricingCategoryKey = '',
+    this.pricingAllowedAmount = 0,
   });
 
   /// معرّف الوثيقة في `vouchers` (فارغ للسند الجديد).
@@ -361,20 +370,41 @@ class Voucher {
   final String createdByName;
   final DateTime? createdAt;
 
+  /// المبلغ قبل الضريبة ونسبة الضريبة (%) ومبلغ الضريبة.
+  final double baseAmount;
+  final double taxRate;
+  final double taxAmount;
+
+  /// حساب الصندوق المختار (الرئيسي 1000 أو صندوق فرعي باسم المشروع).
+  final String cashAccountCode;
+  final String cashAccountName;
+
+  /// ربط سند الصرف ببند/قسم في التسعيرة المعتمدة للمشروع.
+  final String pricingItemId;
+  final String pricingItemName;
+  final String pricingCategoryKey;
+  final double pricingAllowedAmount;
+
   bool get isReceipt => kind == VoucherKind.receipt;
 
   bool get isPayment => kind == VoucherKind.payment;
 
+  double get effectiveBaseAmount => baseAmount > 0 ? baseAmount : amount;
+
+  bool get hasTax => taxRate > 0 && taxAmount > 0;
+
   factory Voucher.fromMap(String id, Map<String, dynamic> data) {
     final String accountCode = _text(data['accountCode']);
     final FinanceAccount? account = financeAccountByCode(accountCode);
+    final double total = _double(data['amount']);
+    final double base = _double(data['baseAmount']);
 
     return Voucher(
       id: id,
       kind: VoucherKind.fromKey(_text(data['kind'])),
       number: _text(data['number']),
       date: accountingDateOf(data['date']) ?? DateTime.now(),
-      amount: _double(data['amount']),
+      amount: total,
       method: PaymentMethod.fromKey(_text(data['method'])),
       checkNumber: _text(data['checkNumber']),
       partyName: _text(data['partyName']),
@@ -390,6 +420,15 @@ class Voucher {
       journalEntryId: _text(data['journalEntryId']),
       createdByName: _text(data['createdByName']),
       createdAt: accountingDateOf(data['createdAt']),
+      baseAmount: base > 0 ? base : total,
+      taxRate: _double(data['taxRate']),
+      taxAmount: _double(data['taxAmount']),
+      cashAccountCode: _text(data['cashAccountCode']),
+      cashAccountName: _text(data['cashAccountName']),
+      pricingItemId: _text(data['pricingItemId']),
+      pricingItemName: _text(data['pricingItemName']),
+      pricingCategoryKey: _text(data['pricingCategoryKey']),
+      pricingAllowedAmount: _double(data['pricingAllowedAmount']),
     );
   }
 }
@@ -858,4 +897,160 @@ double sumVouchers(List<Voucher> vouchers, VoucherKind kind) {
   }
 
   return result;
+}
+
+// ============================================================
+// حساب الضريبة (%) + حسابات صناديق المشاريع + التحقق من التسعيرة
+// ============================================================
+
+class TaxBreakdown {
+  const TaxBreakdown({
+    required this.baseAmount,
+    required this.taxRate,
+    required this.taxAmount,
+    required this.totalAmount,
+  });
+
+  final double baseAmount;
+  final double taxRate;
+  final double taxAmount;
+  final double totalAmount;
+}
+
+/// يحسب مبلغ الضريبة والإجمالي من المبلغ الأساسي ونسبة الضريبة (%) التي
+/// حددها مدير التكلفة والإنتاج.
+TaxBreakdown computeTaxBreakdown({
+  required double baseAmount,
+  required double taxRate,
+  bool applyTax = true,
+}) {
+  final double safeBase = baseAmount < 0 ? 0 : baseAmount;
+  final double safeRate =
+      (!applyTax || taxRate <= 0) ? 0 : taxRate.clamp(0.0, 100.0).toDouble();
+  final double tax = ((safeBase * safeRate / 100) * 100).round() / 100;
+  final double total = ((safeBase + tax) * 100).round() / 100;
+  return TaxBreakdown(
+    baseAmount: (safeBase * 100).round() / 100,
+    taxRate: safeRate,
+    taxAmount: tax,
+    totalAmount: total,
+  );
+}
+
+/// حساب صندوق وهمي / فرعي باسم المشروع ينشئه المحاسب المالي للمشروع.
+class ProjectCashAccount {
+  const ProjectCashAccount({
+    required this.id,
+    required this.projectId,
+    this.projectCode = '',
+    this.projectName = '',
+    required this.accountCode,
+    required this.accountName,
+    this.openingBalance = 0,
+    this.isVirtual = true,
+  });
+
+  final String id;
+  final String projectId;
+  final String projectCode;
+  final String projectName;
+  final String accountCode;
+  final String accountName;
+  final double openingBalance;
+  final bool isVirtual;
+
+  String get label => '$accountCode — $accountName';
+
+  factory ProjectCashAccount.fromMap(String id, Map<String, dynamic> data) {
+    return ProjectCashAccount(
+      id: id,
+      projectId: _text(data['projectId']),
+      projectCode: _text(data['projectCode']),
+      projectName: _text(data['projectName']),
+      accountCode: _text(data['accountCode']),
+      accountName: _text(data['accountName']),
+      openingBalance: _double(data['openingBalance']),
+      isVirtual: data['isVirtual'] != false,
+    );
+  }
+
+  /// يحسب الرصيد الجاري لهذا الصندوق الفرعي من الافتتاحي + سنداته.
+  double balanceFromVouchers(List<Voucher> vouchers) {
+    double bal = openingBalance;
+    for (final Voucher v in vouchers) {
+      if (v.method != PaymentMethod.cash) continue;
+      if (v.cashAccountCode == accountCode) {
+        bal += v.isReceipt ? v.amount : -v.amount;
+      }
+    }
+    return bal;
+  }
+}
+
+/// بند تسعيرة معتمد لمقارنة مصروفات المحاسب بالتسعيرة.
+class ProjectPricingLine {
+  const ProjectPricingLine({
+    required this.id,
+    required this.name,
+    required this.allowedAmount,
+    required this.spentAmount,
+    this.categoryKey = '',
+  });
+
+  final String id;
+  final String name;
+  final double allowedAmount;
+  final double spentAmount;
+  final String categoryKey;
+
+  double get remainingAmount =>
+      (allowedAmount - spentAmount).clamp(0.0, double.infinity).toDouble();
+}
+
+/// ملخص التسعيرة المعتمدة للمشروع للتحقق عند إدخال سند الصرف.
+class ProjectPricingSummary {
+  const ProjectPricingSummary({
+    required this.projectId,
+    required this.totalAllowed,
+    required this.totalSpent,
+    required this.lines,
+  });
+
+  final String projectId;
+  final double totalAllowed;
+  final double totalSpent;
+  final List<ProjectPricingLine> lines;
+
+  bool get hasPricing => totalAllowed > 0;
+
+  double get totalRemaining =>
+      (totalAllowed - totalSpent).clamp(0.0, double.infinity).toDouble();
+
+  /// يتحقق من مطابقة مبلغ الصرف للتسعيرة المعتمدة.
+  String? validateExpense({
+    required double amount,
+    String? lineId,
+  }) {
+    if (!hasPricing) {
+      return 'لا توجد تسعيرة معتمدة لهذا المشروع بعد؛ يجب إدخال التكاليف في '
+          'التسعيرة أولًا قبل صرف أي مصروف.';
+    }
+    if (lineId != null && lineId.isNotEmpty) {
+      for (final line in lines) {
+        if (line.id == lineId) {
+          if (amount > line.remainingAmount + 0.01) {
+            return 'المبلغ المطلوب يتجاوز المتبقي المعتمد لبند '
+                '«${line.name}» في التسعيرة '
+                '(المتبقي: ${line.remainingAmount.toStringAsFixed(2)}).';
+          }
+          return null;
+        }
+      }
+    }
+    if (amount > totalRemaining + 0.01) {
+      return 'المبلغ المطلوب يتجاوز المتبقي المعتمد في تسعيرة المشروع '
+          '(المتبقي: ${totalRemaining.toStringAsFixed(2)}).';
+    }
+    return null;
+  }
 }

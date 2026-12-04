@@ -62,6 +62,14 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
   String _projectName = '';
   bool _saving = false;
 
+  bool _loadingContext = false;
+  double _taxRate = 0;
+  bool _applyTax = true;
+  List<ProjectCashAccount> _projectCashAccounts = const <ProjectCashAccount>[];
+  String _selectedCashAccountCode = '';
+  ProjectPricingSummary? _pricingSummary;
+  String _selectedPricingItemId = '';
+
   bool get _isEditing => widget.voucher != null;
 
   @override
@@ -85,13 +93,68 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
       _projectId = voucher.projectId;
       _projectCode = voucher.projectCode;
       _projectName = voucher.projectName;
-      _amountController.text = _amountText(voucher.amount);
+      _amountController.text = _amountText(voucher.effectiveBaseAmount);
       _partyController.text = voucher.partyName;
       _descriptionController.text = voucher.description;
       _checkController.text = voucher.checkNumber;
       _notesController.text = voucher.notes;
+      _taxRate = voucher.taxRate;
+      _applyTax = voucher.taxRate > 0;
+      _selectedCashAccountCode = voucher.cashAccountCode;
+      _selectedPricingItemId = voucher.pricingItemId;
     }
 
+    if (_projectId.isNotEmpty) {
+      _loadProjectFinanceContext(_projectId);
+    }
+  }
+
+  Future<void> _loadProjectFinanceContext(String projectId) async {
+    final pid = projectId.trim();
+    if (pid.isEmpty) {
+      setState(() {
+        _taxRate = 0;
+        _projectCashAccounts = const <ProjectCashAccount>[];
+        _pricingSummary = null;
+        _selectedCashAccountCode = '';
+        _selectedPricingItemId = '';
+      });
+      return;
+    }
+
+    setState(() => _loadingContext = true);
+    try {
+      final tax = await _service.loadProjectTaxRate(pid);
+      final cashAccs = await _service.loadProjectCashAccounts(projectId: pid);
+      final pricing = widget.kind == VoucherKind.payment
+          ? await _service.loadProjectPricingSummary(
+              pid,
+              excludeVoucherId: widget.voucher?.id ?? '',
+            )
+          : null;
+
+      if (!mounted) return;
+      setState(() {
+        _taxRate = tax > 0 ? tax : (widget.voucher?.taxRate ?? 0);
+        if (widget.voucher == null) {
+          _applyTax = _taxRate > 0;
+        }
+        _projectCashAccounts = cashAccs;
+        if (_selectedCashAccountCode.isNotEmpty &&
+            !cashAccs.any((a) => a.accountCode == _selectedCashAccountCode)) {
+          _selectedCashAccountCode = '';
+        }
+        _pricingSummary = pricing;
+        if (pricing != null &&
+            _selectedPricingItemId.isNotEmpty &&
+            !pricing.lines.any((l) => l.id == _selectedPricingItemId)) {
+          _selectedPricingItemId = '';
+        }
+        _loadingContext = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingContext = false);
+    }
   }
 
   @override
@@ -109,6 +172,12 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
     return value.toStringAsFixed(2);
   }
 
+  TaxBreakdown get _taxBreakdown => computeTaxBreakdown(
+        baseAmount: parseAmount(_amountController.text),
+        taxRate: _taxRate,
+        applyTax: _applyTax,
+      );
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -118,16 +187,55 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
       return;
     }
 
+    final TaxBreakdown breakdown = _taxBreakdown;
+
+    if (widget.kind == VoucherKind.payment) {
+      if (_projectId.trim().isEmpty) {
+        AppWidgets.showWarning(
+          context,
+          'اختر المشروع للتحقق من مطابقة المصروف لتكاليف التسعيرة المعتمدة.',
+        );
+        return;
+      }
+      final String? pricingError = _pricingSummary?.validateExpense(
+        amount: breakdown.totalAmount,
+        lineId: _selectedPricingItemId,
+      );
+      if (pricingError != null) {
+        AppWidgets.showWarning(context, pricingError);
+        return;
+      }
+    }
+
     FocusScope.of(context).unfocus();
     setState(() => _saving = true);
 
     final FinanceAccount? account = financeAccountByCode(_accountCode);
+    ProjectCashAccount? selectedVirtualCash;
+    if (_method.isCash && _selectedCashAccountCode.isNotEmpty) {
+      for (final ProjectCashAccount acc in _projectCashAccounts) {
+        if (acc.accountCode == _selectedCashAccountCode) {
+          selectedVirtualCash = acc;
+          break;
+        }
+      }
+    }
+    ProjectPricingLine? selectedPricingLine;
+    if (_selectedPricingItemId.isNotEmpty && _pricingSummary != null) {
+      for (final ProjectPricingLine line in _pricingSummary!.lines) {
+        if (line.id == _selectedPricingItemId) {
+          selectedPricingLine = line;
+          break;
+        }
+      }
+    }
+
     final Voucher voucher = Voucher(
       id: widget.voucher?.id ?? '',
       kind: widget.kind,
       number: widget.voucher?.number ?? '',
       date: _date,
-      amount: parseAmount(_amountController.text),
+      amount: breakdown.totalAmount,
       method: _method,
       checkNumber: _checkController.text.trim(),
       partyName: _partyController.text.trim(),
@@ -139,6 +247,18 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
       projectName: _projectName,
       notes: _notesController.text.trim(),
       journalEntryId: widget.voucher?.journalEntryId ?? '',
+      baseAmount: breakdown.baseAmount,
+      taxRate: breakdown.taxRate,
+      taxAmount: breakdown.taxAmount,
+      cashAccountCode:
+          selectedVirtualCash?.accountCode ?? (_method.isCash ? cashAccountCode : ''),
+      cashAccountName:
+          selectedVirtualCash?.accountName ?? (_method.isCash ? cashFinanceAccount.name : ''),
+      pricingItemId: selectedPricingLine?.id ?? '',
+      pricingItemName: selectedPricingLine?.name ?? '',
+      pricingCategoryKey: selectedPricingLine?.categoryKey ?? '',
+      pricingAllowedAmount: selectedPricingLine?.allowedAmount ??
+          (_pricingSummary?.totalAllowed ?? 0),
     );
 
     try {
@@ -274,7 +394,7 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
 
               AppNumberField(
                 controller: _amountController,
-                label: 'المبلغ *',
+                label: _taxRate > 0 ? 'المبلغ الأساسي (قبل الضريبة) *' : 'المبلغ *',
                 hint: '0.00',
                 suffixText: 'ريال',
                 prefixIcon: Icons.payments_outlined,
@@ -286,6 +406,49 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
                   return null;
                 },
               ),
+
+              if (_taxRate > 0) ...<Widget>[
+                AppSpacing.verticalSm,
+                AppCard(
+                  color: AppColors.info.withValues(alpha: 0.06),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          'تطبيق ضريبة المشروع (${_taxRate.toStringAsFixed(1)}%)',
+                          style: AppTextStyles.body
+                              .copyWith(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: const Text(
+                          'النسبة محددة من مدير التكلفة والإنتاج وتُحسب ضمن المبلغ',
+                        ),
+                        value: _applyTax,
+                        onChanged: _saving
+                            ? null
+                            : (v) => setState(() => _applyTax = v),
+                      ),
+                      if (_applyTax) ...<Widget>[
+                        const Divider(height: 12),
+                        AccountingInfoRow(
+                          label: 'مبلغ الضريبة (${_taxRate.toStringAsFixed(1)}%)',
+                          value: formatMoneyWithCurrency(
+                              _taxBreakdown.taxAmount),
+                          icon: Icons.percent,
+                        ),
+                        AccountingInfoRow(
+                          label: 'الإجمالي شامل الضريبة',
+                          value: formatMoneyWithCurrency(
+                              _taxBreakdown.totalAmount),
+                          icon: Icons.calculate_outlined,
+                          valueColor: AppColors.primary,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
 
               AppSpacing.verticalMd,
 
@@ -310,6 +473,36 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
                         setState(() => _method = value);
                       },
               ),
+
+              if (_method == PaymentMethod.cash &&
+                  _projectCashAccounts.isNotEmpty) ...<Widget>[
+                AppSpacing.verticalMd,
+                DropdownButtonFormField<String>(
+                  key: ValueKey<String>(
+                      'voucher-cash-acc-$_selectedCashAccountCode'),
+                  initialValue: _selectedCashAccountCode,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'حساب الصندوق',
+                    prefixIcon: Icon(Icons.savings_outlined),
+                  ),
+                  items: <DropdownMenuItem<String>>[
+                    const DropdownMenuItem<String>(
+                      value: '',
+                      child: Text('1000 — الصندوق الرئيسي (النقدية)'),
+                    ),
+                    for (final ProjectCashAccount acc in _projectCashAccounts)
+                      DropdownMenuItem<String>(
+                        value: acc.accountCode,
+                        child: Text(acc.label),
+                      ),
+                  ],
+                  onChanged: _saving
+                      ? null
+                      : (v) => setState(
+                          () => _selectedCashAccountCode = v ?? ''),
+                ),
+              ],
 
               if (_method == PaymentMethod.check) ...<Widget>[
                 AppSpacing.verticalMd,
@@ -399,18 +592,30 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
                 projectCode: _projectCode,
                 projectName: _projectName,
                 enabled: !_saving && !widget.scope.isScoped,
-                allowNoProject: !widget.scope.isScoped,
+                allowNoProject:
+                    !widget.scope.isScoped && widget.kind == VoucherKind.receipt,
                 label: widget.scope.isScoped
                     ? 'المشروع (مثبت على مشروعك)'
-                    : 'المشروع (اختياري)',
+                    : (widget.kind == VoucherKind.payment
+                        ? 'المشروع * (مطلوب للتحقق من التسعيرة)'
+                        : 'المشروع (اختياري)'),
                 onChanged: (id, code, name) {
                   setState(() {
                     _projectId = id;
                     _projectCode = code;
                     _projectName = name;
+                    _selectedCashAccountCode = '';
+                    _selectedPricingItemId = '';
                   });
+                  _loadProjectFinanceContext(id);
                 },
               ),
+
+              if (widget.kind == VoucherKind.payment &&
+                  _projectId.isNotEmpty) ...<Widget>[
+                AppSpacing.verticalMd,
+                _pricingControlCard(),
+              ],
 
               AppSpacing.verticalMd,
 
@@ -453,12 +658,140 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
     );
   }
 
+  Widget _pricingControlCard() {
+    if (_loadingContext) {
+      return const AppCard(
+        child: Row(
+          children: <Widget>[
+            SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 10),
+            Text('جاري التحقق من تسعيرة المشروع...'),
+          ],
+        ),
+      );
+    }
+
+    final summary = _pricingSummary;
+    if (summary == null) return const SizedBox.shrink();
+
+    if (!summary.hasPricing) {
+      return AppCard(
+        color: AppColors.danger.withValues(alpha: 0.08),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Icon(Icons.error_outline, color: AppColors.danger),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'لا توجد تسعيرة معتمدة لهذا المشروع بعد. يجب أن تكون المصروفات '
+                'بموجب التكاليف في التسعيرة قبل صرف أي مبلغ.',
+                style: AppTextStyles.small.copyWith(color: AppColors.danger),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return AppCard(
+      color: AppColors.qualityCostManager.withValues(alpha: 0.05),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const Row(
+            children: <Widget>[
+              Icon(Icons.price_check_outlined,
+                  color: AppColors.qualityCostManager),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'مطابقة المصروف لتسعيرة المشروع',
+                  style: AppTextStyles.cardTitle,
+                ),
+              ),
+            ],
+          ),
+          AppSpacing.verticalSm,
+          AccountingInfoRow(
+            label: 'إجمالي التسعيرة المعتمدة',
+            value: formatMoneyWithCurrency(summary.totalAllowed),
+            icon: Icons.assignment_outlined,
+          ),
+          AccountingInfoRow(
+            label: 'المنصرف سابقًا في السندات',
+            value: formatMoneyWithCurrency(summary.totalSpent),
+            icon: Icons.payments_outlined,
+          ),
+          AccountingInfoRow(
+            label: 'المتبقي المسموح به',
+            value: formatMoneyWithCurrency(summary.totalRemaining),
+            icon: Icons.verified_outlined,
+            valueColor: summary.totalRemaining > 0
+                ? AppColors.success
+                : AppColors.danger,
+          ),
+          if (summary.lines.isNotEmpty) ...<Widget>[
+            AppSpacing.verticalSm,
+            DropdownButtonFormField<String>(
+              key: ValueKey<String>(
+                  'voucher-pricing-$_selectedPricingItemId'),
+              initialValue: _selectedPricingItemId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'ربط المصروف ببند في التسعيرة (اختياري)',
+                prefixIcon: Icon(Icons.list_alt_outlined),
+              ),
+              items: <DropdownMenuItem<String>>[
+                const DropdownMenuItem<String>(
+                  value: '',
+                  child: Text('على مستوى إجمالي تسعيرة المشروع'),
+                ),
+                for (final ProjectPricingLine line in summary.lines)
+                  DropdownMenuItem<String>(
+                    value: line.id,
+                    child: Text(
+                      '${line.name} (متبقي: ${formatMoney(line.remainingAmount, decimals: 0)})',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: _saving
+                  ? null
+                  : (v) => setState(() => _selectedPricingItemId = v ?? ''),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _entryPreviewCard() {
     final FinanceAccount? selected = financeAccountByCode(_accountCode);
-    final FinanceAccount cashOrBank =
-        _method.isCash ? cashFinanceAccount : bankFinanceAccount;
+    ProjectCashAccount? selectedVirtualCash;
+    if (_method.isCash && _selectedCashAccountCode.isNotEmpty) {
+      for (final ProjectCashAccount acc in _projectCashAccounts) {
+        if (acc.accountCode == _selectedCashAccountCode) {
+          selectedVirtualCash = acc;
+          break;
+        }
+      }
+    }
+    final FinanceAccount cashOrBank = _method.isCash
+        ? (selectedVirtualCash != null
+            ? FinanceAccount(
+                code: selectedVirtualCash.accountCode,
+                name: selectedVirtualCash.accountName,
+                kind: FinanceAccountKind.asset,
+              )
+            : cashFinanceAccount)
+        : bankFinanceAccount;
     final String counterName = selected?.name ?? 'الحساب المختار';
-    final double amount = parseAmount(_amountController.text);
+    final double amount = _taxBreakdown.totalAmount;
 
     final bool receipt = widget.kind == VoucherKind.receipt;
 

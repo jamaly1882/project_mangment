@@ -2,7 +2,11 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_colors.dart';
+import '../admin/daily_reports_page.dart';
+import '../admin/issues_page.dart';
 import 'assignment_details_page.dart';
+import 'supervisor_need_responses_page.dart';
 
 /// صفحة العمل المشتركة لمشرفي البنود (ولوحة السائق القديمة).
 ///
@@ -117,7 +121,7 @@ class AssignmentWorkspacePage extends StatelessWidget {
         appBar: AppBar(
           title: Text(
             supervisorMode
-                ? 'لوحة مشرف البند'
+                ? 'لوحة مشرف المشروع'
                 : 'لوحة السائق',
           ),
           centerTitle: true,
@@ -133,6 +137,8 @@ class AssignmentWorkspacePage extends StatelessWidget {
                 children: [
                   if (supervisorMode && projectIds.isNotEmpty)
                     _LinkedProjectsHeader(projectIds: projectIds),
+                  if (supervisorMode)
+                    _SupervisorMenuBar(projectIds: projectIds),
                   Expanded(
                     child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                 stream: assignmentsStream(),
@@ -838,6 +844,215 @@ class _Info extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+// =============================================================
+// أيقونات واجهة مشرف المشروع:
+//   1) الكميات والتكاليف (عرض البنود المسندة أدناه)
+//   2) الإشكاليات
+//   3) الرد على طلبات الاحتياج
+//   4) التقارير اليومية
+// =============================================================
+
+class _SupervisorMenuBar extends StatelessWidget {
+  const _SupervisorMenuBar({required this.projectIds});
+
+  final List<String> projectIds;
+
+  @override
+  Widget build(BuildContext context) {
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= 680;
+          final tileWidth = isWide
+              ? (constraints.maxWidth - 24) / 4
+              : (constraints.maxWidth - 8) / 2;
+
+          return Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              SizedBox(
+                width: tileWidth,
+                child: _menuTile(
+                  context,
+                  title: 'الكميات والتكاليف',
+                  subtitle: 'البنود المسندة',
+                  icon: Icons.calculate_outlined,
+                  color: AppColors.supervisor,
+                  active: true,
+                  onTap: () {},
+                ),
+              ),
+              SizedBox(
+                width: tileWidth,
+                child: _menuTile(
+                  context,
+                  title: 'الإشكاليات',
+                  subtitle: 'رفع ومتابعة الإشكاليات',
+                  icon: Icons.report_problem_outlined,
+                  color: AppColors.danger,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => IssuesPage(projectIds: projectIds),
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: tileWidth,
+                child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: FirebaseFirestore.instance
+                      .collection('need_requests')
+                      .snapshots(),
+                  builder: (context, snap) {
+                    final quotedCount =
+                        (snap.data?.docs ?? const []).where((doc) {
+                      final d = doc.data();
+                      if ((d['status'] ?? '').toString().trim() !=
+                          'quoted_to_supervisor') {
+                        return false;
+                      }
+                      final pid = (d['projectId'] ?? '').toString().trim();
+                      return projectIds.isEmpty
+                          ? (d['createdBy'] ?? '').toString().trim() == uid
+                          : projectIds.contains(pid) ||
+                              (d['createdBy'] ?? '').toString().trim() == uid;
+                    }).length;
+
+                    return _menuTile(
+                      context,
+                      title: 'الرد على طلبات الاحتياج',
+                      subtitle: quotedCount > 0
+                          ? '$quotedCount بانتظار تأكيدك'
+                          : 'عروض الأسعار والعينات',
+                      icon: Icons.assignment_return_outlined,
+                      color: AppColors.centralPurchasing,
+                      badgeCount: quotedCount,
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => SupervisorNeedResponsesPage(
+                            projectIds: projectIds,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              SizedBox(
+                width: tileWidth,
+                child: _menuTile(
+                  context,
+                  title: 'التقارير اليومية',
+                  subtitle: 'الصرف والإنجاز اليومي',
+                  icon: Icons.assessment_outlined,
+                  color: AppColors.info,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => DailyReportsPage(projectIds: projectIds),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _menuTile(
+    BuildContext context, {
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+    bool active = false,
+    int badgeCount = 0,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: active
+              ? color.withValues(alpha: 0.12)
+              : Theme.of(context).cardColor,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: active ? color : Colors.grey.shade300,
+            width: active ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: color, size: 20),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.grey.shade600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (badgeCount > 0)
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '$badgeCount',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

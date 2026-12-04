@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
@@ -6,6 +7,7 @@ import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
 import 'accounting_format.dart';
 import 'accounting_models.dart';
+import 'accounting_project_field.dart';
 import 'accounting_service.dart';
 import 'accounting_widgets.dart';
 import 'vouchers_page.dart';
@@ -48,6 +50,7 @@ class _CashBoxPageState extends State<CashBoxPage> {
   MoneyBoxFilter _filter = MoneyBoxFilter.cash;
   _CashPeriod _period = _CashPeriod.all;
   OpeningBalance _opening = const OpeningBalance();
+  List<ProjectCashAccount> _virtualCashAccounts = const <ProjectCashAccount>[];
 
   @override
   void initState() {
@@ -60,6 +63,13 @@ class _CashBoxPageState extends State<CashBoxPage> {
       projectId: widget.scope.projectId,
     );
     _opening = snapshot.opening;
+    try {
+      _virtualCashAccounts = await _service.loadProjectCashAccounts(
+        projectId: widget.scope.projectId,
+      );
+    } catch (_) {
+      _virtualCashAccounts = const <ProjectCashAccount>[];
+    }
     return snapshot;
   }
 
@@ -82,6 +92,135 @@ class _CashBoxPageState extends State<CashBoxPage> {
 
     if (!mounted) return;
     _reload();
+  }
+
+  Future<void> _addProjectCashAccount() async {
+    if (!widget.canEdit) return;
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      AppWidgets.showError(context, 'انتهت جلسة الدخول، سجّل الدخول من جديد');
+      return;
+    }
+
+    String projectId = widget.scope.projectId;
+    String projectCode = widget.scope.projectCode;
+    String projectName = widget.scope.projectName;
+
+    final nameCtrl = TextEditingController(
+      text: projectName.isNotEmpty ? 'صندوق $projectName' : '',
+    );
+    final balanceCtrl = TextEditingController(text: '0');
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('إضافة حساب صندوق وهمي باسم المشروع'),
+            content: SizedBox(
+              width: 460,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'ينشئ المحاسب المالي للمشروع حساب صندوق فرعي/وهمي باسم '
+                      'المشروع لمتابعة الصرف والقبض النقدي الخاص به.',
+                      style: AppTextStyles.bodySecondary,
+                    ),
+                    AppSpacing.verticalMd,
+                    AccountingProjectField(
+                      projectId: projectId,
+                      projectCode: projectCode,
+                      projectName: projectName,
+                      enabled: !widget.scope.isScoped,
+                      allowNoProject: false,
+                      label: 'المشروع *',
+                      onChanged: (id, code, name) {
+                        setDialogState(() {
+                          projectId = id;
+                          projectCode = code;
+                          projectName = name;
+                          if (nameCtrl.text.trim().isEmpty ||
+                              nameCtrl.text.trim().startsWith('صندوق ')) {
+                            nameCtrl.text =
+                                name.isNotEmpty ? 'صندوق $name' : '';
+                          }
+                        });
+                      },
+                    ),
+                    AppSpacing.verticalSm,
+                    AppTextField(
+                      controller: nameCtrl,
+                      label: 'اسم حساب الصندوق *',
+                      hint: 'مثال: صندوق مشروع طريق إب',
+                      prefixIcon: Icons.account_balance_wallet_outlined,
+                    ),
+                    AppSpacing.verticalSm,
+                    AppNumberField(
+                      controller: balanceCtrl,
+                      label: 'الرصيد الافتتاحي للحساب',
+                      suffixText: 'ريال',
+                      prefixIcon: Icons.savings_outlined,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('إلغاء'),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  if (projectId.trim().isEmpty) {
+                    AppWidgets.showWarning(context, 'اختر المشروع أولًا');
+                    return;
+                  }
+                  if (nameCtrl.text.trim().isEmpty) {
+                    AppWidgets.showWarning(context, 'أدخل اسم حساب الصندوق');
+                    return;
+                  }
+                  Navigator.pop(dialogContext, true);
+                },
+                child: const Text('إنشاء الحساب'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (ok != true) {
+      nameCtrl.dispose();
+      balanceCtrl.dispose();
+      return;
+    }
+
+    try {
+      await _service.createProjectCashAccount(
+        projectId: projectId,
+        projectCode: projectCode,
+        projectName: projectName,
+        accountName: nameCtrl.text.trim(),
+        openingBalance: parseAmount(balanceCtrl.text),
+        userId: user.uid,
+      );
+      if (!mounted) return;
+      AppWidgets.showSuccess(context, 'تم إضافة حساب صندوق المشروع بنجاح.');
+      _reload();
+    } catch (e) {
+      if (mounted) {
+        AppWidgets.showError(context, 'تعذر إضافة الحساب: $e');
+      }
+    } finally {
+      nameCtrl.dispose();
+      balanceCtrl.dispose();
+    }
   }
 
   Future<void> _editOpening() async {
@@ -172,6 +311,12 @@ class _CashBoxPageState extends State<CashBoxPage> {
                 child: Text('سند صرف'),
               ),
             ],
+          ),
+        if (widget.canEdit)
+          IconButton(
+            tooltip: 'إضافة صندوق باسم المشروع',
+            icon: const Icon(Icons.create_new_folder_outlined),
+            onPressed: _addProjectCashAccount,
           ),
         if (widget.canEdit)
           IconButton(
@@ -321,6 +466,78 @@ class _CashBoxPageState extends State<CashBoxPage> {
                     );
                   },
                 ),
+
+                const SizedBox(height: 18),
+
+                AppSectionTitle(
+                  title: 'حسابات الصناديق الفرعية (باسم المشروع)',
+                  subtitle: _virtualCashAccounts.isEmpty
+                      ? 'يمكن للمحاسب المالي للمشروع إضافة حساب وهمي لصندوق باسم المشروع'
+                      : '${_virtualCashAccounts.length} حساب صندوق باسم المشروع',
+                  icon: Icons.account_balance_wallet_outlined,
+                  trailing: widget.canEdit
+                      ? TextButton.icon(
+                          onPressed: _addProjectCashAccount,
+                          icon: const Icon(Icons.add, size: 17),
+                          label: const Text('إضافة صندوق مشروع'),
+                        )
+                      : null,
+                ),
+                if (_virtualCashAccounts.isNotEmpty) ...<Widget>[
+                  for (final ProjectCashAccount acc in _virtualCashAccounts)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: AppCard(
+                        color: AppColors.primary.withValues(alpha: 0.04),
+                        child: Row(
+                          children: <Widget>[
+                            const Icon(
+                              Icons.savings_outlined,
+                              color: AppColors.primary,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text(
+                                    acc.label,
+                                    style: AppTextStyles.cardTitle
+                                        .copyWith(fontSize: 14),
+                                  ),
+                                  Text(
+                                    'المشروع: ${acc.projectName.isEmpty ? acc.projectId : acc.projectName} • '
+                                    'افتتاحي: ${formatMoney(acc.openingBalance, decimals: 0)}',
+                                    style: AppTextStyles.small,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: <Widget>[
+                                Text(
+                                  formatMoney(
+                                    acc.balanceFromVouchers(data.vouchers),
+                                    decimals: 0,
+                                  ),
+                                  style: AppTextStyles.body.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                                const Text(
+                                  'الرصيد',
+                                  style: TextStyle(
+                                      fontSize: 11, color: Colors.black54),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
 
                 const SizedBox(height: 18),
 
