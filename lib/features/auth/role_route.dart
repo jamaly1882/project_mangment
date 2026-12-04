@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../../core/constants/roles.dart';
 import '../accountant/accountant_page.dart';
 import '../accounting/accounting_service.dart';
+import '../accounting/accounts_audit_page.dart';
+import '../accounting/central_purchasing_page.dart';
+import '../accounting/warehouses_page.dart';
 import '../admin/admin_page.dart';
 import '../admin/projects_dept_dashboard_page.dart';
 import '../driver/driver_page.dart';
@@ -152,6 +155,15 @@ RoleRoute resolveRoleRoute({
       // المدير المالي يشرف على الوحدة كاملة، فلا يُقيَّد بمشروع.
       return const RoleRoute.page(AccountantPage());
 
+    case AppRoles.centralPurchasing:
+      return const RoleRoute.page(CentralPurchasingPage(isHome: true));
+
+    case AppRoles.warehouses:
+      return const RoleRoute.page(WarehousesPage(isHome: true));
+
+    case AppRoles.accountsAudit:
+      return const RoleRoute.page(AccountsAuditPage(isHome: true));
+
     // ==========================================================
     // إدارة الحركة — يضيف المعدة وينقلها بين المشاريع،
     // فتنتقل بياناتها إلى إدارة الديزل والورشة والصيانة.
@@ -179,12 +191,12 @@ RoleRoute resolveRoleRoute({
       return const RoleRoute.page(WorkshopDashboardPage());
 
     // ==========================================================
-    // مدير إدارة الجودة والتكلفة — إدخال الكميات التعاقدية
+    // مدير التكلفة والإنتاج — إدخال الكميات التعاقدية
     // والتكاليف التقديرية لبنود المشاريع المرتبطة به.
     // ==========================================================
 
     case AppRoles.qualityCostManager:
-      // مدير الجودة يدخل الكمية التعاقدية والتكلفة التقديرية لكل بند،
+      // مدير التكلفة والإنتاج يدخل الكمية التعاقدية والتكلفة التقديرية لكل بند،
       // ويفتح بنود أي مشروع مرتبط به. المشرف والمهندس مربوطان
       // بالمشروع فلا يُطلبان عند إدخال البند.
       return RoleRoute.page(

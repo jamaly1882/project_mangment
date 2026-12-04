@@ -105,12 +105,12 @@ class OrgStructure {
       icon: Icons.apartment,
       color: AppColors.projectsDeptManager,
       duties: 'ينشئ المشروع، وينشئ حسابات إدارته كلها: مهندس المشروع '
-          '(= مدير المشروع) ومدير الجودة ومشرف المشروع، ويحدد البنود '
-          'والأنواع والمواد، ويشرف على مديري الجودة ومهندسي المشاريع.',
+          '(= مدير المشروع) ومدير التكلفة والإنتاج ومشرف المشروع، ويحدد البنود '
+          'والأنواع والمواد، ويشرف على مديري التكلفة والإنتاج ومهندسي المشاريع.',
       creates: <String>[
         'مشروع جديد',
         'مهندس مشروع (= مدير المشروع)',
-        'مدير جودة',
+        'مدير التكلفة والإنتاج',
         'مشرف مشروع',
         'البنود والأنواع والمواد',
       ],
@@ -140,13 +140,14 @@ class OrgStructure {
       icon: Icons.account_balance,
       color: AppColors.financialManager,
       duties: 'الإشراف المالي العام، واعتماد الموازنات والصرف، '
-          'ومتابعة الالتزامات المالية. ينشئ المحاسب الذي يدير '
-          'سندات الصرف والقبض والصندوق والقيود اليومية، ويراجع '
-          'أعماله ويعتمدها.',
+          'ومتابعة الالتزامات المالية. ينشئ محاسبًا لكل مشروع، '
+          'وينشئ حسابات: مشتريات مركزية، المخازن، والحسابات والمراجعة.',
       creates: <String>[
-        'حساب المحاسب',
+        'إنشاء محاسب لكل مشروع',
+        'حساب مشتريات مركزية',
+        'حساب المخازن',
+        'حساب الحسابات والمراجعة',
         'اعتماد الموازنات',
-        'مراجعة الصندوق والقيود',
       ],
     ),
 
@@ -157,15 +158,16 @@ class OrgStructure {
     OrgNode(
       roleKey: AppRoles.qualityCostManager,
       parentKey: AppRoles.projectsDeptManager,
-      title: 'مدير إدارة الجودة والتكلفة',
+      title: 'مدير التكلفة والإنتاج',
       icon: Icons.verified,
       color: AppColors.qualityCostManager,
       duties: 'يدخل الكمية التعاقدية لكل بند، ويحدد التكلفة التقديرية '
-          'لكل بند، ويربط التكلفة الفعلية لكل بند، ويحدد مشرفًا لكل '
-          'بند في المشروع.',
+          'لكل بند، والتكاليف المحملة على المشروع والموازنة التخطيطية، '
+          'ويربط التكلفة الفعلية لكل بند، ويحدد مشرفًا لكل بند في المشروع.',
       creates: <String>[
         'الكمية التعاقدية للبند',
         'التكلفة التقديرية للبند',
+        'التكاليف المحملة والموازنة التخطيطية',
         'ربط التكلفة الفعلية',
         'مشرف لكل بند',
       ],
@@ -255,7 +257,7 @@ class OrgStructure {
       title: 'المحاسب',
       icon: Icons.receipt_long,
       color: AppColors.projectAccountant,
-      duties: 'المسؤول عن كل الأعمال المحاسبية في الوحدة: سندات القبض '
+      duties: 'المسؤول عن كل الأعمال المحاسبية في المشروع: سندات القبض '
           'وسندات الصرف، والصندوق (الرصيد الافتتاحي والحركة اليومية '
           'والرصيد الجاري)، والقيود اليومية، والتقارير المالية.',
       creates: <String>[
@@ -267,6 +269,48 @@ class OrgStructure {
       legacyRoles: <String>[
         AppRoles.accountant,
         AppRoles.accountsManager,
+      ],
+    ),
+
+    OrgNode(
+      roleKey: AppRoles.centralPurchasing,
+      parentKey: AppRoles.financialManager,
+      title: 'مشتريات مركزية',
+      icon: Icons.shopping_cart_outlined,
+      color: AppColors.centralPurchasing,
+      duties: 'إدارة أوامر الشراء المركزية وطلبات الاحتياج المعتمدة '
+          'والتوريد للمشاريع والمخازن.',
+      creates: <String>[
+        'أمر شراء مركزي',
+        'متابعة الموردين',
+      ],
+    ),
+
+    OrgNode(
+      roleKey: AppRoles.warehouses,
+      parentKey: AppRoles.financialManager,
+      title: 'المخازن',
+      icon: Icons.warehouse_outlined,
+      color: AppColors.warehouses,
+      duties: 'إدارة المخزون والأصناف وسندات الاستلام والصرف المخزني '
+          'على المشاريع ومتابعة الأرصدة.',
+      creates: <String>[
+        'صنف مخزني',
+        'سند وارد / منصرف مخزني',
+      ],
+    ),
+
+    OrgNode(
+      roleKey: AppRoles.accountsAudit,
+      parentKey: AppRoles.financialManager,
+      title: 'الحسابات والمراجعة',
+      icon: Icons.fact_check_outlined,
+      color: AppColors.accountsAudit,
+      duties: 'مراجعة وتدقيق السندات والقيود اليومية وميزان المراجعة '
+          'وموازنات المشاريع واعتماد المطابقات.',
+      creates: <String>[
+        'تدقيق السندات والقيود',
+        'مراجعة الموازنات والتقارير',
       ],
     ),
   ];

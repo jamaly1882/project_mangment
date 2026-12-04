@@ -147,7 +147,7 @@ void main() {
 
   group('استبعاد سطر التكلفة', () {
     test('السطر المستبعد تكلفته صفر ولا يُدقَّق', () {
-      final schema = CostLineSchema.all[CostLineKind.material]!;
+      final schema = CostLineSchema.all[CostLineKind.rawMaterial]!;
 
       final line = <String, dynamic>{
         'materialName': 'حديد',
@@ -162,7 +162,7 @@ void main() {
     });
 
     test('السطر غير المستبعد يُحسب طبيعيًا', () {
-      final schema = CostLineSchema.all[CostLineKind.material]!;
+      final schema = CostLineSchema.all[CostLineKind.rawMaterial]!;
 
       final line = <String, dynamic>{
         'materialName': 'حديد',

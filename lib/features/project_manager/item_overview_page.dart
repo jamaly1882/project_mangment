@@ -14,7 +14,7 @@ import '../../core/widgets/app_widgets.dart';
 /// مهندس المشروع يتابع الإحصاءات فقط: الكميات، ونِسب التنفيذ،
 /// وتكاليف البند المخططة والمنفذة وأسطرها. لا يوجد هنا أي زر
 /// إضافة أو تعديل؛ فإدخال البنود والكميات التعاقدية والتكاليف
-/// صلاحية مدير إدارة الجودة، وتسجيل الكميات المنفذة صلاحية
+/// صلاحية مدير التكلفة والإنتاج، وتسجيل الكميات المنفذة صلاحية
 /// مشرف البند.
 class ItemOverviewPage extends StatefulWidget {
   final String projectId;
@@ -231,7 +231,7 @@ class _ItemOverviewPageState extends State<ItemOverviewPage> {
                                   fallback: 'بند',
                                 ),
                               ),
-                              subtitle: 'عرض فقط — الإدخال لدى مدير الجودة '
+                              subtitle: 'عرض فقط — الإدخال لدى مدير التكلفة والإنتاج '
                                   'والمشرف',
                               icon: Icons.insights_outlined,
                             ),
@@ -332,7 +332,7 @@ class _ItemOverviewPageState extends State<ItemOverviewPage> {
                       _buildLinesCard(
                         _planned,
                         'أسطر المخطط',
-                        'لم يسجّل مدير الجودة أسطر تكلفة مخططة لهذا البند.',
+                        'لم يسجّل مدير التكلفة والإنتاج أسطر تكلفة مخططة لهذا البند.',
                       ),
                       AppSpacing.verticalMd,
                       _buildLinesCard(

@@ -13,7 +13,7 @@ import '../../core/constants/roles.dart';
 // • المشرف الرئيسي ينشئ رؤساء الإدارات الثلاثة فقط:
 //   مدير إدارة المشاريع، مدير إدارة الحركة، المدير المالي.
 // • كل رئيس إدارة ينشئ كل من في إدارته من صفحته:
-//   - المشاريع: مدير الجودة، مشرف المشروع، مهندس المشروع.
+//   - المشاريع: مدير التكلفة والإنتاج، مشرف المشروع، مهندس المشروع.
 //   - الحركة: مدير المحروقات، مراقب الحركة، مدير الورشة.
 //   - المالية: المحاسب (مسؤول السندات والصندوق والقيود).
 // • بقية الأدوار لا تنشئ حسابات.
@@ -49,6 +49,11 @@ class DepartmentUsersPage extends StatefulWidget {
     required this.title,
     required this.roles,
     this.subtitle,
+    this.initialRole,
+    this.initialProjectId,
+    this.initialProjectCode,
+    this.initialProjectName,
+    this.openAddOnStart = false,
   });
 
   /// عنوان الصفحة (مثل: مديرو الإدارات / مستخدمو إدارة الحركة).
@@ -61,6 +66,12 @@ class DepartmentUsersPage extends StatefulWidget {
   /// شرح اختياري يظهر أعلى القائمة.
   final String? subtitle;
 
+  final String? initialRole;
+  final String? initialProjectId;
+  final String? initialProjectCode;
+  final String? initialProjectName;
+  final bool openAddOnStart;
+
   @override
   State<DepartmentUsersPage> createState() =>
       _DepartmentUsersPageState();
@@ -72,6 +83,26 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
 
   int _tabIndex = 0;
   String _search = '';
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialRole != null && widget.roles.isNotEmpty) {
+      final idx = widget.roles.indexOf(widget.initialRole!);
+      if (idx >= 0) _tabIndex = idx;
+    }
+    if (widget.openAddOnStart && widget.roles.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _showAddUserDialog(
+          _currentRole,
+          initialProjectId: widget.initialProjectId,
+          initialProjectCode: widget.initialProjectCode,
+          initialProjectName: widget.initialProjectName,
+        );
+      });
+    }
+  }
 
   CollectionReference<Map<String, dynamic>> get _users =>
       _firestore.collection('users');
@@ -699,7 +730,12 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
   // إنشاء حساب جديد بدور محدد
   // ==========================================================
 
-  Future<void> _showAddUserDialog(String role) async {
+  Future<void> _showAddUserDialog(
+    String role, {
+    String? initialProjectId,
+    String? initialProjectCode,
+    String? initialProjectName,
+  }) async {
     final GlobalKey<FormState> formKey = GlobalKey<FormState>();
     final TextEditingController nameController = TextEditingController();
     final TextEditingController usernameController =
@@ -711,9 +747,12 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
     final bool singleProject = AppRoles.bindsSingleProject(role);
     final bool multiProjects = AppRoles.bindsMultipleProjects(role);
 
-    String? selectedProjectId;
-    String selectedProjectName = '';
-    String selectedProjectCode = '';
+    String? selectedProjectId =
+        (initialProjectId != null && initialProjectId.trim().isNotEmpty)
+            ? initialProjectId.trim()
+            : null;
+    String selectedProjectName = (initialProjectName ?? '').trim();
+    String selectedProjectCode = (initialProjectCode ?? '').trim();
     List<String> selectedProjectIds = <String>[];
     List<String> selectedProjectNames = <String>[];
 

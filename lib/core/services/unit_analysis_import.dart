@@ -139,10 +139,24 @@ class UnitAnalysisImporter {
       }
     }
 
-    run(CostLineKind.labor, unitAnalysisLabor, addMissing: true);
+    run(CostLineKind.rawMaterial, unitAnalysisRawMaterials, addMissing: true);
+    run(
+      CostLineKind.nonRawMaterial,
+      unitAnalysisNonRawMaterials,
+      addMissing: true,
+    );
     run(CostLineKind.equipment, unitAnalysisEquipment, addMissing: true);
-    run(CostLineKind.fuel, unitAnalysisFuel, addMissing: true);
-    run(CostLineKind.material, unitAnalysisMaterials, addMissing: true);
+    run(CostLineKind.labor, unitAnalysisLabor, addMissing: true);
+    run(
+      CostLineKind.driversSupervisors,
+      unitAnalysisDriversSupervisors,
+      addMissing: true,
+    );
+    run(
+      CostLineKind.otherExpense,
+      unitAnalysisOtherExpenses,
+      addMissing: true,
+    );
 
     if (applied == 0 && added == 0) {
       return const UnitAnalysisImportResult(

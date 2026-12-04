@@ -67,6 +67,31 @@ void main() {
       );
     });
 
+    test('يقرأ المحروقات من nonRawMaterialActualLines وفق التقسيم الجديد', () {
+      final SupervisorItemFuel? fuel = SupervisorFuel.fromItemDoc('item_new', {
+        'projectId': 'p1',
+        'itemDefinitionName': 'ردم',
+        'nonRawMaterialActualLines': [
+          {
+            'materialName': 'ديزل',
+            'quantity': 60,
+            'unitPrice': 475,
+          },
+          {
+            'materialName': 'ماء زجاجة',
+            'quantity': 10,
+            'unitPrice': 1500,
+          },
+        ],
+      });
+
+      expect(fuel, isNotNull);
+      expect(fuel!.dieselLiters, 60);
+      expect(fuel.totalLiters, 60);
+      expect(fuel.cost, 60 * 475);
+      expect(fuel.linesCount, 1);
+    });
+
     test('يتجاهل الأسطر الصفرية ويعتبر النوع الفارغ ديزلًا', () {
       final SupervisorItemFuel? fuel = SupervisorFuel.fromItemDoc('item5', {
         'projectId': 'p2',

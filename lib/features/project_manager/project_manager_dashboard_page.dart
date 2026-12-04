@@ -9,6 +9,8 @@ import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../../core/widgets/cost_widgets.dart';
+import '../accounting/project_planning_budget_page.dart';
+import '../quality/project_overhead_costs_page.dart';
 import 'items_page.dart';
 
 // =============================================================
@@ -67,8 +69,8 @@ class ProjectManagerDashboardPage extends StatelessWidget {
   // =============================================================
   // عرض بنود المشروع (قراءة وإحصاءات)
   //
-  // إضافة البنود والكميات التعاقدية والتكاليف صلاحية مدير إدارة
-  // الجودة، وتسجيل الكميات المنفذة صلاحية مشرف البند؛ فلا تُعرض
+  // إضافة البنود والكميات التعاقدية والتكاليف صلاحية مدير التكلفة
+  // والإنتاج، وتسجيل الكميات المنفذة صلاحية مشرف البند؛ فلا تُعرض
   // هنا أي أزرار إدخال.
   // =============================================================
 
@@ -77,7 +79,7 @@ class ProjectManagerDashboardPage extends StatelessWidget {
       context,
       MaterialPageRoute(
         // مهندس المشروع للعرض والإحصاءات فقط: الإدخال صلاحية
-        // مدير إدارة الجودة، وتسجيل الكميات صلاحية مشرف البند.
+        // مدير التكلفة والإنتاج، وتسجيل الكميات صلاحية مشرف البند.
         builder: (_) => ItemsPage(
           projectId: projectId,
           readOnly: true,
@@ -439,8 +441,59 @@ class ProjectManagerDashboardPage extends StatelessWidget {
 
                   AppInfoRow(
                     icon: Icons.calculate_outlined,
-                    label: 'إجمالي تكلفة المشروع المعتمد',
+                    label: 'إجمالي تكلفة بنود المشروع المعتمد',
                     value: ProjectCosts.formatMoney(displayTotal),
+                  ),
+
+                  if (totals.hasOverhead) ...[
+                    AppSpacing.verticalXs,
+                    AppInfoRow(
+                      icon: Icons.account_balance_wallet_outlined,
+                      label: 'التكاليف المحملة على المشروع (مخطط / فعلي)',
+                      value:
+                          '${ProjectCosts.formatMoney(totals.overheadPlanned)} / ${ProjectCosts.formatMoney(totals.overheadActual)}',
+                    ),
+                    AppSpacing.verticalXs,
+                    AppInfoRow(
+                      icon: Icons.summarize_outlined,
+                      label: 'الإجمالي الشامل للمشروع',
+                      value: ProjectCosts.formatMoney(totals.displayGrandTotal),
+                    ),
+                  ],
+
+                  AppSpacing.verticalMd,
+
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      AppOutlinedButton(
+                        label: 'التكاليف المحملة على المشروع',
+                        icon: Icons.account_balance_wallet_outlined,
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => ProjectOverheadCostsPage(
+                              fixedProjectId: projectId,
+                              readOnly: true,
+                            ),
+                          ),
+                        ),
+                      ),
+                      AppOutlinedButton(
+                        label: 'الموازنة التخطيطية للمشروع',
+                        icon: Icons.pie_chart_outline,
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => ProjectPlanningBudgetPage(
+                              fixedProjectId: projectId,
+                              readOnly: true,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
 
                   AppSpacing.verticalSm,

@@ -48,15 +48,32 @@ void main() {
       );
     });
 
-    test('المدير المالي ينشئ المحاسب فقط', () {
+    test('المدير المالي ينشئ المحاسب والمشتريات المركزية والمخازن والحسابات والمراجعة', () {
       expect(
         AppRoles.creatableBy(AppRoles.financialManager),
-        <String>[AppRoles.projectAccountant],
+        <String>[
+          AppRoles.projectAccountant,
+          AppRoles.centralPurchasing,
+          AppRoles.warehouses,
+          AppRoles.accountsAudit,
+        ],
       );
 
-      // المحاسب يتبع المدير المالي مباشرة.
+      // المحاسب والأقسام المالية الفرعية تتبع المدير المالي مباشرة.
       expect(
         AppRoles.parentOf(AppRoles.projectAccountant),
+        AppRoles.financialManager,
+      );
+      expect(
+        AppRoles.parentOf(AppRoles.centralPurchasing),
+        AppRoles.financialManager,
+      );
+      expect(
+        AppRoles.parentOf(AppRoles.warehouses),
+        AppRoles.financialManager,
+      );
+      expect(
+        AppRoles.parentOf(AppRoles.accountsAudit),
         AppRoles.financialManager,
       );
 
@@ -65,6 +82,10 @@ void main() {
         AppRoles.normalize(AppRoles.accountsManager),
         AppRoles.projectAccountant,
       );
+    });
+
+    test('تسمية مدير التكلفة والإنتاج', () {
+      expect(AppRoles.label(AppRoles.qualityCostManager), 'مدير التكلفة والإنتاج');
     });
 
     test('بقية الأدوار لا تنشئ حسابات إطلاقًا', () {
@@ -77,6 +98,9 @@ void main() {
         AppRoles.workshopManager,
         AppRoles.accountsManager,
         AppRoles.projectAccountant,
+        AppRoles.centralPurchasing,
+        AppRoles.warehouses,
+        AppRoles.accountsAudit,
         AppRoles.user,
         '',
       ]) {

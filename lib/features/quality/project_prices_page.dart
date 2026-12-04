@@ -19,7 +19,7 @@ import 'project_items_prices_page.dart';
 /// استيراد جدول أسعار التكاليف على مستوى المشروع
 /// ============================================================
 ///
-/// مدير إدارة الجودة يلصق جدول التحليل مرة واحدة، فيُوزَّع على بنود
+/// مدير التكلفة والإنتاج يلصق جدول التحليل مرة واحدة، فيُوزَّع على بنود
 /// المشروع كلها بحسب اسم كل سطر:
 ///   • المهنة + المصاريف        → العمالة
 ///   • المعدة + الإهلاك         → المعدات
@@ -96,10 +96,12 @@ class _ProjectPricesPageState extends State<ProjectPricesPage> {
       title: 'استيراد التكاليف لكل بنود المشروع',
       message: 'سيُطبَّق جدول تحليل الوحدة ($unitAnalysisYear) على '
           'كل بنود «$name»: '
-          '${unitAnalysisLaborCount} مهنة، '
-          '${unitAnalysisEquipmentCount} معدة، '
-          '${unitAnalysisFuelCount} وقود، '
-          '${unitAnalysisMaterialsCount} مادة.\n\n'
+          '$unitAnalysisRawMaterialsCount مواد أولية، '
+          '$unitAnalysisNonRawMaterialsCount غير أولية، '
+          '$unitAnalysisEquipmentCount معدة، '
+          '$unitAnalysisLaborCount مهنة، '
+          '$unitAnalysisDriversSupervisorsCount سائق/مشرف، '
+          '$unitAnalysisOtherExpensesCount مصروفات أخرى.\n\n'
           'السطر الموجود يُحدَّث سعره، وغير الموجود يُضاف بلا كميات '
           '(التكلفة صفر حتى يدخل المشرف كمياته).',
       confirmText: 'استيراد للكل',
@@ -312,14 +314,18 @@ class _ProjectPricesPageState extends State<ProjectPricesPage> {
 
   String _kindLabel(CostLineKind kind) {
     switch (kind) {
-      case CostLineKind.material:
-        return 'مواد';
-      case CostLineKind.labor:
-        return 'عمالة';
+      case CostLineKind.rawMaterial:
+        return 'تكاليف المواد الأولية';
+      case CostLineKind.nonRawMaterial:
+        return 'تكاليف المواد غير الأولية';
       case CostLineKind.equipment:
-        return 'معدات';
-      case CostLineKind.fuel:
-        return 'محروقات';
+        return 'مصروفات المعدات';
+      case CostLineKind.labor:
+        return 'تكلفة أجور العمالة';
+      case CostLineKind.driversSupervisors:
+        return 'تكاليف أجور السائقين والمشرفين';
+      case CostLineKind.otherExpense:
+        return 'مصروفات أخرى غير المواد والأجور';
     }
   }
 

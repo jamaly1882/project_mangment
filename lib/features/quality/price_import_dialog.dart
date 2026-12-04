@@ -52,14 +52,18 @@ class _PriceImportDialogState extends State<PriceImportDialog> {
 
   String _kindLabel(CostLineKind kind) {
     switch (kind) {
-      case CostLineKind.material:
-        return 'مواد';
-      case CostLineKind.labor:
-        return 'عمالة';
+      case CostLineKind.rawMaterial:
+        return 'مواد أولية';
+      case CostLineKind.nonRawMaterial:
+        return 'مواد غير أولية';
       case CostLineKind.equipment:
-        return 'معدات';
-      case CostLineKind.fuel:
-        return 'محروقات';
+        return 'مصروفات المعدات';
+      case CostLineKind.labor:
+        return 'أجور العمالة';
+      case CostLineKind.driversSupervisors:
+        return 'أجور السائقين والمشرفين';
+      case CostLineKind.otherExpense:
+        return 'مصروفات أخرى';
     }
   }
 

@@ -78,7 +78,7 @@ class AppColors {
   /// مدير إدارة المشاريع.
   static const Color projectsDeptManager = Color(0xFF1565C0);
 
-  /// مدير إدارة الجودة والتكلفة.
+  /// مدير التكلفة والإنتاج.
   static const Color qualityCostManager = Color(0xFF00838F);
 
   /// مهندس المشروع (= مدير المشروع).
@@ -107,4 +107,13 @@ class AppColors {
 
   /// محاسب المشروع.
   static const Color projectAccountant = Color(0xFF558B2F);
+
+  /// مشتريات مركزية.
+  static const Color centralPurchasing = Color(0xFF0277BD);
+
+  /// المخازن.
+  static const Color warehouses = Color(0xFF5D4037);
+
+  /// الحسابات والمراجعة.
+  static const Color accountsAudit = Color(0xFF1B5E20);
 }

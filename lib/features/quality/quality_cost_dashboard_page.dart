@@ -6,14 +6,16 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../../core/services/item_approvals.dart';
+import '../accounting/project_planning_budget_page.dart';
 import '../project_manager/items_page.dart';
 import 'approvals_page.dart';
 import 'item_prices_page.dart';
 import 'project_items_page.dart';
+import 'project_overhead_costs_page.dart';
 import 'project_prices_page.dart';
 
 // =============================================================
-// لوحة مدير إدارة الجودة والتكلفة
+// لوحة مدير التكلفة والإنتاج
 // =============================================================
 // مهامه حسب الهيكل الإداري:
 //   • إدخال الكمية التعاقدية لكل بند.
@@ -147,7 +149,7 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
     final linkedOnly = widget.projectIds.isNotEmpty;
 
     return AppScaffold(
-      title: 'إدارة الجودة والتكلفة',
+      title: 'التكلفة والإنتاج',
       actions: [
         IconButton(
           tooltip: 'تسجيل الخروج',
@@ -172,7 +174,7 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
             AppSpacing.verticalMd,
 
             // إضافة ومتابعة بنود المشروع — انتقلت من لوحة مهندس المشروع
-            // لأن إدخال البنود والتكاليف من صلاحية مدير الجودة.
+            // لأن إدخال البنود والتكاليف من صلاحية مدير التكلفة والإنتاج.
             _buildItemsManagementCard(),
 
             AppSpacing.verticalMd,
@@ -187,9 +189,9 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
             ),
             AppSpacing.verticalSm,
 
-            // أسعار التكاليف: صلاحية مدير إدارة الجودة.
+            // أسعار التكاليف: صلاحية مدير التكلفة والإنتاج.
             AppOutlinedButton(
-              label: 'أسعار التكاليف (مواد / عمالة / معدات / محروقات)',
+              label: 'أسعار التكاليف (الأقسام الستة على البنود)',
               icon: Icons.price_change_outlined,
               expanded: true,
               onPressed: () => Navigator.push(
@@ -216,6 +218,43 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                   ),
                 ),
               ),
+            ),
+            AppSpacing.verticalSm,
+
+            Row(
+              children: [
+                Expanded(
+                  child: AppOutlinedButton(
+                    label: 'تكاليف محملة على المشروع',
+                    icon: Icons.account_balance_wallet_outlined,
+                    expanded: true,
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ProjectOverheadCostsPage(
+                          projectIds: widget.projectIds,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                AppSpacing.horizontalSm,
+                Expanded(
+                  child: AppOutlinedButton(
+                    label: 'الموازنة التخطيطية للمشروع',
+                    icon: Icons.pie_chart_outline,
+                    expanded: true,
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ProjectPlanningBudgetPage(
+                          projectIds: widget.projectIds,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
 
             AppSpacing.verticalLg,

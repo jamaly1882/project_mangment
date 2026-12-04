@@ -181,6 +181,16 @@ const List<FinanceAccount> financeChartOfAccounts = <FinanceAccount>[
     kind: FinanceAccountKind.asset,
   ),
   FinanceAccount(
+    code: '1200',
+    name: 'المخازن',
+    kind: FinanceAccountKind.asset,
+  ),
+  FinanceAccount(
+    code: '1210',
+    name: 'مشتريات مركزية',
+    kind: FinanceAccountKind.asset,
+  ),
+  FinanceAccount(
     code: '2000',
     name: 'موردون وذمم دائنة',
     kind: FinanceAccountKind.liability,
@@ -238,6 +248,11 @@ const List<FinanceAccount> financeChartOfAccounts = <FinanceAccount>[
   FinanceAccount(
     code: '5600',
     name: 'مصروفات إدارية وعمومية',
+    kind: FinanceAccountKind.expense,
+  ),
+  FinanceAccount(
+    code: '5650',
+    name: 'الحسابات والمراجعة',
     kind: FinanceAccountKind.expense,
   ),
   FinanceAccount(

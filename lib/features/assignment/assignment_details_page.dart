@@ -20,7 +20,7 @@ import '../../core/widgets/cost_widgets.dart';
 ///   1) الكمية المنفذة التي أُنجزت فعلًا في البند،
 ///      فتُضاف إلى الكمية المنفذة السابقة داخل معاملة (Transaction)
 ///      ولا تتجاوز الكمية التعاقدية.
-///   2) التكاليف الفعلية للبند بأقسامها الأربعة:
+///   2) التكاليف الفعلية للبند بأقسامها الستة:
 ///      المواد، أجور العمالة، المعدات، المحروقات.
 ///
 /// ساعات العمل والوقود والزيت تُسجَّل كأسطر داخل قسمي المعدات
@@ -53,7 +53,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
   // ============================================================
-  // أسطر التكاليف الفعلية (نفس أقسام مدير المشروع الأربعة)
+  // أسطر التكاليف الفعلية (نفس أقسام مدير المشروع الستة)
   // ============================================================
 
   final Map<CostLineKind, CostLinesEditorController> _costEditors =
@@ -78,10 +78,10 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
   Map<String, dynamic>? _detailsData;
   Map<String, dynamic>? _assignmentData;
 
-  /// مباحات البند: الكمية الإضافية والزمن (من مدير الجودة).
+  /// مباحات البند: الكمية الإضافية والزمن (من مدير التكلفة والإنتاج).
   ItemAllowance? _allowance;
 
-  /// طلب كمية إضافية قيد مراجعة مدير الجودة (إن وُجد).
+  /// طلب كمية إضافية قيد مراجعة مدير التكلفة والإنتاج (إن وُجد).
   ItemApproval? _pendingExtra;
 
   double? _defaultWorkingHours;
@@ -211,14 +211,18 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
 
   static String _categoryKeyOf(CostLineKind kind) {
     switch (kind) {
-      case CostLineKind.material:
-        return 'materials';
-      case CostLineKind.labor:
-        return 'labor';
+      case CostLineKind.rawMaterial:
+        return 'raw_materials';
+      case CostLineKind.nonRawMaterial:
+        return 'non_raw_materials';
       case CostLineKind.equipment:
         return 'equipment';
-      case CostLineKind.fuel:
-        return 'fuel';
+      case CostLineKind.labor:
+        return 'labor';
+      case CostLineKind.driversSupervisors:
+        return 'drivers_supervisors';
+      case CostLineKind.otherExpense:
+        return 'other_expenses';
     }
   }
 
@@ -394,7 +398,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
         debugPrint('تعذر حساب تكاليف المشروع: $e');
       }
 
-      // هل يوجد طلب كمية إضافية قيد المراجعة عند مدير الجودة؟
+      // هل يوجد طلب كمية إضافية قيد المراجعة عند مدير التكلفة والإنتاج؟
       ItemApproval? pendingExtra;
       try {
         pendingExtra = await ItemApprovals.pendingFor(
@@ -583,10 +587,10 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
   // ============================================================
 
   // ============================================================
-  // الكمية الإضافية: الطلب من مدير إدارة الجودة
+  // الكمية الإضافية: الطلب من مدير التكلفة والإنتاج
   // ============================================================
 
-  /// يرسل طلبًا إلى مدير إدارة الجودة ويعيد هل نجح الإرسال.
+  /// يرسل طلبًا إلى مدير التكلفة والإنتاج ويعيد هل نجح الإرسال.
   ///
   /// كل الطلبات تمر من هنا؛ والفشل يُعرض برسالة عربية صريحة
   /// بدل أن يضيع الطلب بصمت.
@@ -636,7 +640,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
       if (mounted) {
         AppWidgets.showError(
           context,
-          'تعذر إرسال الطلب إلى مدير الجودة:\n$error',
+          'تعذر إرسال الطلب إلى مدير التكلفة والإنتاج:\n$error',
         );
       }
       return false;
@@ -727,7 +731,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
                       Text(
                         'مجموع الكمية المنفذة يتجاوز الكمية التعاقدية '
                         'لهذا البند. أدخل الكمية الإضافية التي تحتاجها '
-                        'ويُرسل الطلب إلى مدير إدارة الجودة للموافقة.',
+                        'ويُرسل الطلب إلى مدير التكلفة والإنتاج للموافقة.',
                         style: AppTextStyles.bodySecondary,
                       ),
                       AppSpacing.verticalMd,
@@ -806,7 +810,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
                       ),
                       AppSpacing.verticalSm,
                       Text(
-                        'لا تُحفظ أي كمية الآن؛ بعد موافقة مدير الجودة '
+                        'لا تُحفظ أي كمية الآن؛ بعد موافقة مدير التكلفة والإنتاج '
                         'يُضاف إلى الحد المسموح للبند وتستطيع تسجيل '
                         'الكمية من جديد.',
                         style: AppTextStyles.small,
@@ -860,7 +864,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
                     );
                   },
                   icon: const Icon(Icons.send),
-                  label: const Text('إرسال إلى مدير الجودة'),
+                  label: const Text('إرسال إلى مدير التكلفة والإنتاج'),
                 ),
               ],
             );
@@ -896,7 +900,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
     AppWidgets.showSuccess(
       context,
       'تم إرسال طلب كمية إضافية ${_formatNumber(input.extra)} $unit '
-      'إلى مدير إدارة الجودة. '
+      'إلى مدير التكلفة والإنتاج. '
       'لن تُحفظ الكمية حتى تتم الموافقة.',
     );
   }
@@ -929,7 +933,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
     // ==========================================================
     // قراءة أحدث بيانات البند قبل القرار
     // ==========================================================
-    // مدير الجودة قد يكون وافق للتو على كمية إضافية أو رفض الطلب،
+    // مدير التكلفة والإنتاج قد يكون وافق للتو على كمية إضافية أو رفض الطلب،
     // فالقرار لا يُبنى على بيانات قديمة (كان الطلب يظهر مرتين).
     try {
       final fresh =
@@ -962,7 +966,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
     // قبل الكتابة: هل يتجاوز الإدخال الحد المسموح؟
     // ==========================================================
     // إن تجاوز، تُفتح واجهة «كمية إضافية» ويُرسل الطلب إلى مدير
-    // الجودة، ولا تُحفظ الكمية حتى يوافق (كما هو مطلوب).
+    // التكلفة والإنتاج، ولا تُحفظ الكمية حتى يوافق (كما هو مطلوب).
     final allowance =
         _allowance ?? ItemAllowance.fromData(_itemData ?? const {});
     final enteredDouble = entered;
@@ -987,7 +991,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
 
     setState(() => _savingQuantity = true);
 
-    // تُعلن قبل try لتكون مرئية داخل catch عند رفع الطلب لمدير الجودة.
+    // تُعلن قبل try لتكون مرئية داخل catch عند رفع الطلب لمدير التكلفة والإنتاج.
     double previousExecuted = 0;
     double newExecuted = 0;
     double contractQuantity = 0;
@@ -1036,13 +1040,13 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
           throw Exception(
             'انتهى زمن هذا البند'
             '${end == null ? '' : ' في ${_formatDateValue(end)}'}'
-            '. رُفع طلب تمديد إلى مدير إدارة الجودة، '
+            '. رُفع طلب تمديد إلى مدير التكلفة والإنتاج، '
             'ولا يمكن تسجيل كميات حتى تتم الموافقة.',
           );
         }
 
         // 2) الكمية: التعاقدية، وأي كمية إضافية لن تتجاوز 20% بموافقة
-        //    مدير إدارة الجودة.
+        //    مدير التكلفة والإنتاج.
         if (contractQuantity > 0 && newExecuted > allowance.maxQuantity) {
           final remaining = allowance.remaining;
 
@@ -1053,7 +1057,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
               'الكمية المضافة تتجاوز الكمية التعاقدية. '
               'المتبقي: ${_formatNumber(remaining)} '
               '${_stringValue(data['unit'])}. '
-              'رُفع طلب كمية إضافية إلى مدير إدارة الجودة '
+              'رُفع طلب كمية إضافية إلى مدير التكلفة والإنتاج '
               '(الحد الأقصى 20% من الكمية التعاقدية).',
             );
           }
@@ -1173,7 +1177,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
         '${_stringValue(_itemData?['unit'])}',
       );
     } catch (e) {
-      // رفع الطلب إلى مدير إدارة الجودة إن كان السبب كمية أو زمنًا.
+      // رفع الطلب إلى مدير التكلفة والإنتاج إن كان السبب كمية أو زمنًا.
       if (requestedExtra || requestedTime) {
         final double excess = requestedExtra
             ? (newExecuted - contractQuantity)
@@ -1289,7 +1293,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
                     child: Text(
                       [
                         if (_allowance?.extraApproved ?? false)
-                          'سمح لك مدير الجودة بإدخال كمية إضافية حتى '
+                          'سمح لك مدير التكلفة والإنتاج بإدخال كمية إضافية حتى '
                               '${_formatNumber(_allowance!.extraPercent)}% '
                               'من الكمية التعاقدية.',
                         if ((_allowance?.extensionDays ?? 0) > 0)
@@ -1310,7 +1314,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
             subtitle:
                 'أدخل الكمية التي نفذتها في هذا البند؛ تُضاف إلى الكمية '
                 'المنفذة السابقة ولا تتجاوز الكمية التعاقدية (إلا بكمية '
-                'إضافية معتمدة من مدير الجودة بحد 20%)، وتُحدَّث معها '
+                'إضافية معتمدة من مدير التكلفة والإنتاج بحد 20%)، وتُحدَّث معها '
                 'تكلفة التنفيذ وتكاليف المشروع تلقائيًا. '
                 'أول إدخال يسجّل تاريخ بداية البند ويُحسب منه تاريخ الانتهاء.',
             icon: Icons.playlist_add_check,
@@ -1356,7 +1360,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
           if (allowance.extraApproved) ...[
             AppSpacing.verticalSm,
             AppInfoRow(
-              label: 'كمية إضافية معتمدة من مدير الجودة',
+              label: 'كمية إضافية معتمدة من مدير التكلفة والإنتاج',
               value: '+${_formatNumber(allowance.extraAllowance)} $unit '
                   '(${_formatNumber(allowance.extraPercent)}%)',
               icon: Icons.verified_outlined,
@@ -1381,7 +1385,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
                   AppSpacing.horizontalSm,
                   Expanded(
                     child: Text(
-                      'طلب كمية إضافية قيد مراجعة مدير إدارة الجودة: '
+                      'طلب كمية إضافية قيد مراجعة مدير التكلفة والإنتاج: '
                       '+${_formatNumber(_pendingExtra!.effectiveQuantity)} '
                       '$unit '
                       '(${_formatNumber(_pendingExtra!.effectivePercent)}%). '
@@ -1399,7 +1403,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
             AppSpacing.verticalSm,
             Text(
               'الكمية المنفذة تجاوزت الكمية التعاقدية دون موافقة. '
-              'راجع مدير إدارة الجودة.',
+              'راجع مدير التكلفة والإنتاج.',
               style: AppTextStyles.small.copyWith(color: AppColors.danger),
             ),
           ],
@@ -1412,8 +1416,8 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
                 borderRadius: BorderRadius.circular(10),
               ),
               child: const Text(
-                'انتهى زمن هذا البند. رُفع طلب تمديد إلى مدير إدارة '
-                'الجودة، ولا يمكن تسجيل كميات حتى تتم الموافقة.',
+                'انتهى زمن هذا البند. رُفع طلب تمديد إلى مدير التكلفة '
+                'والإنتاج، ولا يمكن تسجيل كميات حتى تتم الموافقة.',
                 style: AppTextStyles.small,
               ),
             ),
@@ -1455,7 +1459,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
             AppSpacing.verticalSm,
             Text(
               'استُهلكت الكمية المسموحة لهذا البند. إن كانت لديك كمية '
-              'أخرى فاطلب كمية إضافية من مدير الجودة.',
+              'أخرى فاطلب كمية إضافية من مدير التكلفة والإنتاج.',
               style: AppTextStyles.small,
               textAlign: TextAlign.center,
             ),
@@ -1708,7 +1712,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
                 AppSpacing.horizontalSm,
                 Expanded(
                   child: Text(
-                    'الأسعار منقولة من مدير إدارة الجودة وتظهر لك '
+                    'الأسعار منقولة من مدير التكلفة والإنتاج وتظهر لك '
                     'للقراءة فقط — أدخل الكميات.',
                     style: AppTextStyles.bodySecondary,
                   ),
@@ -1719,19 +1723,19 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
           AppSpacing.verticalMd,
 
           // جداول الاختيار: علّم ✓ على السطر ثم أدخل الكمية/العدد والمدة،
-          // فتظهر التكلفة. الأسعار منقولة من إدارة الجودة (مقفلة).
+          // فتظهر التكلفة. الأسعار منقولة من التكلفة والإنتاج (مقفلة).
           for (final schema in CostLineSchema.ordered) ...[
             CostTableEditor(
               schema: schema,
               controller: _costEditors[schema.kind]!,
               priceEditable: false,
-              // نفس تجربة مدير الجودة: القسم يبدأ فارغًا والبحث يكشف الأسطر.
+              // نفس تجربة مدير التكلفة والإنتاج: القسم يبدأ فارغًا والبحث يكشف الأسطر.
               searchFirst: true,
               quantitySelection: false,
               // الإضافة من البحث تبدأ بكمية ١ فتظهر التكلفة فورًا.
               autoQuantityOnAdd: true,
               trailingNote: 'ابحث بالاسم ثم اضغط ＋ لإضافة السطر، '
-                  'وأدخل الكميات؛ السعر من إدارة الجودة — للقراءة فقط.',
+                  'وأدخل الكميات؛ السعر من التكلفة والإنتاج — للقراءة فقط.',
               accent: _accentFor(schema.kind),
               onChanged: () {
                 if (mounted) setState(() {});

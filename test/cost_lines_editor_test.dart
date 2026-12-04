@@ -15,13 +15,13 @@ void main() {
     expect(MaterialUnits.forName('الحديد'), ['طن', 'كجم']);
   });
 
-  for (final kind in [CostLineKind.material, CostLineKind.fuel]) {
+  for (final kind in [CostLineKind.rawMaterial, CostLineKind.nonRawMaterial]) {
     test('$kind recalculates after quantity and price changes', () {
       final editor = CostLinesEditorController(CostLineSchema.of(kind));
       addTearDown(editor.dispose);
       editor.addRow();
       editor.attachRows();
-      final price = kind == CostLineKind.material ? 'unitPrice' : 'pricePerLiter';
+      const price = 'unitPrice';
       editor.setText(0, price, '10');
       editor.setText(0, 'quantity', '3');
       expect(editor.total, 30);
@@ -40,7 +40,7 @@ void main() {
   }
 
   test('selecting material fills its unit', () {
-    final editor = CostLinesEditorController(CostLineSchema.of(CostLineKind.material));
+    final editor = CostLinesEditorController(CostLineSchema.of(CostLineKind.rawMaterial));
     addTearDown(editor.dispose);
     editor.addRow();
     editor.pickOption(0, id: 'cement', nameKey: 'materialName', name: 'الإسمنت');
@@ -49,12 +49,12 @@ void main() {
 }
 
 // ============================================================
-// أسعار الوحدات في صفحة المشرف: منقولة من الجودة وتُقرأ ولا تُعدَّل
+// أسعار الوحدات في صفحة المشرف: منقولة من التكلفة والإنتاج وتُقرأ ولا تُعدَّل
 // ============================================================
 void _readOnlyTests() {
   testWidgets('unit prices stay visible but locked for the supervisor',
       (tester) async {
-    final schema = CostLineSchema.of(CostLineKind.material);
+    final schema = CostLineSchema.of(CostLineKind.rawMaterial);
     final editor = CostLinesEditorController(schema);
     addTearDown(editor.dispose);
 

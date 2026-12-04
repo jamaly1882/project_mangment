@@ -16,7 +16,7 @@ import 'item_prices_page.dart';
 /// بنود المشروع — لاستيراد أسعار التكاليف إلى بند واحد
 /// ============================================================
 ///
-/// مدير إدارة الجودة: يختار المشروع ثم البند، فتُفتح صفحة أسعار البند
+/// مدير التكلفة والإنتاج: يختار المشروع ثم البند، فتُفتح صفحة أسعار البند
 /// ونافذة لصق جدول التحليل تلقائيًا. الأسطر غير الموجودة في البند
 /// تُضاف بلا كميات إلى أقسامها:
 ///   • المهنة + المصاريف        → العمالة
@@ -95,10 +95,12 @@ class _ProjectItemsPricesPageState extends State<ProjectItemsPricesPage> {
       context: context,
       title: 'استيراد أسعار التحليل',
       message: 'سيُطبَّق جدول تحليل الوحدة ($unitAnalysisYear) على «$name»: '
-          '${unitAnalysisLaborCount} مهنة، '
-          '${unitAnalysisEquipmentCount} معدة، '
-          '${unitAnalysisFuelCount} وقود، '
-          '${unitAnalysisMaterialsCount} مادة.\n\n'
+          '$unitAnalysisRawMaterialsCount مواد أولية، '
+          '$unitAnalysisNonRawMaterialsCount غير أولية، '
+          '$unitAnalysisEquipmentCount معدة، '
+          '$unitAnalysisLaborCount مهنة، '
+          '$unitAnalysisDriversSupervisorsCount سائق/مشرف، '
+          '$unitAnalysisOtherExpensesCount مصروفات أخرى.\n\n'
           'السطر الموجود يُحدَّث سعره، وغير الموجود يُضاف بلا كميات.',
       confirmText: 'استيراد',
     );
@@ -146,10 +148,12 @@ class _ProjectItemsPricesPageState extends State<ProjectItemsPricesPage> {
       title: 'استيراد التكاليف لكل بنود المشروع',
       message: 'سيُطبَّق جدول تحليل الوحدة ($unitAnalysisYear) على '
           'كل بنود هذا المشروع: '
-          '${unitAnalysisLaborCount} مهنة، '
-          '${unitAnalysisEquipmentCount} معدة، '
-          '${unitAnalysisFuelCount} وقود، '
-          '${unitAnalysisMaterialsCount} مادة.\n\n'
+          '$unitAnalysisRawMaterialsCount مواد أولية، '
+          '$unitAnalysisNonRawMaterialsCount غير أولية، '
+          '$unitAnalysisEquipmentCount معدة، '
+          '$unitAnalysisLaborCount مهنة، '
+          '$unitAnalysisDriversSupervisorsCount سائق/مشرف، '
+          '$unitAnalysisOtherExpensesCount مصروفات أخرى.\n\n'
           'في كل بند: السطر الموجود يُحدَّث سعره، وغير الموجود يُضاف '
           'بلا كميات (التكلفة صفر حتى يدخل المشرف كمياته).\n'
           'إعادة الاستيراد لا تُكرر الأسطر. هل تريد المتابعة؟',

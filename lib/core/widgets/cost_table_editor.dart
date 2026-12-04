@@ -18,7 +18,7 @@ import 'cost_lines_editor.dart';
 /// القواعد:
 ///   • ✓ يعني أن السطر داخل تكاليف البند، ووضعه كمية ابتدائية ١.
 ///   • إلغاء ✓ **يصفّر الكمية فقط** ويُبقي الاسم والسعر (لا حذف).
-///   • السعر يُعدَّل من صفحة مدير الجودة فقط؛ عند المشرف يُقرأ فقط.
+///   • السعر يُعدَّل من صفحة مدير التكلفة والإنتاج فقط؛ عند المشرف يُقرأ فقط.
 ///   • يمكن إضافة سطر مخصص غير موجود في جدول التحليل.
 class CostTableEditor extends StatefulWidget {
   const CostTableEditor({
@@ -39,7 +39,7 @@ class CostTableEditor extends StatefulWidget {
   final CostLinesEditorController controller;
   final Color? accent;
 
-  /// هل يمكن تعديل السعر من الجدول (مدير الجودة)؟
+  /// هل يمكن تعديل السعر من الجدول (مدير التكلفة والإنتاج)؟
   final bool priceEditable;
 
   final String? trailingNote;
@@ -47,7 +47,7 @@ class CostTableEditor extends StatefulWidget {
   final bool allowCustom;
 
   /// عند الإضافة من البحث: يبدأ السطر بكمية ١ فتظهر تكلفته فورًا
-  /// (صفحة المشرف). عند الجودة يبقى صفرًا حتى يُدخل المشرف كميته.
+  /// (صفحة المشرف). عند مدير التكلفة والإنتاج يبقى صفرًا حتى يُدخل المشرف كميته.
   final bool autoQuantityOnAdd;
 
   /// وضع «ابحث وأضف»: القسم يبدأ فارغًا، والبحث يكشف الأسطر،
@@ -56,7 +56,7 @@ class CostTableEditor extends StatefulWidget {
 
   /// معنى ✓:
   ///   true  → السطر مستخدم وله كمية (صفحة المشرف).
-  ///   false → السطر مُدرج في البند بالاسم والسعر فقط (صفحة الجودة).
+  ///   false → السطر مُدرج في البند بالاسم والسعر فقط (صفحة التكلفة والإنتاج).
   final bool quantitySelection;
 
   @override
@@ -885,32 +885,34 @@ class _CostTableEditorState extends State<CostTableEditor> {
   // تفاصيل الأعمدة حسب القسم
   // ============================================================
 
-  bool get _showsUnit => _schema.kind == CostLineKind.material;
+  bool get _showsUnit =>
+      _schema.kind == CostLineKind.rawMaterial ||
+      _schema.kind == CostLineKind.nonRawMaterial ||
+      _schema.kind == CostLineKind.otherExpense;
 
   String get _unitKey => 'unit';
 
   String get _priceLabel {
     switch (_schema.kind) {
-      case CostLineKind.material:
+      case CostLineKind.rawMaterial:
+      case CostLineKind.nonRawMaterial:
+      case CostLineKind.otherExpense:
         return 'السعر';
       case CostLineKind.labor:
+      case CostLineKind.driversSupervisors:
         return 'الأجرة';
       case CostLineKind.equipment:
         return 'الإهلاك';
-      case CostLineKind.fuel:
-        return 'سعر اللتر';
     }
   }
 
   List<_QuantityCell> get _quantityCells {
     switch (_schema.kind) {
-      case CostLineKind.material:
+      case CostLineKind.rawMaterial:
+      case CostLineKind.nonRawMaterial:
+      case CostLineKind.otherExpense:
         return const <_QuantityCell>[
           _QuantityCell(key: 'quantity', label: 'الكمية'),
-        ];
-      case CostLineKind.fuel:
-        return const <_QuantityCell>[
-          _QuantityCell(key: 'quantity', label: 'اللترات'),
         ];
       case CostLineKind.equipment:
         return const <_QuantityCell>[
@@ -918,6 +920,7 @@ class _CostTableEditorState extends State<CostTableEditor> {
           _QuantityCell(key: 'quantity', label: 'الساعات'),
         ];
       case CostLineKind.labor:
+      case CostLineKind.driversSupervisors:
         return const <_QuantityCell>[
           _QuantityCell(key: 'count', label: 'العدد'),
           _QuantityCell(key: 'duration', label: 'المدة'),
@@ -938,14 +941,18 @@ class _CostTableEditorState extends State<CostTableEditor> {
 
   static String _shortName(CostLineKind kind) {
     switch (kind) {
-      case CostLineKind.material:
-        return 'المواد';
-      case CostLineKind.labor:
-        return 'أجور العمالة';
+      case CostLineKind.rawMaterial:
+        return 'المواد الأولية';
+      case CostLineKind.nonRawMaterial:
+        return 'المواد غير الأولية';
       case CostLineKind.equipment:
         return 'المعدات';
-      case CostLineKind.fuel:
-        return 'المحروقات';
+      case CostLineKind.labor:
+        return 'أجور العمالة';
+      case CostLineKind.driversSupervisors:
+        return 'السائقين والمشرفين';
+      case CostLineKind.otherExpense:
+        return 'مصروفات أخرى';
     }
   }
 }

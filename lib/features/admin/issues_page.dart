@@ -1,0 +1,532 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_text_styles.dart';
+import '../../core/widgets/app_widgets.dart';
+
+// =============================================================
+// الإشكاليات — متابعة إشكاليات ومعوقات المشاريع
+// =============================================================
+
+class IssuesPage extends StatefulWidget {
+  const IssuesPage({
+    super.key,
+    this.projectIds = const <String>[],
+  });
+
+  final List<String> projectIds;
+
+  @override
+  State<IssuesPage> createState() => _IssuesPageState();
+}
+
+class _IssuesPageState extends State<IssuesPage> {
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final FirebaseAuth _auth = FirebaseAuth.instance;
+
+  String _projectFilter = 'all';
+  String _statusFilter = 'all';
+  bool _saving = false;
+
+  static const Map<String, String> _statusLabels = <String, String>{
+    'open': 'مفتوحة',
+    'in_progress': 'قيد المعالجة',
+    'resolved': 'محلولة',
+  };
+
+  static const Map<String, String> _severityLabels = <String, String>{
+    'high': 'عاجلة',
+    'medium': 'متوسطة',
+    'low': 'منخفضة',
+  };
+
+  String _text(dynamic v, {String fallback = ''}) {
+    final s = (v ?? '').toString().trim();
+    return s.isEmpty ? fallback : s;
+  }
+
+  Color _statusColor(String status) {
+    switch (status) {
+      case 'resolved':
+        return AppColors.success;
+      case 'in_progress':
+        return AppColors.warning;
+      case 'open':
+      default:
+        return AppColors.danger;
+    }
+  }
+
+  Color _severityColor(String severity) {
+    switch (severity) {
+      case 'high':
+        return AppColors.danger;
+      case 'medium':
+        return AppColors.warning;
+      case 'low':
+      default:
+        return AppColors.info;
+    }
+  }
+
+  Future<void> _openCreateDialog(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> projects,
+  ) async {
+    if (projects.isEmpty) {
+      AppWidgets.showWarning(context, 'لا توجد مشاريع لإضافة إشكالية لها.');
+      return;
+    }
+
+    String selectedProjectId = _projectFilter != 'all' &&
+            projects.any((p) => p.id == _projectFilter)
+        ? _projectFilter
+        : projects.first.id;
+    String severity = 'medium';
+    final titleCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('تسجيل إشكالية جديدة'),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AppDropdown<String>(
+                    label: 'المشروع *',
+                    value: selectedProjectId,
+                    items: [
+                      for (final doc in projects)
+                        DropdownMenuItem<String>(
+                          value: doc.id,
+                          child: Text(
+                            _text(doc.data()['code']).isNotEmpty
+                                ? '${_text(doc.data()['code'])} — ${_text(doc.data()['name'])}'
+                                : _text(doc.data()['name'], fallback: 'مشروع'),
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => selectedProjectId = v);
+                    },
+                  ),
+                  AppSpacing.verticalSm,
+                  AppDropdown<String>(
+                    label: 'الأولوية / الخطورة',
+                    value: severity,
+                    items: [
+                      for (final e in _severityLabels.entries)
+                        DropdownMenuItem<String>(
+                          value: e.key,
+                          child: Text(e.value),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => severity = v);
+                    },
+                  ),
+                  AppSpacing.verticalSm,
+                  AppTextField(
+                    controller: titleCtrl,
+                    label: 'عنوان الإشكالية *',
+                    hint: 'مثال: تعطل معدة، نقص مواد، معوق ميداني...',
+                  ),
+                  AppSpacing.verticalSm,
+                  AppTextField(
+                    controller: descCtrl,
+                    label: 'تفاصيل الإشكالية',
+                    maxLines: 3,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('إلغاء'),
+            ),
+            TextButton(
+              onPressed: () {
+                if (titleCtrl.text.trim().isEmpty) {
+                  AppWidgets.showWarning(context, 'أدخل عنوان الإشكالية.');
+                  return;
+                }
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (ok != true) {
+      titleCtrl.dispose();
+      descCtrl.dispose();
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      final projectDoc =
+          projects.firstWhere((p) => p.id == selectedProjectId);
+      final uid = _auth.currentUser?.uid ?? '';
+      await _firestore.collection('project_issues').add(<String, dynamic>{
+        'projectId': selectedProjectId,
+        'projectCode': _text(projectDoc.data()['code']),
+        'projectName': _text(projectDoc.data()['name']),
+        'title': titleCtrl.text.trim(),
+        'description': descCtrl.text.trim(),
+        'severity': severity,
+        'status': 'open',
+        'resolutionNote': '',
+        'createdBy': uid,
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      if (!mounted) return;
+      AppWidgets.showSuccess(context, 'تم تسجيل الإشكالية بنجاح.');
+    } catch (e) {
+      if (!mounted) return;
+      AppWidgets.showError(context, 'تعذر حفظ الإشكالية:\n$e');
+    } finally {
+      titleCtrl.dispose();
+      descCtrl.dispose();
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _updateStatus(
+    String docId,
+    Map<String, dynamic> data,
+    String nextStatus,
+  ) async {
+    final noteCtrl = TextEditingController(text: _text(data['resolutionNote']));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('تحديث الحالة إلى: ${_statusLabels[nextStatus] ?? nextStatus}'),
+        content: AppTextField(
+          controller: noteCtrl,
+          label: 'ملاحظة المعالجة / القرار',
+          maxLines: 3,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('تحديث'),
+          ),
+        ],
+      ),
+    );
+
+    if (ok != true) {
+      noteCtrl.dispose();
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      await _firestore.collection('project_issues').doc(docId).set(
+        <String, dynamic>{
+          'status': nextStatus,
+          'resolutionNote': noteCtrl.text.trim(),
+          'updatedBy': _auth.currentUser?.uid ?? '',
+          'updatedAt': FieldValue.serverTimestamp(),
+          if (nextStatus == 'resolved')
+            'resolvedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+      if (!mounted) return;
+      AppWidgets.showSuccess(context, 'تم تحديث حالة الإشكالية.');
+    } catch (e) {
+      if (!mounted) return;
+      AppWidgets.showError(context, 'تعذر التحديث:\n$e');
+    } finally {
+      noteCtrl.dispose();
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _deleteIssue(String docId) async {
+    final confirmed = await AppWidgets.showConfirmDialog(
+      context: context,
+      title: 'حذف الإشكالية',
+      message: 'هل تريد حذف هذه الإشكالية نهائيًا؟',
+      confirmText: 'حذف',
+      danger: true,
+    );
+    if (!confirmed) return;
+
+    try {
+      await _firestore.collection('project_issues').doc(docId).delete();
+      if (!mounted) return;
+      AppWidgets.showSuccess(context, 'تم حذف الإشكالية.');
+    } catch (e) {
+      if (!mounted) return;
+      AppWidgets.showError(context, 'تعذر الحذف:\n$e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _firestore.collection('projects').snapshots(),
+      builder: (context, projSnap) {
+        final projects = (projSnap.data?.docs ?? const [])
+            .where((d) {
+              if (widget.projectIds.isNotEmpty) {
+                return widget.projectIds.contains(d.id);
+              }
+              return true;
+            })
+            .toList()
+          ..sort((a, b) =>
+              _text(a.data()['name']).compareTo(_text(b.data()['name'])));
+
+        return AppScaffold(
+          title: 'الإشكاليات',
+          showBackButton: true,
+          floatingActionButton: FloatingActionButton.extended(
+            onPressed: _saving ? null : () => _openCreateDialog(projects),
+            icon: const Icon(Icons.add_alert_outlined),
+            label: const Text('تسجيل إشكالية'),
+          ),
+          child: AppPage(
+            scrollable: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const AppPageHeader(
+                  title: 'الإشكاليات',
+                  subtitle:
+                      'متابعة الإشكاليات والمعوقات الميدانية والإدارية في المشاريع وحلولها.',
+                  icon: Icons.report_problem_outlined,
+                ),
+                AppSpacing.verticalMd,
+                Row(
+                  children: [
+                    Expanded(
+                      child: AppDropdown<String>(
+                        label: 'المشروع',
+                        value: _projectFilter,
+                        items: [
+                          const DropdownMenuItem<String>(
+                            value: 'all',
+                            child: Text('كل المشاريع'),
+                          ),
+                          for (final p in projects)
+                            DropdownMenuItem<String>(
+                              value: p.id,
+                              child: Text(
+                                _text(p.data()['name'], fallback: 'مشروع'),
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _projectFilter = v);
+                        },
+                      ),
+                    ),
+                    AppSpacing.horizontalSm,
+                    Expanded(
+                      child: AppDropdown<String>(
+                        label: 'الحالة',
+                        value: _statusFilter,
+                        items: [
+                          const DropdownMenuItem<String>(
+                            value: 'all',
+                            child: Text('كل الحالات'),
+                          ),
+                          for (final e in _statusLabels.entries)
+                            DropdownMenuItem<String>(
+                              value: e.key,
+                              child: Text(e.value),
+                            ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _statusFilter = v);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                AppSpacing.verticalMd,
+                Expanded(
+                  child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream:
+                        _firestore.collection('project_issues').snapshots(),
+                    builder: (context, snap) {
+                      if (snap.connectionState == ConnectionState.waiting) {
+                        return const AppLoading(
+                            message: 'جاري تحميل الإشكاليات...');
+                      }
+                      if (snap.hasError) {
+                        return AppError(
+                            message: 'تعذر التحميل:\n${snap.error}');
+                      }
+
+                      final docs = (snap.data?.docs ?? const []).where((doc) {
+                        final data = doc.data();
+                        if (widget.projectIds.isNotEmpty &&
+                            !widget.projectIds.contains(data['projectId'])) {
+                          return false;
+                        }
+                        if (_projectFilter != 'all' &&
+                            data['projectId'] != _projectFilter) {
+                          return false;
+                        }
+                        if (_statusFilter != 'all' &&
+                            (data['status'] ?? 'open') != _statusFilter) {
+                          return false;
+                        }
+                        return true;
+                      }).toList()
+                        ..sort((a, b) {
+                          final ta = a.data()['createdAt'];
+                          final tb = b.data()['createdAt'];
+                          if (ta is Timestamp && tb is Timestamp) {
+                            return tb.compareTo(ta);
+                          }
+                          return 0;
+                        });
+
+                      if (docs.isEmpty) {
+                        return const AppEmpty(
+                          message: 'لا توجد إشكاليات مطابقة للتصفية.',
+                          icon: Icons.check_circle_outline,
+                        );
+                      }
+
+                      return ListView.separated(
+                        padding: const EdgeInsets.only(bottom: 84),
+                        itemCount: docs.length,
+                        separatorBuilder: (_, __) => AppSpacing.verticalSm,
+                        itemBuilder: (context, index) {
+                          final doc = docs[index];
+                          final data = doc.data();
+                          final status = _text(data['status'], fallback: 'open');
+                          final severity =
+                              _text(data['severity'], fallback: 'medium');
+
+                          return AppCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.report_problem_outlined,
+                                      color: _statusColor(status),
+                                    ),
+                                    AppSpacing.horizontalSm,
+                                    Expanded(
+                                      child: Text(
+                                        _text(data['title'], fallback: 'إشكالية'),
+                                        style: AppTextStyles.cardTitle,
+                                      ),
+                                    ),
+                                    AppStatusBadge(
+                                      text: _statusLabels[status] ?? status,
+                                      color: _statusColor(status),
+                                    ),
+                                  ],
+                                ),
+                                AppSpacing.verticalXs,
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  children: [
+                                    if (_text(data['projectName']).isNotEmpty)
+                                      Text(
+                                        'المشروع: ${_text(data['projectName'])}',
+                                        style: AppTextStyles.bodySecondary,
+                                      ),
+                                    AppStatusBadge(
+                                      text: _severityLabels[severity] ?? severity,
+                                      color: _severityColor(severity),
+                                    ),
+                                  ],
+                                ),
+                                if (_text(data['description']).isNotEmpty) ...[
+                                  AppSpacing.verticalSm,
+                                  Text(_text(data['description']),
+                                      style: AppTextStyles.body),
+                                ],
+                                if (_text(data['resolutionNote']).isNotEmpty) ...[
+                                  AppSpacing.verticalSm,
+                                  Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.background,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      'ملاحظة المعالجة: ${_text(data['resolutionNote'])}',
+                                      style: AppTextStyles.small,
+                                    ),
+                                  ),
+                                ],
+                                AppSpacing.verticalSm,
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    if (status != 'in_progress')
+                                      OutlinedButton.icon(
+                                        onPressed: () => _updateStatus(
+                                            doc.id, data, 'in_progress'),
+                                        icon: const Icon(Icons.timelapse, size: 16),
+                                        label: const Text('قيد المعالجة'),
+                                      ),
+                                    if (status != 'resolved')
+                                      OutlinedButton.icon(
+                                        onPressed: () => _updateStatus(
+                                            doc.id, data, 'resolved'),
+                                        icon: const Icon(
+                                          Icons.check_circle_outline,
+                                          size: 16,
+                                          color: AppColors.success,
+                                        ),
+                                        label: const Text('تم الحل'),
+                                      ),
+                                    TextButton.icon(
+                                      onPressed: () => _deleteIssue(doc.id),
+                                      icon: const Icon(Icons.delete_outline,
+                                          size: 16, color: AppColors.danger),
+                                      label: const Text(
+                                        'حذف',
+                                        style: TextStyle(color: AppColors.danger),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

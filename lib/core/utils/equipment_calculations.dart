@@ -635,8 +635,28 @@ class ProjectFuelComparison {
 abstract final class SupervisorFuel {
   static const String dieselType = 'ديزل';
 
+  static const List<String> _fuelKeywords = <String>[
+    'ديزل',
+    'بترول',
+    'بنزين',
+    'قاز',
+    'كاز',
+    'غاز',
+    'زيت',
+    'وقود',
+  ];
+
+  static bool _isFuelName(String name) {
+    final lower = name.trim().toLowerCase();
+    for (final k in _fuelKeywords) {
+      if (lower.contains(k)) return true;
+    }
+    return false;
+  }
+
   /// يستخرج محروقات المشرف من وثيقة بند (items/{id}).
-  /// يعيد null إن لم يكن في البند أي محروقات فعلية.
+  /// يقرأ الأسطر من `nonRawMaterialActualLines` (المواد غير الأولية)
+  /// أو من `fuelActualLines` القديمة للتوافق مع البيانات السابقة.
   static SupervisorItemFuel? fromItemDoc(
     String itemId,
     Map<String, dynamic> data,
@@ -644,9 +664,18 @@ abstract final class SupervisorFuel {
     final String projectId = (data['projectId'] ?? '').toString().trim();
     if (projectId.isEmpty) return null;
 
-    final Object? rawLines = data['fuelActualLines'];
-    final List<dynamic> lines =
-        rawLines is List ? rawLines : const <dynamic>[];
+    final Object? nonRaw = data['nonRawMaterialActualLines'];
+    final Object? legacyFuel = data['fuelActualLines'];
+
+    final List<dynamic> lines = <dynamic>[
+      if (legacyFuel is List) ...legacyFuel,
+      if (nonRaw is List)
+        ...nonRaw.where((e) {
+          if (e is! Map) return false;
+          final n = (e['materialName'] ?? e['fuelType'] ?? '').toString();
+          return _isFuelName(n);
+        }),
+    ];
 
     double totalLiters = 0;
     double dieselLiters = 0;
@@ -660,15 +689,21 @@ abstract final class SupervisorFuel {
       final double quantity = EquipmentCalc.numOf(line['quantity']);
       double lineCost = EquipmentCalc.numOf(line['cost']);
       if (lineCost <= 0) {
-        lineCost = quantity * EquipmentCalc.numOf(line['pricePerLiter']);
+        final double price = EquipmentCalc.numOf(line['pricePerLiter']) > 0
+            ? EquipmentCalc.numOf(line['pricePerLiter'])
+            : EquipmentCalc.numOf(line['unitPrice']);
+        lineCost = quantity * price;
       }
       if (quantity <= 0 && lineCost <= 0) continue;
 
-      String type = (line['fuelType'] ?? '').toString().trim();
+      String type =
+          (line['fuelType'] ?? line['materialName'] ?? '').toString().trim();
       if (type.isEmpty) type = dieselType;
 
       totalLiters += quantity;
-      if (type == dieselType) dieselLiters += quantity;
+      if (type == dieselType || type.contains(dieselType)) {
+        dieselLiters += quantity;
+      }
       litersByType[type] = (litersByType[type] ?? 0) + quantity;
       cost += lineCost;
       linesCount++;
