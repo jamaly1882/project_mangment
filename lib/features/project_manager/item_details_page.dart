@@ -77,7 +77,7 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
     'أخرى',
   ];
 
-  /// محرّرات أسطر التكلفة الأربعة: إدخال مدير المشروع هو «المخطط»،
+  /// محرّرات أسطر التكلفة الستة: إدخال مدير المشروع هو «المخطط»،
   /// وما يسجله مشرف البند في صفحته هو «الفعلي».
   final Map<CostLineKind, CostLinesEditorController> _costEditors =
       <CostLineKind, CostLinesEditorController>{
@@ -177,14 +177,21 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
 
   static CostLineKind _kindOf(String categoryKey) {
     switch (categoryKey) {
+      case 'raw_materials':
       case 'materials':
-        return CostLineKind.material;
-      case 'labor':
-        return CostLineKind.labor;
+        return CostLineKind.rawMaterial;
+      case 'non_raw_materials':
+      case 'fuel':
+        return CostLineKind.nonRawMaterial;
       case 'equipment':
         return CostLineKind.equipment;
+      case 'labor':
+        return CostLineKind.labor;
+      case 'drivers_supervisors':
+        return CostLineKind.driversSupervisors;
+      case 'other_expenses':
       default:
-        return CostLineKind.fuel;
+        return CostLineKind.otherExpense;
     }
   }
 
@@ -1286,13 +1293,17 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
     var count = 0;
 
     for (final kind in const <CostLineKind>[
-      CostLineKind.material,
+      CostLineKind.rawMaterial,
+      CostLineKind.nonRawMaterial,
       CostLineKind.equipment,
       CostLineKind.labor,
+      CostLineKind.driversSupervisors,
+      CostLineKind.otherExpense,
     ]) {
       final lines = _costEditors[kind]?.lines ?? const <Map<String, dynamic>>[];
       for (final line in lines) {
-        if (kind == CostLineKind.labor) {
+        if (kind == CostLineKind.labor ||
+            kind == CostLineKind.driversSupervisors) {
           final basis = (line['wageBasis'] ?? '').toString().trim();
           if (basis != 'للوحدة') continue;
 
@@ -1320,9 +1331,12 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
     var applied = 0;
 
     for (final kind in const <CostLineKind>[
-      CostLineKind.material,
+      CostLineKind.rawMaterial,
+      CostLineKind.nonRawMaterial,
       CostLineKind.equipment,
       CostLineKind.labor,
+      CostLineKind.driversSupervisors,
+      CostLineKind.otherExpense,
     ]) {
       final editor = _costEditors[kind];
       if (editor == null) continue;
@@ -1330,7 +1344,8 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
       final lines = editor.lines;
 
       for (var index = 0; index < lines.length; index++) {
-        if (kind == CostLineKind.labor) {
+        if (kind == CostLineKind.labor ||
+            kind == CostLineKind.driversSupervisors) {
           // الأجرة ليست سعر وحدة إلا عندما يكون أساس الأجرة «للوحدة».
           final basis = (lines[index]['wageBasis'] ?? '').toString().trim();
           if (basis != 'للوحدة') continue;
@@ -1484,7 +1499,7 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
           if (extensionDays > 0) ...[
             AppSpacing.verticalXs,
             AppInfoRow(
-              label: 'تمديد معتمد من مدير الجودة',
+              label: 'تمديد معتمد من مدير التكلفة والإنتاج',
               value: '${ProjectCosts.formatNumber(extensionDays)} يومًا',
               icon: Icons.more_time_outlined,
             ),
@@ -1515,7 +1530,7 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
   // تكاليف البند
   // ============================================================
 
-  /// قسم تكاليف البند: جدول أسطر لكل قسم من الأقسام الأربعة.
+  /// قسم تكاليف البند: جدول أسطر لكل قسم من الأقسام الستة.
   Widget _buildCostsSection() {
     final lines = _plannedLines;
     final plannedTotal = lines.grandTotal;
@@ -1636,14 +1651,18 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
 
   static String _categoryKeyOf(CostLineKind kind) {
     switch (kind) {
-      case CostLineKind.material:
-        return 'materials';
-      case CostLineKind.labor:
-        return 'labor';
+      case CostLineKind.rawMaterial:
+        return 'raw_materials';
+      case CostLineKind.nonRawMaterial:
+        return 'non_raw_materials';
       case CostLineKind.equipment:
         return 'equipment';
-      case CostLineKind.fuel:
-        return 'fuel';
+      case CostLineKind.labor:
+        return 'labor';
+      case CostLineKind.driversSupervisors:
+        return 'drivers_supervisors';
+      case CostLineKind.otherExpense:
+        return 'other_expenses';
     }
   }
 

@@ -15,7 +15,7 @@ class ItemsPage extends StatelessWidget {
   final String projectId;
 
   /// عرض فقط: بلا إضافة بنود، بلا إدخال كميات، وبطاقة إحصاءات للبند.
-  /// يُستخدم لمهندس المشروع؛ فالإدخال صلاحية مدير الجودة والمشرف.
+  /// يُستخدم لمهندس المشروع؛ فالإدخال صلاحية مدير التكلفة والإنتاج والمشرف.
   final bool readOnly;
 
   const ItemsPage({

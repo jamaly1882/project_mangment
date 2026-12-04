@@ -6,13 +6,13 @@ import '../../core/utils/costs.dart';
 import 'app_widgets.dart';
 
 // ============================================================
-// حقول إدخال التكاليف الأربعة
+// حقول إدخال التكاليف الستة
 // ============================================================
 
 /// يعرض حقول تكلفة المشروع (أو تكلفة الوحدة في البنود)
 /// بنفس الترتيب والتنسيق في كل الصفحات.
 class CostFieldsEditor extends StatelessWidget {
-  /// نص لكل قسم: materials / labor / equipment / fuel
+  /// نص لكل قسم من أقسام التكاليف الستة.
   final Map<String, TextEditingController> controllers;
 
   final bool enabled;

@@ -2,38 +2,30 @@ import '../constants/unit_analysis_prices.dart';
 import '../utils/cost_lines.dart';
 
 /// ============================================================
-/// بذور أسعار التحليل للبند الجديد
+/// بذور أسعار التحليل للبند الجديد (الأقسام الستة)
 /// ============================================================
-///
-/// البند الجديد كان يُنشأ بلا تكاليف، فيفتح المشرف تكليفه فلا يجد سعرًا.
-/// هنا نبني أسطر التحليل الأربعة **مسبقًا** لحظة إنشاء البند:
-///   • العمالة: المهنة + الأجرة (بلا مدة ⇒ تكلفة صفر)
-///   • المعدات: نوع المعدة + الإهلاك (بلا كمية)
-///   • المحروقات: نوع الوقود + سعر اللتر (بلا كمية)
-///   • المواد: الاسم + سعر الوحدة (بلا كمية)
-///
-/// الأسعار تُحفظ مع البند فورًا، والكميات تبقى صفرًا حتى يدخلها المشرف،
-/// فلا تتأثر تكلفة المشروع بمجرد الإنشاء.
 class UnitAnalysisSeed {
   UnitAnalysisSeed._();
 
   /// الأسطر المجمّعة حسب القسم.
   static Map<CostLineKind, List<Map<String, dynamic>>> get lines =>
       <CostLineKind, List<Map<String, dynamic>>>{
-        CostLineKind.labor: _build(CostLineKind.labor, unitAnalysisLabor),
+        CostLineKind.rawMaterial:
+            _build(CostLineKind.rawMaterial, unitAnalysisRawMaterials),
+        CostLineKind.nonRawMaterial:
+            _build(CostLineKind.nonRawMaterial, unitAnalysisNonRawMaterials),
         CostLineKind.equipment:
             _build(CostLineKind.equipment, unitAnalysisEquipment),
-        CostLineKind.fuel: _build(CostLineKind.fuel, unitAnalysisFuel),
-        CostLineKind.material:
-            _build(CostLineKind.material, unitAnalysisMaterials),
+        CostLineKind.labor: _build(CostLineKind.labor, unitAnalysisLabor),
+        CostLineKind.driversSupervisors: _build(
+          CostLineKind.driversSupervisors,
+          unitAnalysisDriversSupervisors,
+        ),
+        CostLineKind.otherExpense:
+            _build(CostLineKind.otherExpense, unitAnalysisOtherExpenses),
       };
 
   /// نفس الأسطر جاهزة للحفظ داخل وثيقة البند مباشرة.
-  ///
-  /// تُدمج في بيانات الإنشاء فلا نحتاج كتابة إضافية على Firestore،
-  /// وتُحسب مجاميع الأقسام (وهي صفر بلا كميات).
-  /// تشمل الأسطر **الفعلية** أيضًا، لأن صفحة المشرف (تكليف البند)
-  /// تقرأ الأسطر الفعلية، فبدونها لا يرى السعر في تكليفه.
   static Map<String, dynamic> saveData({double contractQuantity = 0}) {
     final seeded = CostLines(lines);
 
@@ -46,24 +38,30 @@ class UnitAnalysisSeed {
   /// عدد الأسطر التي ستُضاف للبند الجديد.
   static int get lineCount => unitAnalysisRowCount;
 
-  /// وصف مختصر لعدد الأسطر لكل قسم (يُعرض في نموذج الإضافة).
+  /// وصف مختصر لعدد الأسطر لكل قسم.
   static String get summary =>
-      'عمالة ${unitAnalysisLaborCount} · '
-      'معدات ${unitAnalysisEquipmentCount} · '
-      'وقود ${unitAnalysisFuelCount} · '
-      'مواد ${unitAnalysisMaterialsCount}';
+      'مواد أولية $unitAnalysisRawMaterialsCount · '
+      'غير أولية $unitAnalysisNonRawMaterialsCount · '
+      'معدات $unitAnalysisEquipmentCount · '
+      'عمالة $unitAnalysisLaborCount · '
+      'سائقين ومشرفين $unitAnalysisDriversSupervisorsCount · '
+      'أخرى $unitAnalysisOtherExpensesCount';
 
   /// أسطر التحليل الخام لقسم واحد (تُستخدم في جداول الاختيار).
   static List<UnitAnalysisRow> rowsOf(CostLineKind kind) {
     switch (kind) {
-      case CostLineKind.labor:
-        return unitAnalysisLabor;
+      case CostLineKind.rawMaterial:
+        return unitAnalysisRawMaterials;
+      case CostLineKind.nonRawMaterial:
+        return unitAnalysisNonRawMaterials;
       case CostLineKind.equipment:
         return unitAnalysisEquipment;
-      case CostLineKind.fuel:
-        return unitAnalysisFuel;
-      case CostLineKind.material:
-        return unitAnalysisMaterials;
+      case CostLineKind.labor:
+        return unitAnalysisLabor;
+      case CostLineKind.driversSupervisors:
+        return unitAnalysisDriversSupervisors;
+      case CostLineKind.otherExpense:
+        return unitAnalysisOtherExpenses;
     }
   }
 

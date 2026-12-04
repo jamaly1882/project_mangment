@@ -311,7 +311,9 @@ class CostLinesEditorController extends ChangeNotifier {
     if (row == null) return;
 
     row.controllers[key]?.text = value;
-    if (schema.kind == CostLineKind.material && key == 'materialName') {
+    if ((schema.kind == CostLineKind.rawMaterial ||
+            schema.kind == CostLineKind.nonRawMaterial) &&
+        key == 'materialName') {
       row.controllers['unit']?.text = MaterialUnits.forName(value).first;
     }
     _onChange();
@@ -555,10 +557,10 @@ class CostLinesEditor extends StatefulWidget {
   final CostLineSchema schema;
 
   /// حقول تُخفى من الإدخال مع بقاء قيمها محفوظة عند الحفظ.
-  /// تُستخدم لإخفاء الأسعار عن المشرف؛ السعر يحدّده مدير الجودة فقط.
+  /// تُستخدم لإخفاء الأسعار عن المشرف؛ السعر يحدّده مدير التكلفة والإنتاج فقط.
   final Set<String> hiddenKeys;
 
-  /// حقول تظهر للقراءة فقط: قيمتها منقولة من إدارة الجودة ولا تُعدَّل هنا.
+  /// حقول تظهر للقراءة فقط: قيمتها منقولة من التكلفة والإنتاج ولا تُعدَّل هنا.
   final Set<String> readOnlyKeys;
   final CostLinesEditorController controller;
   final List<CostPickerOption> options;
@@ -698,14 +700,18 @@ class _CostLinesEditorState extends State<CostLinesEditor> {
 
   static String _shortName(CostLineKind kind) {
     switch (kind) {
-      case CostLineKind.material:
-        return 'المواد';
-      case CostLineKind.labor:
-        return 'أجور العمالة';
+      case CostLineKind.rawMaterial:
+        return 'المواد الأولية';
+      case CostLineKind.nonRawMaterial:
+        return 'المواد غير الأولية';
       case CostLineKind.equipment:
         return 'المعدات';
-      case CostLineKind.fuel:
-        return 'المحروقات';
+      case CostLineKind.labor:
+        return 'أجور العمالة';
+      case CostLineKind.driversSupervisors:
+        return 'السائقين والمشرفين';
+      case CostLineKind.otherExpense:
+        return 'مصروفات أخرى';
     }
   }
 
@@ -860,7 +866,9 @@ class _CostLinesEditorState extends State<CostLinesEditor> {
 
     if (field.kind == CostFieldKind.choice) {
       final current = controller.textOf(index, field.key);
-      final suggested = schema.kind == CostLineKind.material && field.key == 'unit'
+      final isMat = schema.kind == CostLineKind.rawMaterial ||
+          schema.kind == CostLineKind.nonRawMaterial;
+      final suggested = isMat && field.key == 'unit'
           ? MaterialUnits.forName(controller.textOf(index, 'materialName'))
           : field.choices;
       // نعرض الوحدة القديمة كما هي دون تحويل كمياتها ضمنيًا.
@@ -886,7 +894,7 @@ class _CostLinesEditorState extends State<CostLinesEditor> {
         label: field.label,
         hint: field.hint ?? '0',
         suffixText: field.suffix,
-        // سعر منقول من إدارة الجودة: يُقرأ ولا يُعدَّل، ويُحفظ كما هو.
+        // سعر منقول من مدير التكلفة والإنتاج: يُقرأ ولا يُعدَّل، ويُحفظ كما هو.
         readOnly: locked,
         prefixIcon: locked ? Icons.lock_outline : null,
         onChanged: (_) {},
@@ -899,7 +907,9 @@ class _CostLinesEditorState extends State<CostLinesEditor> {
       hint: field.hint,
       readOnly: locked,
       onChanged: (value) {
-        if (schema.kind == CostLineKind.material && field.key == 'materialName') {
+        if ((schema.kind == CostLineKind.rawMaterial ||
+                schema.kind == CostLineKind.nonRawMaterial) &&
+            field.key == 'materialName') {
           controller.setText(index, 'unit', MaterialUnits.forName(value).first);
         }
       },

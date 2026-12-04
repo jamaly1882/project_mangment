@@ -3,41 +3,67 @@ import 'package:flutter/material.dart';
 import 'costs.dart';
 
 // ============================================================
-// بنود التكلفة المفصّلة (أسطر لكل قسم)
+// بنود التكلفة المفصّلة (أسطر لكل قسم — 6 أقسام على البنود)
 // ============================================================
 //
-// كل قسم من أقسام التكلفة الأربعة صار جدول أسطر بدل رقم واحد:
-//
-// • المواد     : نوع المادة · الوحدة · سعر الوحدة · الكمية · التكلفة
-// • العمالة    : المهنة · العدد · أساس الأجرة · الأجرة · المدة · التكلفة
-// • المعدات     : نوع المعدة · العدد · الوحدة · سعر الوحدة · الكمية · التكلفة
-// • المحروقات  : نوع الوقود · الكمية · الوحدة · سعر اللتر · التكلفة
+// 1. تكاليف المواد الأولية          : نوع المادة · الوحدة · سعر الوحدة · الكمية · التكلفة
+// 2. تكاليف المواد غير الأولية       : نوع المادة · الوحدة · سعر الوحدة · الكمية · التكلفة
+// 3. مصروفات المعدات                : نوع المعدة · العدد · الوحدة · سعر الوحدة · الكمية · التكلفة
+// 4. تكلفة أجور العمالة              : المهنة · أساس الأجرة · العدد · الأجرة · المدة · التكلفة
+// 5. تكاليف أجور السائقين والمشرفين  : المهنة · أساس الأجرة · العدد · الأجرة · المدة · التكلفة
+// 6. مصروفات أخرى غير المواد والأجور : البيان · الوحدة · سعر الوحدة · الكمية · التكلفة
 //
 // التكلفة تُحسب تلقائيًا من معادلة القسم، ويمكن كتابة التكلفة يدويًا
 // فيُعلَّم السطر manual=true فلا تُعاد حسبته.
 //
-// مجاميع الأقسام تُكتب في نفس الحقول القديمة (materialsCost ... totalCost)
-// حتى تستمر قائمة البنود واللوحة وتقرير المحاسب ومجاميع المشروع بدون تعديل.
+// مجاميع الأقسام تُكتب في حقول ProjectCosts الستة في وثيقة البند.
 
 /// وحدات المواد المقترحة، مستقلة عن وحدة البند التعاقدية.
 class MaterialUnits {
-  static const all = ['كيس', 'م³', 'لتر', 'طن', 'كجم', 'متر طولي',
-    'قطعة', 'م²', 'كرتون', 'جالون', 'متر', 'علبة'];
+  static const all = [
+    'كيس',
+    'م³',
+    'لتر',
+    'طن',
+    'كجم',
+    'متر طولي',
+    'قطعة',
+    'م²',
+    'كرتون',
+    'جالون',
+    'متر',
+    'علبة',
+  ];
 
   static List<String> forName(String name) {
     final normalized = name.trim().replaceAll('أ', 'ا').replaceAll('إ', 'ا');
     const groups = <String, List<String>>{
       'اسمنت': ['كيس'],
-      'رمل': ['م³'], 'نيسة': ['م³'], 'حصى': ['م³'], 'بحص': ['م³'],
+      'رمل': ['م³'],
+      'نيسة': ['م³'],
+      'حصى': ['م³'],
+      'بحص': ['م³'],
+      'ديزل': ['لتر'],
+      'بترول': ['لتر'],
+      'بنزين': ['لتر'],
+      'قاز': ['لتر'],
+      'غاز': ['لتر'],
+      'زيت': ['لتر'],
       'ماء': ['لتر', 'م³'],
       'الواح': ['قطعة'],
       'زوايا': ['متر', 'قطعة'],
-      'حديد': ['طن', 'كجم'], 'خشب': ['م³', 'متر طولي'],
-      'طوب': ['قطعة'], 'بلك': ['قطعة'],
-      'بلاط': ['م²', 'كرتون'], 'دهان': ['لتر', 'جالون'],
+      'حديد': ['طن', 'كجم'],
+      'خشب': ['م³', 'متر طولي'],
+      'طوب': ['قطعة'],
+      'بلك': ['قطعة'],
+      'بلاط': ['م²', 'كرتون'],
+      'دهان': ['لتر', 'جالون'],
       'انابيب': ['متر طولي', 'قطعة'],
-      'اسلاك': ['متر'], 'كابل': ['متر'], 'كابلات': ['متر'],
-      'مسامير': ['كجم', 'علبة'], 'حجر': ['م³', 'م²'],
+      'اسلاك': ['متر'],
+      'كابل': ['متر'],
+      'كابلات': ['متر'],
+      'مسامير': ['كجم', 'علبة'],
+      'حجر': ['م³', 'م²'],
       'خرسانة': ['م³'],
     };
     for (final entry in groups.entries) {
@@ -47,8 +73,15 @@ class MaterialUnits {
   }
 }
 
-/// أقسام جداول التكلفة.
-enum CostLineKind { material, labor, equipment, fuel }
+/// أقسام جداول التكلفة الستة على البنود.
+enum CostLineKind {
+  rawMaterial,
+  nonRawMaterial,
+  equipment,
+  labor,
+  driversSupervisors,
+  otherExpense,
+}
 
 /// نوع حقل السطر في الواجهة.
 enum CostFieldKind { text, number, choice }
@@ -75,7 +108,7 @@ class CostLineField {
   final String? hint;
   final List<String> choices;
 
-  /// قيمة تُكتب عند إنشاء سطر جديد (مثل وحدة «لتر» في المحروقات).
+  /// قيمة تُكتب عند إنشاء سطر جديد.
   final String? defaultValue;
 
   /// وزن الحقل في صف الإدخال.
@@ -106,10 +139,10 @@ class CostLineSchema {
 
   final CostLineKind kind;
 
-  /// عنوان البطاقة، مثل: «تكلفة المواد».
+  /// عنوان البطاقة، مثل: «تكاليف المواد الأولية».
   final String title;
 
-  /// عنوان السطر، مثل: «مادة».
+  /// عنوان السطر، مثل: «مادة أولية».
   final String rowTitle;
 
   final List<CostLineField> fields;
@@ -144,31 +177,30 @@ class CostLineSchema {
   static const String legacyKey = 'legacy';
 
   /// سطر أضافه المستخدم بنفسه من جدول التحليل (ظاهر في الجداول).
-  /// الأسطر المعبّأة تلقائيًا تحمل false فلا تُزحم الشاشة.
   static const String pickedKey = 'picked';
 
-  /// مخططات الأقسام الأربعة.
+  /// مخططات الأقسام الستة.
   static const Map<CostLineKind, CostLineSchema> all = {
-    CostLineKind.material: CostLineSchema(
-      kind: CostLineKind.material,
-      title: 'تكلفة المواد',
-      rowTitle: 'مادة',
-      linesField: 'materialLines',
-      actualLinesField: 'materialActualLines',
-      totalField: 'materialsCost',
-      unitField: 'materialsUnitCost',
-      actualField: 'materialsActualCost',
-      actualUnitField: 'materialsActualUnitCost',
+    CostLineKind.rawMaterial: CostLineSchema(
+      kind: CostLineKind.rawMaterial,
+      title: 'تكاليف المواد الأولية',
+      rowTitle: 'مادة أولية',
+      linesField: 'rawMaterialLines',
+      actualLinesField: 'rawMaterialActualLines',
+      totalField: 'rawMaterialsCost',
+      unitField: 'rawMaterialsUnitCost',
+      actualField: 'rawMaterialsActualCost',
+      actualUnitField: 'rawMaterialsActualUnitCost',
       icon: Icons.inventory_2_outlined,
       pickerLabel: 'اختيار المادة من صفحة المواد (اختياري)',
       pickerIdKey: 'materialId',
       pickerNameKey: 'materialName',
       note: 'التكلفة = سعر الوحدة × الكمية. '
-          'اختر المادة ليعبّأ اسمها، والسعر يُدخل في كل سطر.',
+          'تشمل المواد الأساسية مثل الأسمنت والحديد والبيتومين والأحجار.',
       fields: [
         CostLineField(
           key: 'materialName',
-          label: 'نوع المادة *',
+          label: 'نوع المادة الأولية *',
           kind: CostFieldKind.text,
           required: true,
           flex: 3,
@@ -196,61 +228,56 @@ class CostLineSchema {
         ),
       ],
     ),
-
-    CostLineKind.labor: CostLineSchema(
-      kind: CostLineKind.labor,
-      title: 'تكلفة أجور العمالة',
-      rowTitle: 'مهنة',
-      linesField: 'laborLines',
-      actualLinesField: 'laborActualLines',
-      totalField: 'laborCost',
-      unitField: 'laborUnitCost',
-      actualField: 'laborActualCost',
-      actualUnitField: 'laborActualUnitCost',
-      icon: Icons.engineering_outlined,
-      note: 'التكلفة = العدد × الأجرة × المدة. '
-          'أساس الأجرة يغيّر معنى الأجرة والمدة فقط.',
+    CostLineKind.nonRawMaterial: CostLineSchema(
+      kind: CostLineKind.nonRawMaterial,
+      title: 'تكاليف المواد غير الأولية',
+      rowTitle: 'مادة غير أولية',
+      linesField: 'nonRawMaterialLines',
+      actualLinesField: 'nonRawMaterialActualLines',
+      totalField: 'nonRawMaterialsCost',
+      unitField: 'nonRawMaterialsUnitCost',
+      actualField: 'nonRawMaterialsActualCost',
+      actualUnitField: 'nonRawMaterialsActualUnitCost',
+      icon: Icons.category_outlined,
+      pickerLabel: 'اختيار مادة غير أولية (اختياري)',
+      pickerIdKey: 'materialId',
+      pickerNameKey: 'materialName',
+      note: 'التكلفة = سعر الوحدة × الكمية. '
+          'تشمل المحروقات والمياه والمستلزمات المساعدة والتشغيلية.',
       fields: [
         CostLineField(
-          key: 'job',
-          label: 'المهنة *',
+          key: 'materialName',
+          label: 'نوع المادة غير الأولية *',
           kind: CostFieldKind.text,
           required: true,
           flex: 3,
         ),
         CostLineField(
-          key: 'wageBasis',
-          label: 'أساس الأجرة',
+          key: 'unit',
+          label: 'الوحدة *',
           kind: CostFieldKind.choice,
-          choices: ['يومي', 'ساعي', 'للوحدة'],
-          defaultValue: 'يومي',
-          flex: 2,
-        ),
-        CostLineField(
-          key: 'count',
-          label: 'العدد',
-          kind: CostFieldKind.number,
+          choices: MaterialUnits.all,
+          required: true,
           flex: 1,
         ),
         CostLineField(
-          key: 'wage',
-          label: 'الأجرة',
+          key: 'unitPrice',
+          label: 'سعر الوحدة',
           kind: CostFieldKind.number,
           suffix: 'ريال',
           flex: 2,
         ),
         CostLineField(
-          key: 'duration',
-          label: 'المدة (أيام/ساعات/كمية)',
+          key: 'quantity',
+          label: 'الكمية / العدد',
           kind: CostFieldKind.number,
-          flex: 2,
+          flex: 1,
         ),
       ],
     ),
-
     CostLineKind.equipment: CostLineSchema(
       kind: CostLineKind.equipment,
-      title: 'تكلفة استهلاك المعدات',
+      title: 'مصروفات المعدات',
       rowTitle: 'معدة',
       linesField: 'equipmentLines',
       actualLinesField: 'equipmentActualLines',
@@ -301,49 +328,147 @@ class CostLineSchema {
         ),
       ],
     ),
-
-    CostLineKind.fuel: CostLineSchema(
-      kind: CostLineKind.fuel,
-      title: 'تكلفة استهلاك المحروقات',
-      rowTitle: 'وقود',
-      linesField: 'fuelLines',
-      actualLinesField: 'fuelActualLines',
-      totalField: 'fuelCost',
-      unitField: 'fuelUnitCost',
-      actualField: 'fuelActualCost',
-      actualUnitField: 'fuelActualUnitCost',
-      icon: Icons.local_gas_station_outlined,
-      note: 'التكلفة = الكمية × سعر اللتر.',
+    CostLineKind.labor: CostLineSchema(
+      kind: CostLineKind.labor,
+      title: 'تكلفة أجور العمالة',
+      rowTitle: 'عامل / فني',
+      linesField: 'laborLines',
+      actualLinesField: 'laborActualLines',
+      totalField: 'laborCost',
+      unitField: 'laborUnitCost',
+      actualField: 'laborActualCost',
+      actualUnitField: 'laborActualUnitCost',
+      icon: Icons.engineering_outlined,
+      note: 'التكلفة = العدد × الأجرة × المدة. '
+          'أساس الأجرة يغيّر معنى الأجرة والمدة فقط.',
       fields: [
         CostLineField(
-          key: 'fuelType',
-          label: 'نوع الوقود *',
-          kind: CostFieldKind.choice,
+          key: 'job',
+          label: 'المهنة *',
+          kind: CostFieldKind.text,
           required: true,
-          choices: ['ديزل', 'بترول', 'بنزين', 'غاز', 'قاز', 'زيت'],
-          defaultValue: 'ديزل',
+          flex: 3,
+        ),
+        CostLineField(
+          key: 'wageBasis',
+          label: 'أساس الأجرة',
+          kind: CostFieldKind.choice,
+          choices: ['يومي', 'ساعي', 'للوحدة'],
+          defaultValue: 'يومي',
+          flex: 2,
+        ),
+        CostLineField(
+          key: 'count',
+          label: 'العدد',
+          kind: CostFieldKind.number,
+          flex: 1,
+        ),
+        CostLineField(
+          key: 'wage',
+          label: 'الأجرة',
+          kind: CostFieldKind.number,
+          suffix: 'ريال',
+          flex: 2,
+        ),
+        CostLineField(
+          key: 'duration',
+          label: 'المدة (أيام/ساعات/كمية)',
+          kind: CostFieldKind.number,
+          flex: 2,
+        ),
+      ],
+    ),
+    CostLineKind.driversSupervisors: CostLineSchema(
+      kind: CostLineKind.driversSupervisors,
+      title: 'تكاليف أجور السائقين والمشرفين',
+      rowTitle: 'سائق / مشرف',
+      linesField: 'driversSupervisorsLines',
+      actualLinesField: 'driversSupervisorsActualLines',
+      totalField: 'driversSupervisorsCost',
+      unitField: 'driversSupervisorsUnitCost',
+      actualField: 'driversSupervisorsActualCost',
+      actualUnitField: 'driversSupervisorsActualUnitCost',
+      icon: Icons.supervisor_account_outlined,
+      note: 'التكلفة = العدد × الأجرة × المدة. '
+          'تشمل أجور السائقين والمشرفين الميدانيين على البند.',
+      fields: [
+        CostLineField(
+          key: 'job',
+          label: 'السائق / المشرف *',
+          kind: CostFieldKind.text,
+          required: true,
+          flex: 3,
+        ),
+        CostLineField(
+          key: 'wageBasis',
+          label: 'أساس الأجرة',
+          kind: CostFieldKind.choice,
+          choices: ['يومي', 'ساعي', 'للوحدة'],
+          defaultValue: 'يومي',
+          flex: 2,
+        ),
+        CostLineField(
+          key: 'count',
+          label: 'العدد',
+          kind: CostFieldKind.number,
+          flex: 1,
+        ),
+        CostLineField(
+          key: 'wage',
+          label: 'الأجرة',
+          kind: CostFieldKind.number,
+          suffix: 'ريال',
+          flex: 2,
+        ),
+        CostLineField(
+          key: 'duration',
+          label: 'المدة (أيام/ساعات/كمية)',
+          kind: CostFieldKind.number,
+          flex: 2,
+        ),
+      ],
+    ),
+    CostLineKind.otherExpense: CostLineSchema(
+      kind: CostLineKind.otherExpense,
+      title: 'مصروفات أخرى غير المواد والأجور',
+      rowTitle: 'مصروف',
+      linesField: 'otherExpenseLines',
+      actualLinesField: 'otherExpenseActualLines',
+      totalField: 'otherExpensesCost',
+      unitField: 'otherExpensesUnitCost',
+      actualField: 'otherExpensesActualCost',
+      actualUnitField: 'otherExpensesActualUnitCost',
+      icon: Icons.receipt_long_outlined,
+      note: 'التكلفة = سعر الوحدة × الكمية. '
+          'تشمل النقل والخدمات والفحوصات وأي مصروفات غير المواد والأجور.',
+      fields: [
+        CostLineField(
+          key: 'expenseName',
+          label: 'بيان المصروف *',
+          kind: CostFieldKind.text,
+          required: true,
+          flex: 3,
+        ),
+        CostLineField(
+          key: 'unit',
+          label: 'الوحدة *',
+          kind: CostFieldKind.text,
+          required: true,
+          defaultValue: 'مقطوعية',
+          flex: 1,
+        ),
+        CostLineField(
+          key: 'unitPrice',
+          label: 'سعر الوحدة',
+          kind: CostFieldKind.number,
+          suffix: 'ريال',
           flex: 2,
         ),
         CostLineField(
           key: 'quantity',
-          label: 'الكمية',
+          label: 'الكمية / العدد',
           kind: CostFieldKind.number,
-          flex: 2,
-        ),
-        CostLineField(
-          key: 'unit',
-          label: 'الوحدة',
-          kind: CostFieldKind.choice,
-          choices: ['لتر'],
-          defaultValue: 'لتر',
           flex: 1,
-        ),
-        CostLineField(
-          key: 'pricePerLiter',
-          label: 'سعر اللتر',
-          kind: CostFieldKind.number,
-          suffix: 'ريال',
-          flex: 2,
         ),
       ],
     ),
@@ -352,22 +477,25 @@ class CostLineSchema {
   static CostLineSchema of(CostLineKind kind) => all[kind]!;
 
   static List<CostLineSchema> get ordered => [
-        all[CostLineKind.material]!,
-        all[CostLineKind.labor]!,
+        all[CostLineKind.rawMaterial]!,
+        all[CostLineKind.nonRawMaterial]!,
         all[CostLineKind.equipment]!,
-        all[CostLineKind.fuel]!,
+        all[CostLineKind.labor]!,
+        all[CostLineKind.driversSupervisors]!,
+        all[CostLineKind.otherExpense]!,
       ];
 
-  /// مفتاح السعر في هذا القسم (سعر الوحدة / الأجرة / سعر اللتر).
+  /// مفتاح السعر في هذا القسم (سعر الوحدة / الأجرة).
   String get priceKey {
     switch (kind) {
-      case CostLineKind.material:
+      case CostLineKind.rawMaterial:
+      case CostLineKind.nonRawMaterial:
       case CostLineKind.equipment:
+      case CostLineKind.otherExpense:
         return 'unitPrice';
       case CostLineKind.labor:
+      case CostLineKind.driversSupervisors:
         return 'wage';
-      case CostLineKind.fuel:
-        return 'pricePerLiter';
     }
   }
 
@@ -396,25 +524,29 @@ class CostLineSchema {
     return value.toString().trim();
   }
 
-  /// معادلة التكلفة لهذا القسم.
   /// مفاتيح الكميات التي تُحسب منها تكلفة السطر.
   List<String> get quantityKeys {
     switch (kind) {
-      case CostLineKind.material:
-      case CostLineKind.fuel:
+      case CostLineKind.rawMaterial:
+      case CostLineKind.nonRawMaterial:
+      case CostLineKind.otherExpense:
         return const <String>['quantity'];
       case CostLineKind.equipment:
         return const <String>['count', 'quantity'];
       case CostLineKind.labor:
+      case CostLineKind.driversSupervisors:
         return const <String>['count', 'duration'];
     }
   }
 
   double computedCost(Map<String, dynamic> line) {
     switch (kind) {
-      case CostLineKind.material:
+      case CostLineKind.rawMaterial:
+      case CostLineKind.nonRawMaterial:
+      case CostLineKind.otherExpense:
         return number(line, 'unitPrice') * number(line, 'quantity');
       case CostLineKind.labor:
+      case CostLineKind.driversSupervisors:
         return number(line, 'count') *
             number(line, 'wage') *
             number(line, 'duration');
@@ -422,8 +554,6 @@ class CostLineSchema {
         return number(line, 'count') *
             number(line, 'unitPrice') *
             number(line, 'quantity');
-      case CostLineKind.fuel:
-        return number(line, 'quantity') * number(line, 'pricePerLiter');
     }
   }
 
@@ -441,9 +571,7 @@ class CostLineSchema {
     return ProjectCosts.nonNegative(computedCost(line));
   }
 
-  /// الحقل الذي يسمّي السطر (الاسم/المهنة/نوع الوقود).
-  /// أي حقل غير رقمي من الأعلى: نص أو قائمة قيم،
-  /// لأن نوع الوقود في المحروقات حقل اختيار لا نص.
+  /// الحقل الذي يسمّي السطر.
   String get titleKey {
     for (final field in fields) {
       if (field.kind != CostFieldKind.number) return field.key;
@@ -456,8 +584,10 @@ class CostLineSchema {
   String describe(Map<String, dynamic> line) {
     final name = text(line, titleKey).trim();
 
-    final unitKey =
-        kind == CostLineKind.labor ? 'wageBasis' : 'unit';
+    final unitKey = (kind == CostLineKind.labor ||
+            kind == CostLineKind.driversSupervisors)
+        ? 'wageBasis'
+        : 'unit';
     final unit = text(line, unitKey).trim();
 
     if (name.isEmpty && unit.isEmpty) return '$rowTitle بدون اسم';
@@ -507,7 +637,7 @@ class CostLineSchema {
 }
 
 // ============================================================
-// حزمة أسطر لأقسام البند الأربعة
+// حزمة أسطر لأقسام البند الستة
 // ============================================================
 
 class CostLines {
@@ -533,7 +663,7 @@ class CostLines {
       .map((s) => this[s.kind].length)
       .fold<int>(0, (sum, n) => sum + n);
 
-  /// وصف مختصر: «3 مواد، 2 مهن...»
+  /// وصف مختصر: «3 مواد أولية، 2 مهن...»
   String summaryLabel() {
     final parts = <String>[
       for (final schema in CostLineSchema.ordered)
@@ -546,14 +676,18 @@ class CostLines {
 
   static String _countNoun(CostLineKind kind) {
     switch (kind) {
-      case CostLineKind.material:
-        return 'مواد';
-      case CostLineKind.labor:
-        return 'مهن';
+      case CostLineKind.rawMaterial:
+        return 'مواد أولية';
+      case CostLineKind.nonRawMaterial:
+        return 'مواد غير أولية';
       case CostLineKind.equipment:
         return 'معدات';
-      case CostLineKind.fuel:
-        return 'محروقات';
+      case CostLineKind.labor:
+        return 'عمالة';
+      case CostLineKind.driversSupervisors:
+        return 'سائقين ومشرفين';
+      case CostLineKind.otherExpense:
+        return 'مصروفات أخرى';
     }
   }
 
@@ -569,13 +703,15 @@ class CostLines {
     return sum;
   }
 
-  /// مجاميع الأقسام بمفاتيحها القديمة (materials / labor / ...).
+  /// مجاميع الأقسام بمفاتيح ProjectCosts الستة.
   Map<String, double> categoryTotals() {
     return <String, double>{
-      'materials': totalOf(CostLineKind.material),
-      'labor': totalOf(CostLineKind.labor),
+      'raw_materials': totalOf(CostLineKind.rawMaterial),
+      'non_raw_materials': totalOf(CostLineKind.nonRawMaterial),
       'equipment': totalOf(CostLineKind.equipment),
-      'fuel': totalOf(CostLineKind.fuel),
+      'labor': totalOf(CostLineKind.labor),
+      'drivers_supervisors': totalOf(CostLineKind.driversSupervisors),
+      'other_expenses': totalOf(CostLineKind.otherExpense),
     };
   }
 
@@ -604,10 +740,7 @@ class CostLines {
     return errors;
   }
 
-  /// بيانات الحفظ في Firestore: الأسطر + مجاميع الأقسام + مرايا تكلفة الوحدة.
   /// مقارنة سطرًا بسطر مع حزمة أخرى (المخطط مقابل الفعلي).
-  /// السطر رقم i في قسم يقابل السطر رقم i في الحزمة الأخرى،
-  /// وللقسم سطر ملخّص بمجموعه.
   CostLinesDiff diff(CostLines? other) {
     final counterpart = other ?? CostLines();
 
@@ -686,16 +819,14 @@ class CostLines {
       data[schema.totalFieldFor(actual: actual)] = total;
 
       // مرايا تكلفة الوحدة حتى تستمر حسابات «تكلفة المنفذ» والعرض القديم.
-      data[schema.unitFieldFor(actual: actual)] = contractQuantity > 0
-          ? total / contractQuantity
-          : total;
+      data[schema.unitFieldFor(actual: actual)] =
+          contractQuantity > 0 ? total / contractQuantity : total;
 
       grand += total;
     }
 
-    data[actual
-        ? ProjectCosts.actualTotalField
-        : ProjectCosts.totalField] = grand;
+    data[actual ? ProjectCosts.actualTotalField : ProjectCosts.totalField] =
+        grand;
 
     data[actual ? 'actualCostsModel' : 'costsModel'] = 'lines';
     data[actual ? 'actualCostsLineCount' : 'costsLineCount'] = lineCount;
@@ -703,7 +834,7 @@ class CostLines {
     return data;
   }
 
-  /// قراءة الأسطر المحفوظة، مع ترحيل الإدخال القديم (رقم واحد لكل قسم).
+  /// قراءة الأسطر المحفوظة، مع ترحيل الإدخال القديم (4 أقسام أو رقم واحد).
   static CostLines fromData(
     Map<String, dynamic>? data, {
     bool actual = false,
@@ -720,16 +851,75 @@ class CostLines {
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
-
         continue;
       }
 
+      // التوافق مع البيانات القديمة قبل التحديث (materialLines / fuelLines):
+      if (data != null &&
+          schema.kind == CostLineKind.rawMaterial &&
+          data['nonRawMaterialLines'] == null &&
+          data['nonRawMaterialActualLines'] == null) {
+        final legacyMat =
+            data[actual ? 'materialActualLines' : 'materialLines'];
+        if (legacyMat is List) {
+          lines[schema.kind] = legacyMat
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+          continue;
+        }
+      }
+
+      if (data != null &&
+          schema.kind == CostLineKind.nonRawMaterial &&
+          data['otherExpenseLines'] == null &&
+          data['otherExpenseActualLines'] == null) {
+        final legacyFuel = data[actual ? 'fuelActualLines' : 'fuelLines'];
+        if (legacyFuel is List) {
+          lines[schema.kind] = legacyFuel.whereType<Map>().map((e) {
+            final m = Map<String, dynamic>.from(e);
+            return <String, dynamic>{
+              'materialName': m['materialName'] ?? m['fuelType'] ?? 'ديزل',
+              'unit': m['unit'] ?? 'لتر',
+              'unitPrice': m['unitPrice'] ?? m['pricePerLiter'] ?? 0,
+              'quantity': m['quantity'] ?? 0,
+              if (m[CostLineSchema.costKey] != null)
+                CostLineSchema.costKey: m[CostLineSchema.costKey],
+              if (m[CostLineSchema.manualKey] != null)
+                CostLineSchema.manualKey: m[CostLineSchema.manualKey],
+              if (m[CostLineSchema.excludedKey] != null)
+                CostLineSchema.excludedKey: m[CostLineSchema.excludedKey],
+              if (m[CostLineSchema.pickedKey] != null)
+                CostLineSchema.pickedKey: m[CostLineSchema.pickedKey],
+            };
+          }).toList();
+          continue;
+        }
+      }
+
       // لا أسطر محفوظة: نحوّل الإجمالي القديم إلى سطر واحد إن وُجد.
-      final legacyTotal = data == null
-          ? 0.0
-          : ProjectCosts.nonNegative(
-              data[schema.totalFieldFor(actual: actual)],
-            );
+      double legacyTotal = 0.0;
+      if (data != null) {
+        legacyTotal = ProjectCosts.nonNegative(
+          data[schema.totalFieldFor(actual: actual)],
+        );
+        if (legacyTotal <= 0 &&
+            schema.kind == CostLineKind.rawMaterial &&
+            data['nonRawMaterialsCost'] == null &&
+            data['nonRawMaterialsActualCost'] == null) {
+          legacyTotal = ProjectCosts.nonNegative(
+            data[actual ? 'materialsActualCost' : 'materialsCost'],
+          );
+        }
+        if (legacyTotal <= 0 &&
+            schema.kind == CostLineKind.nonRawMaterial &&
+            data['otherExpensesCost'] == null &&
+            data['otherExpensesActualCost'] == null) {
+          legacyTotal = ProjectCosts.nonNegative(
+            data[actual ? 'fuelActualCost' : 'fuelCost'],
+          );
+        }
+      }
 
       if (legacyTotal <= 0) {
         lines[schema.kind] = <Map<String, dynamic>>[];
@@ -760,10 +950,20 @@ class CostLines {
     final quantity = contractQuantity > 0 ? contractQuantity : 1.0;
 
     switch (schema.kind) {
-      case CostLineKind.material:
+      case CostLineKind.rawMaterial:
         return <String, dynamic>{
-          'materialName': 'تكلفة مواد محفوظة مسبقًا',
+          'materialName': 'تكلفة مواد أولية محفوظة مسبقًا',
           'unit': unit.isEmpty ? 'وحدة' : unit,
+          'unitPrice': total / quantity,
+          'quantity': quantity,
+          CostLineSchema.costKey: total,
+          CostLineSchema.manualKey: true,
+          CostLineSchema.legacyKey: true,
+        };
+      case CostLineKind.nonRawMaterial:
+        return <String, dynamic>{
+          'materialName': 'مواد غير أولية محفوظة مسبقًا',
+          'unit': unit.isEmpty ? 'لتر' : unit,
           'unitPrice': total / quantity,
           'quantity': quantity,
           CostLineSchema.costKey: total,
@@ -773,6 +973,17 @@ class CostLines {
       case CostLineKind.labor:
         return <String, dynamic>{
           'job': 'عمالة محفوظة مسبقًا',
+          'wageBasis': 'يومي',
+          'count': 1,
+          'wage': total / quantity,
+          'duration': quantity,
+          CostLineSchema.costKey: total,
+          CostLineSchema.manualKey: true,
+          CostLineSchema.legacyKey: true,
+        };
+      case CostLineKind.driversSupervisors:
+        return <String, dynamic>{
+          'job': 'سائق / مشرف محفوظ مسبقًا',
           'wageBasis': 'يومي',
           'count': 1,
           'wage': total / quantity,
@@ -792,12 +1003,12 @@ class CostLines {
           CostLineSchema.manualKey: true,
           CostLineSchema.legacyKey: true,
         };
-      case CostLineKind.fuel:
+      case CostLineKind.otherExpense:
         return <String, dynamic>{
-          'fuelType': 'ديزل',
+          'expenseName': 'مصروفات أخرى محفوظة مسبقًا',
+          'unit': unit.isEmpty ? 'مقطوعية' : unit,
+          'unitPrice': total / quantity,
           'quantity': quantity,
-          'unit': 'لتر',
-          'pricePerLiter': total / quantity,
           CostLineSchema.costKey: total,
           CostLineSchema.manualKey: true,
           CostLineSchema.legacyKey: true,
@@ -926,9 +1137,6 @@ class CostLinesDiff {
 // ============================================================
 
 /// يبني سطر تكلفة لقسم معيّن: الاسم والسعر وبلا كميات.
-///
-/// يُستخدم في الاستيراد، وفي بذور البند الجديد، وفي جداول الاختيار
-/// (عند تعليم سطر من جدول التحليل).
 Map<String, dynamic> buildCostLine({
   required CostLineKind kind,
   required String label,
@@ -941,8 +1149,8 @@ Map<String, dynamic> buildCostLine({
   };
 
   switch (kind) {
-    case CostLineKind.material:
-      // الوحدة مطلوبة في السطر: نأخذ أول وحدة مناسبة لاسم المادة.
+    case CostLineKind.rawMaterial:
+    case CostLineKind.nonRawMaterial:
       map.addAll(<String, dynamic>{
         'materialName': label,
         'unit': MaterialUnits.forName(label).first,
@@ -951,8 +1159,7 @@ Map<String, dynamic> buildCostLine({
       });
       break;
     case CostLineKind.labor:
-      // العدد ١ بلا مدة: يظهر السطر بالسعر، وتكلفته صفر حتى يدخل
-      // المشرف المدة (أو العدد) الفعلية.
+    case CostLineKind.driversSupervisors:
       map.addAll(<String, dynamic>{
         'job': label,
         'wageBasis': 'للوحدة',
@@ -970,12 +1177,12 @@ Map<String, dynamic> buildCostLine({
         'quantity': 0,
       });
       break;
-    case CostLineKind.fuel:
+    case CostLineKind.otherExpense:
       map.addAll(<String, dynamic>{
-        'fuelType': label,
+        'expenseName': label,
+        'unit': 'مقطوعية',
+        'unitPrice': price,
         'quantity': 0,
-        'unit': 'لتر',
-        'pricePerLiter': price,
       });
       break;
   }
@@ -988,8 +1195,18 @@ String normalizedLineName(String value) {
   var text = value.toLowerCase();
 
   const diacritics = <String>[
-    '\u064B', '\u064C', '\u064D', '\u064E', '\u064F', '\u0650',
-    '\u0651', '\u0652', '\u0653', '\u0654', '\u0655', '\u0640',
+    '\u064B',
+    '\u064C',
+    '\u064D',
+    '\u064E',
+    '\u064F',
+    '\u0650',
+    '\u0651',
+    '\u0652',
+    '\u0653',
+    '\u0654',
+    '\u0655',
+    '\u0640',
   ];
 
   for (final mark in diacritics) {
@@ -1013,8 +1230,6 @@ String normalizedLineName(String value) {
 }
 
 /// مطابقة اسمي سطر: توحيد الحروف ثم التساوي أو البدء بنفس الكلمة.
-///
-/// لا نستخدم «يحتوي» حتى لا يُطابق «أسمنت» سطر «خالطة أسمنتية».
 bool sameLineName(String a, String b) {
   final left = normalizedLineName(a);
   final right = normalizedLineName(b);

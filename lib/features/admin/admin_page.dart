@@ -3,9 +3,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/roles.dart';
+import 'daily_reports_page.dart';
 import 'department_users_page.dart';
 import 'districts_page.dart';
 import 'governorates_page.dart';
+import 'issues_page.dart';
+import 'need_requests_page.dart';
 import 'org_chart_page.dart';
 
 // ============================================================
@@ -19,7 +22,7 @@ import 'org_chart_page.dart';
 //   (AppRoles.creatableBy(generalManager) = أبناؤه المباشرون).
 //
 // وبقية المستخدمين تنشئهم إداراتهم من صفحاتها:
-// • مدير إدارة المشاريع: المشروع ومهندسه ومدير الجودة
+// • مدير إدارة المشاريع: المشروع ومهندسه ومدير التكلفة والإنتاج
 //   ومشرف المشروع والبنود والمواد (ProjectsDeptDashboardPage).
 // • مدير إدارة الحركة: المحروقات والورشة ومراقب الحركة
 //   والمعدات (MovementDashboardPage).
@@ -269,6 +272,25 @@ class _AdminPageState extends State<AdminPage> {
                 );
               },
             ),
+            _section('المتابعة والتقارير'),
+            _tile(
+              icon: Icons.report_problem_outlined,
+              title: 'الإشكاليات',
+              subtitle: 'متابعة ومعالجة إشكاليات ومعوقات المشاريع',
+              onTap: () => _push(const IssuesPage()),
+            ),
+            _tile(
+              icon: Icons.assignment_turned_in_outlined,
+              title: 'طلبات الاحتياج',
+              subtitle: 'مراجعة واعتماد طلبات الاحتياج للمشاريع',
+              onTap: () => _push(const NeedRequestsPage()),
+            ),
+            _tile(
+              icon: Icons.assessment_outlined,
+              title: 'تقارير يومية',
+              subtitle: 'كم صرف المشروع • كم أنجز المشروع',
+              onTap: () => _push(const DailyReportsPage()),
+            ),
             _section('البيانات الجغرافية'),
             _tile(
               icon: Icons.map_outlined,
@@ -351,10 +373,9 @@ class _AdminPageState extends State<AdminPage> {
             _financeStep(
               number: '2',
               icon: Icons.person_add_alt_1,
-              title: 'المدير المالي ينشئ المحاسب ويحدد مشروعه',
-              text: 'يدخل بلوحته ثم «مستخدمو الإدارة المالية» وينشئ '
-                  'حساب المحاسب ويختار المشروع الذي يحاسب عليه (أو '
-                  'يتركه لكل المشاريع).',
+              title: 'المدير المالي ينشئ محاسبًا لكل مشروع وحسابات الإدارة المالية',
+              text: 'يدخل بلوحته فينشئ محاسبًا لكل مشروع، ويدير حسابات: '
+                  'مشتريات مركزية، المخازن، والحسابات والمراجعة.',
             ),
             _financeStep(
               number: '3',

@@ -12,12 +12,16 @@ import 'accounting_models.dart';
 import 'accounting_reports_page.dart';
 import 'accounting_service.dart';
 import 'accounting_widgets.dart';
+import 'accounts_audit_page.dart';
 import 'cash_box_page.dart';
+import 'central_purchasing_page.dart';
 import 'chart_of_accounts_page.dart';
 import 'journal_entries_page.dart';
 import 'project_budget_page.dart';
+import 'project_planning_budget_page.dart';
 import 'voucher_form_page.dart';
 import 'vouchers_page.dart';
+import 'warehouses_page.dart';
 
 // ============================================================
 // لوحة الإدارة المالية — المدير المالي والمحاسب
@@ -104,16 +108,21 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
     final bool canEdit = role == AppRoles.projectAccountant;
 
     List<_AccountantInfo> accountants = const <_AccountantInfo>[];
+    List<_ProjectRef> projects = const <_ProjectRef>[];
+    Map<String, int> deptRoleCounts = const <String, int>{};
 
     if (isFinanceManager) {
       try {
         final QuerySnapshot<Map<String, dynamic>> users =
             await FirebaseFirestore.instance.collection('users').get();
 
+        final Map<String, int> roleCounts = <String, int>{};
         accountants = users.docs
             .where((doc) {
-              return AppRoles.normalize(doc.data()['role']?.toString()) ==
-                  AppRoles.projectAccountant;
+              final normalized =
+                  AppRoles.normalize(doc.data()['role']?.toString());
+              roleCounts[normalized] = (roleCounts[normalized] ?? 0) + 1;
+              return normalized == AppRoles.projectAccountant;
             })
             .map((doc) {
               final Map<String, dynamic> data = doc.data();
@@ -123,11 +132,31 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
                 name: (data['name'] ?? '').toString().trim(),
                 username: (data['username'] ?? '').toString().trim(),
                 active: data['active'] != false,
+                projectId: scope.projectId,
                 project: scope.label,
                 hasProject: scope.isScoped,
               );
             })
             .toList();
+        deptRoleCounts = roleCounts;
+      } catch (_) {
+        // القائمة اختيارية للعرض.
+      }
+
+      try {
+        final QuerySnapshot<Map<String, dynamic>> projSnap =
+            await FirebaseFirestore.instance.collection('projects').get();
+        projects = projSnap.docs
+            .where((d) => d.data()['isActive'] != false)
+            .map(
+              (d) => _ProjectRef(
+                id: d.id,
+                code: (d.data()['code'] ?? '').toString().trim(),
+                name: (d.data()['name'] ?? '').toString().trim(),
+              ),
+            )
+            .toList()
+          ..sort((a, b) => a.name.compareTo(b.name));
       } catch (_) {
         // القائمة اختيارية للعرض.
       }
@@ -140,6 +169,8 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
       isFinanceManager: isFinanceManager,
       canEdit: canEdit,
       accountants: accountants,
+      projects: projects,
+      deptRoleCounts: deptRoleCounts,
     );
   }
 
@@ -158,15 +189,23 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
     _reload();
   }
 
-  Future<void> _openAccountants() async {
+  Future<void> _openAccountants({
+    String? initialRole,
+    _ProjectRef? project,
+    bool openAddOnStart = false,
+  }) async {
     await _open(
       DepartmentUsersPage(
         title: 'مستخدمو الإدارة المالية',
         subtitle:
-            'المدير المالي ينشئ حساب المحاسب ويحدد له مشروعه (أو يتركه '
-            'لكل المشاريع). المحاسب مسؤول عن سندات الصرف والقبض '
-            'والصندوق والقيود اليومية في حدود مشروعه.',
+            'المدير المالي ينشئ محاسبًا لكل مشروع، وينشئ حسابات: '
+            'مشتريات مركزية، المخازن، والحسابات والمراجعة.',
         roles: AppRoles.creatableBy(AppRoles.financialManager),
+        initialRole: initialRole,
+        initialProjectId: project?.id,
+        initialProjectCode: project?.code,
+        initialProjectName: project?.name,
+        openAddOnStart: openAddOnStart,
       ),
     );
   }
@@ -329,19 +368,19 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
                 if (data.isFinanceManager) ...<Widget>[
                   const SizedBox(height: 20),
                   const AppSectionTitle(
-                    title: 'مستخدمو الإدارة المالية',
+                    title: 'إنشاء محاسب لكل مشروع',
                     subtitle:
-                        'أنت من ينشئ حساب المحاسب ويحدد مشروعه؛ وبعده '
-                        'يتولى المحاسب سندات وصندوق وقيود ذلك المشروع.',
+                        'أنشئ محاسبًا خاصًا بكل مشروع، أو أدر حسابات '
+                        'مشتريات مركزية والمخازن والحسابات والمراجعة.',
                     icon: Icons.group,
                   ),
                   AppManagementCard(
                     title: data.accountants.isEmpty
-                        ? 'إنشاء حساب المحاسب'
+                        ? 'إنشاء محاسب للمشروع'
                         : 'المحاسبون (${data.accountants.length})',
                     subtitle: data.accountants.isEmpty
-                        ? 'لا يوجد محاسب بعد. أنشئ حسابه ليبدأ العمل على '
-                            'سندات الصرف والقبض والصندوق والقيود.'
+                        ? 'لا يوجد محاسب بعد. أنشئ حساب محاسب لكل مشروع '
+                            'لإدارة سنداته وصندوقه وقيوده.'
                         : data.accountants
                             .map((accountant) => accountant.name.isEmpty
                                 ? accountant.username
@@ -349,33 +388,98 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
                             .join('، '),
                     icon: Icons.person_add_alt_1,
                     color: AppColors.projectAccountant,
-                    onTap: _openAccountants,
+                    onTap: () => _openAccountants(
+                      initialRole: AppRoles.projectAccountant,
+                    ),
                   ),
-                  if (data.accountants.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: data.accountants.map((accountant) {
-                          final String name = accountant.name.isEmpty
-                              ? accountant.username
-                              : accountant.name;
-                          final String label = accountant.hasProject
-                              ? '$name — ${accountant.project}'
-                              : '$name — كل المشاريع';
-                          return AccountingBadge(
-                            label: accountant.active
-                                ? label
-                                : '$label (معطّل)',
-                            color: accountant.active
-                                ? AppColors.success
-                                : AppColors.textSecondary,
-                            icon: Icons.person_outline,
-                          );
-                        }).toList(),
+                  if (data.projects.isNotEmpty) ...<Widget>[
+                    const SizedBox(height: 8),
+                    AppCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          const Text(
+                            'تغطية المشاريع بالمحاسبين',
+                            style: AppTextStyles.cardTitle,
+                          ),
+                          const SizedBox(height: 8),
+                          for (final _ProjectRef project in data.projects) ...[
+                            Builder(
+                              builder: (context) {
+                                final matched = data.accountants
+                                    .where((a) => a.projectId == project.id)
+                                    .toList();
+                                final hasAcc = matched.isNotEmpty;
+                                final accName = hasAcc
+                                    ? matched
+                                        .map((a) => a.name.isEmpty
+                                            ? a.username
+                                            : a.name)
+                                        .join('، ')
+                                    : 'بدون محاسب';
+
+                                return Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 4),
+                                  child: Row(
+                                    children: <Widget>[
+                                      Icon(
+                                        hasAcc
+                                            ? Icons.check_circle_outline
+                                            : Icons.person_add_outlined,
+                                        size: 18,
+                                        color: hasAcc
+                                            ? AppColors.success
+                                            : AppColors.warning,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: <Widget>[
+                                            Text(
+                                              project.label,
+                                              style: AppTextStyles.body
+                                                  .copyWith(
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            Text(
+                                              accName,
+                                              style: AppTextStyles.small,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      TextButton.icon(
+                                        onPressed: () => _openAccountants(
+                                          initialRole:
+                                              AppRoles.projectAccountant,
+                                          project: project,
+                                          openAddOnStart: true,
+                                        ),
+                                        icon: const Icon(Icons.add, size: 16),
+                                        label: const Text('إنشاء محاسب'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ],
                       ),
                     ),
+                  ],
+                  const SizedBox(height: 16),
+                  const AppSectionTitle(
+                    title: 'حسابات الإدارة المالية',
+                    subtitle:
+                        'مشتريات مركزية • المخازن • الحسابات والمراجعة',
+                    icon: Icons.account_tree_outlined,
+                  ),
+                  _buildFinancialDeptAccounts(data),
                   const SizedBox(height: 8),
                   AppCard(
                     color: AppColors.info.withValues(alpha: 0.06),
@@ -389,9 +493,8 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'أنت في وضع الإشراف: تعرض السندات والصندوق '
-                            'والقيود والتقارير، والإنشاء والتعديل من حساب '
-                            'المحاسب.',
+                            'أنت في وضع الإشراف: تراجع السندات والصندوق '
+                            'والقيود والموازنات وتدير حسابات المشاريع والإدارة المالية.',
                             style: AppTextStyles.bodySecondary,
                           ),
                         ),
@@ -498,7 +601,7 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
                           ),
                         ),
                       ),
-                      if (data.isFinanceManager || widget.scope.isScoped)
+                      if (data.isFinanceManager || widget.scope.isScoped) ...<Widget>[
                         AppManagementCard(
                           title: 'ميزانية المشاريع',
                           subtitle:
@@ -513,6 +616,23 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
                             ),
                           ),
                         ),
+                        AppManagementCard(
+                          title: 'الموازنة التخطيطية للمشروع',
+                          subtitle:
+                              'الموازنة التقديرية للمشروع ومقارنتها '
+                              'بالمنصرف الفعلي',
+                          icon: Icons.assignment_outlined,
+                          color: AppColors.qualityCostManager,
+                          onTap: () => _open(
+                            ProjectPlanningBudgetPage(
+                              fixedProjectId: widget.scope.isScoped
+                                  ? widget.scope.projectId
+                                  : null,
+                              readOnly: !data.isFinanceManager,
+                            ),
+                          ),
+                        ),
+                      ],
                       AppManagementCard(
                         title: 'التقارير المالية',
                         subtitle: 'ملخص الفترة والحركة حسب المشروع والميزان',
@@ -633,6 +753,95 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildFinancialDeptAccounts(_DashboardData data) {
+    final int purchasingCount =
+        data.deptRoleCounts[AppRoles.centralPurchasing] ?? 0;
+    final int warehousesCount = data.deptRoleCounts[AppRoles.warehouses] ?? 0;
+    final int auditCount = data.deptRoleCounts[AppRoles.accountsAudit] ?? 0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _deptAccountCard(
+          title: 'مشتريات مركزية',
+          subtitle: 'أوامر الشراء المركزية وطلبات الاحتياج ($purchasingCount حساب)',
+          icon: Icons.shopping_cart_outlined,
+          color: AppColors.centralPurchasing,
+          onOpenWorkspace: () => _open(const CentralPurchasingPage()),
+          onManageUser: () => _openAccountants(
+            initialRole: AppRoles.centralPurchasing,
+          ),
+        ),
+        const SizedBox(height: 8),
+        _deptAccountCard(
+          title: 'المخازن',
+          subtitle: 'أرصدة المخازن والوارد والمنصرف للمشاريع ($warehousesCount حساب)',
+          icon: Icons.warehouse_outlined,
+          color: AppColors.warehouses,
+          onOpenWorkspace: () => _open(const WarehousesPage()),
+          onManageUser: () => _openAccountants(
+            initialRole: AppRoles.warehouses,
+          ),
+        ),
+        const SizedBox(height: 8),
+        _deptAccountCard(
+          title: 'الحسابات والمراجعة',
+          subtitle: 'مراجعة وتدقيق السندات والقيود والموازنات ($auditCount حساب)',
+          icon: Icons.fact_check_outlined,
+          color: AppColors.accountsAudit,
+          onOpenWorkspace: () => _open(const AccountsAuditPage()),
+          onManageUser: () => _openAccountants(
+            initialRole: AppRoles.accountsAudit,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _deptAccountCard({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onOpenWorkspace,
+    required VoidCallback onManageUser,
+  }) {
+    return AppCard(
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, color: color),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(title, style: AppTextStyles.cardTitle),
+                const SizedBox(height: 2),
+                Text(subtitle, style: AppTextStyles.small),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: onManageUser,
+            child: const Text('الحساب'),
+          ),
+          FilledButton(
+            onPressed: onOpenWorkspace,
+            child: const Text('فتح'),
+          ),
+        ],
       ),
     );
   }
@@ -765,6 +974,8 @@ class _DashboardData {
     required this.isFinanceManager,
     required this.canEdit,
     required this.accountants,
+    this.projects = const <_ProjectRef>[],
+    this.deptRoleCounts = const <String, int>{},
   });
 
   final AccountingSnapshot snapshot;
@@ -773,6 +984,27 @@ class _DashboardData {
   final bool isFinanceManager;
   final bool canEdit;
   final List<_AccountantInfo> accountants;
+  final List<_ProjectRef> projects;
+  final Map<String, int> deptRoleCounts;
+}
+
+class _ProjectRef {
+  const _ProjectRef({
+    required this.id,
+    required this.code,
+    required this.name,
+  });
+
+  final String id;
+  final String code;
+  final String name;
+
+  String get label {
+    if (code.isNotEmpty && name.isNotEmpty) return '$code — $name';
+    if (name.isNotEmpty) return name;
+    if (code.isNotEmpty) return code;
+    return id;
+  }
 }
 
 class _AccountantInfo {
@@ -780,6 +1012,7 @@ class _AccountantInfo {
     required this.name,
     required this.username,
     required this.active,
+    this.projectId = '',
     this.project = '',
     this.hasProject = false,
   });
@@ -787,6 +1020,8 @@ class _AccountantInfo {
   final String name;
   final String username;
   final bool active;
+
+  final String projectId;
 
   /// اسم مشروع المحاسب («كل مشاريع الوحدة» إن لم يُربط).
   final String project;

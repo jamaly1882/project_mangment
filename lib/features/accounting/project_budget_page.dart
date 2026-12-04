@@ -9,6 +9,7 @@ import 'accounting_project_field.dart';
 import 'accounting_service.dart';
 import 'accounting_widgets.dart';
 import 'project_budget.dart';
+import 'project_planning_budget_page.dart';
 
 // ============================================================
 // ميزانية المشاريع — أصول وخصوم وإيرادات ومصروفات
@@ -193,6 +194,21 @@ class _ProjectBudgetPageState extends State<ProjectBudgetPage> {
     return AppScaffold(
       title: 'ميزانية المشاريع',
       actions: <Widget>[
+        IconButton(
+          tooltip: 'الموازنة التخطيطية للمشروع',
+          icon: const Icon(Icons.assignment_outlined),
+          onPressed: () {
+            Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => ProjectPlanningBudgetPage(
+                  fixedProjectId:
+                      _isScoped ? widget.scope.projectId : null,
+                  readOnly: !widget.canViewAllProjects,
+                ),
+              ),
+            );
+          },
+        ),
         IconButton(
           tooltip: 'تحديث',
           icon: const Icon(Icons.refresh),

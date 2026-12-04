@@ -4,12 +4,12 @@ import 'package:azal/core/services/cost_prices.dart';
 import 'package:azal/core/utils/cost_lines.dart';
 
 // ============================================================
-// مزامنة أسعار المخطط إلى الأسطر الفعلية (صفحة مدير الجودة)
+// مزامنة أسعار المخطط إلى الأسطر الفعلية (صفحة مدير التكلفة والإنتاج)
 // ============================================================
 
 void main() {
   CostLines planned() => CostLines(<CostLineKind, List<Map<String, dynamic>>>{
-        CostLineKind.material: <Map<String, dynamic>>[
+        CostLineKind.rawMaterial: <Map<String, dynamic>>[
           <String, dynamic>{
             'materialName': 'أسمنت',
             'unit': 'كيس',
@@ -38,7 +38,7 @@ void main() {
       });
 
   CostLines actual() => CostLines(<CostLineKind, List<Map<String, dynamic>>>{
-        CostLineKind.material: <Map<String, dynamic>>[
+        CostLineKind.rawMaterial: <Map<String, dynamic>>[
           <String, dynamic>{
             'materialName': 'الإسمنت',
             'unit': 'كيس',
@@ -55,7 +55,7 @@ void main() {
       actual: actual(),
     );
 
-    final cement = mirrored[CostLineKind.material].first;
+    final cement = mirrored[CostLineKind.rawMaterial].first;
 
     expect(cement['unitPrice'], 5000);
     expect(cement['quantity'], 7, reason: 'كمية المشرف لا تُمسّ');
@@ -68,7 +68,7 @@ void main() {
       actual: actual(),
     );
 
-    final iron = mirrored[CostLineKind.material]
+    final iron = mirrored[CostLineKind.rawMaterial]
         .firstWhere((line) => line['materialName'] == 'حديد G40');
 
     expect(iron['unitPrice'], 420000);
@@ -95,8 +95,8 @@ void main() {
       actual: first,
     );
 
-    expect(second[CostLineKind.material].length, 2);
+    expect(second[CostLineKind.rawMaterial].length, 2);
     expect(second[CostLineKind.labor].length, 1);
-    expect(second[CostLineKind.material].first['quantity'], 7);
+    expect(second[CostLineKind.rawMaterial].first['quantity'], 7);
   });
 }

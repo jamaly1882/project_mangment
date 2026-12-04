@@ -6,7 +6,7 @@ import 'package:azal/core/services/unit_analysis_seed.dart';
 import 'package:azal/core/utils/cost_lines.dart';
 
 // ============================================================
-// جدول تحليل الوحدة المضمّن: اكتمال البيانات وصحة التصنيف
+// جدول تحليل الوحدة المضمّن (الأقسام الستة): اكتمال البيانات وصحة التصنيف
 // ============================================================
 
 void main() {
@@ -14,13 +14,33 @@ void main() {
     test('العدد الكلي 133 سطرًا', () {
       expect(unitAnalysisRowCount, 133);
       expect(unitAnalysisAll.length, 133);
+      expect(
+        unitAnalysisRawMaterialsCount +
+            unitAnalysisNonRawMaterialsCount +
+            unitAnalysisEquipmentCount +
+            unitAnalysisLaborCount +
+            unitAnalysisDriversSupervisorsCount +
+            unitAnalysisOtherExpensesCount,
+        133,
+      );
     });
 
-    test('عدد أسطر كل قسم', () {
-      expect(unitAnalysisLabor.length, unitAnalysisLaborCount);
+    test('عدد أسطر كل قسم من الأقسام الستة', () {
+      expect(unitAnalysisRawMaterials.length, unitAnalysisRawMaterialsCount);
+      expect(
+        unitAnalysisNonRawMaterials.length,
+        unitAnalysisNonRawMaterialsCount,
+      );
       expect(unitAnalysisEquipment.length, unitAnalysisEquipmentCount);
-      expect(unitAnalysisFuel.length, unitAnalysisFuelCount);
-      expect(unitAnalysisMaterials.length, unitAnalysisMaterialsCount);
+      expect(unitAnalysisLabor.length, unitAnalysisLaborCount);
+      expect(
+        unitAnalysisDriversSupervisors.length,
+        unitAnalysisDriversSupervisorsCount,
+      );
+      expect(
+        unitAnalysisOtherExpenses.length,
+        unitAnalysisOtherExpensesCount,
+      );
     });
 
     test('كل سطر له اسم ومبلغ موجب', () {
@@ -32,10 +52,12 @@ void main() {
 
     test('لا أسطر مكررة داخل القسم نفسه', () {
       for (final rows in <List<UnitAnalysisRow>>[
-        unitAnalysisLabor,
+        unitAnalysisRawMaterials,
+        unitAnalysisNonRawMaterials,
         unitAnalysisEquipment,
-        unitAnalysisFuel,
-        unitAnalysisMaterials,
+        unitAnalysisLabor,
+        unitAnalysisDriversSupervisors,
+        unitAnalysisOtherExpenses,
       ]) {
         final names = rows.map((row) => row.name).toList();
         expect(names.toSet().length, names.length);
@@ -44,9 +66,9 @@ void main() {
   });
 
   group('unitAnalysis — الأسعار المطابقة للملف', () {
-    test('الوقود: ديزل 475 وبترول 475 وقاز 500 وغاز 325', () {
-      Map<String, double> prices = <String, double>{
-        for (final row in unitAnalysisFuel) row.name: row.amount,
+    test('مواد غير أولية (الوقود والمياه): ديزل 475 وبترول 475 وقاز 500 وغاز 325', () {
+      final prices = <String, double>{
+        for (final row in unitAnalysisNonRawMaterials) row.name: row.amount,
       };
 
       expect(prices['ديزل'], 475);
@@ -55,8 +77,8 @@ void main() {
       expect(prices['غاز'], 325);
     });
 
-    test('العمالة: سائق حرارة D155 = 11,500', () {
-      final row = unitAnalysisLabor.firstWhere(
+    test('سائقين ومشرفين: سائق حرارة D155 = 11,500', () {
+      final row = unitAnalysisDriversSupervisors.firstWhere(
         (item) => item.name.contains('D155'),
       );
 
@@ -71,9 +93,9 @@ void main() {
       expect(row.amount, 23100);
     });
 
-    test('المواد: أسمنت وحديد G40 موجودة بأسعارها', () {
+    test('المواد الأولية: أسمنت وحديد G40 موجودة بأسعارها', () {
       final materials = <String, double>{
-        for (final row in unitAnalysisMaterials) row.name: row.amount,
+        for (final row in unitAnalysisRawMaterials) row.name: row.amount,
       };
 
       expect(materials.containsKey('أسمنت'), isTrue);
@@ -117,27 +139,27 @@ void main() {
       expect(schema.costOf(line), 0);
     });
 
-    test('المحروقات تُبنى بسعر اللتر', () {
+    test('مواد غير أولية (ديزل) تُبنى بسعر الوحدة', () {
       final entry = PriceEntry(
         label: 'ديزل',
-        kind: CostLineKind.fuel,
+        kind: CostLineKind.nonRawMaterial,
         price: 475,
       );
 
-      final line = CostPrices.newLine(CostLineKind.fuel, entry);
+      final line = CostPrices.newLine(CostLineKind.nonRawMaterial, entry);
 
-      expect(line['fuelType'], 'ديزل');
-      expect(line['pricePerLiter'], 475);
+      expect(line['materialName'], 'ديزل');
+      expect(line['unitPrice'], 475);
     });
 
-    test('المواد تُبنى بسعر الوحدة ووحدة مناسبة', () {
+    test('المواد الأولية تُبنى بسعر الوحدة ووحدة مناسبة', () {
       final entry = PriceEntry(
         label: 'أسمنت',
-        kind: CostLineKind.material,
+        kind: CostLineKind.rawMaterial,
         price: 4000,
       );
 
-      final line = CostPrices.newLine(CostLineKind.material, entry);
+      final line = CostPrices.newLine(CostLineKind.rawMaterial, entry);
 
       expect(line['materialName'], 'أسمنت');
       expect(line['unitPrice'], 4000);
@@ -145,28 +167,31 @@ void main() {
     });
   });
 
-  // ============================================================
-  // بذور البند الجديد: الأسعار تُحفظ مع الإنشاء وبلا كميات
-  // ============================================================
-
   group('UnitAnalysisSeed — بند جديد', () {
-    test('كل الأقسام تُبنى بعدد أسطرها وبلا كميات', () {
+    test('كل الأقسام الستة تُبنى بعدد أسطرها وبلا كميات', () {
       final lines = UnitAnalysisSeed.lines;
 
+      expect(lines[CostLineKind.rawMaterial]!.length, unitAnalysisRawMaterialsCount);
+      expect(
+        lines[CostLineKind.nonRawMaterial]!.length,
+        unitAnalysisNonRawMaterialsCount,
+      );
+      expect(lines[CostLineKind.equipment]!.length, unitAnalysisEquipmentCount);
       expect(lines[CostLineKind.labor]!.length, unitAnalysisLaborCount);
       expect(
-        lines[CostLineKind.equipment]!.length,
-        unitAnalysisEquipmentCount,
+        lines[CostLineKind.driversSupervisors]!.length,
+        unitAnalysisDriversSupervisorsCount,
       );
-      expect(lines[CostLineKind.fuel]!.length, unitAnalysisFuelCount);
-      expect(lines[CostLineKind.material]!.length, unitAnalysisMaterialsCount);
+      expect(
+        lines[CostLineKind.otherExpense]!.length,
+        unitAnalysisOtherExpensesCount,
+      );
       expect(UnitAnalysisSeed.lineCount, unitAnalysisRowCount);
 
-      // لا كميات: تكلفة البند صفر عند الإنشاء.
-      for (final line in lines[CostLineKind.material]!) {
+      for (final line in lines[CostLineKind.rawMaterial]!) {
         expect(line['quantity'], 0);
       }
-      for (final line in lines[CostLineKind.fuel]!) {
+      for (final line in lines[CostLineKind.nonRawMaterial]!) {
         expect(line['quantity'], 0);
       }
       for (final line in lines[CostLineKind.equipment]!) {
@@ -175,16 +200,22 @@ void main() {
       for (final line in lines[CostLineKind.labor]!) {
         expect(line['duration'], 0);
       }
+      for (final line in lines[CostLineKind.driversSupervisors]!) {
+        expect(line['duration'], 0);
+      }
+      for (final line in lines[CostLineKind.otherExpense]!) {
+        expect(line['quantity'], 0);
+      }
     });
 
     test('الأسعار مكتوبة في أسطر البذور', () {
-      final material = UnitAnalysisSeed.lines[CostLineKind.material]!
+      final material = UnitAnalysisSeed.lines[CostLineKind.rawMaterial]!
           .firstWhere((line) => line['materialName'] == 'أسمنت');
       expect(material['unitPrice'], 4000);
 
-      final fuel = UnitAnalysisSeed.lines[CostLineKind.fuel]!
-          .firstWhere((line) => line['fuelType'] == 'ديزل');
-      expect(fuel['pricePerLiter'], 475);
+      final nonRaw = UnitAnalysisSeed.lines[CostLineKind.nonRawMaterial]!
+          .firstWhere((line) => line['materialName'] == 'ديزل');
+      expect(nonRaw['unitPrice'], 475);
 
       final labor = UnitAnalysisSeed.lines[CostLineKind.labor]!
           .firstWhere((line) => line['job'] == 'عمال');
@@ -199,10 +230,9 @@ void main() {
 
       expect(planned.lineCount, unitAnalysisRowCount);
 
-      // الأسطر الفعلية مكتوبة أيضًا، وهي ما تقرأه صفحة المشرف.
-      final material = CostLineSchema.of(CostLineKind.material);
+      final rawSchema = CostLineSchema.of(CostLineKind.rawMaterial);
       expect(
-        data.containsKey(material.linesFieldFor(actual: true)),
+        data.containsKey(rawSchema.linesFieldFor(actual: true)),
         isTrue,
       );
       final actualLines =
@@ -222,27 +252,29 @@ void main() {
         ),
         0,
       );
-      expect(planned[CostLineKind.material].first['unitPrice'], isPositive);
+      expect(planned[CostLineKind.rawMaterial].first['unitPrice'], isPositive);
     });
 
     test('إعادة الاستيراد لا تُكرر أسطر البذور', () {
       final planned = CostLines(UnitAnalysisSeed.lines);
-      final schema = CostLineSchema.of(CostLineKind.material);
-      final before = planned[CostLineKind.material].length;
+      final schema = CostLineSchema.of(CostLineKind.rawMaterial);
+      final before = planned[CostLineKind.rawMaterial].length;
 
-      // كل أسماء البذور موجودة أصلًا ⇒ لا سطر جديد.
-      for (final line in planned[CostLineKind.material]) {
+      for (final line in planned[CostLineKind.rawMaterial]) {
         final label = CostLineSchema.text(line, schema.titleKey);
         expect(
-          unitAnalysisMaterials.any(
+          unitAnalysisRawMaterials.any(
             (row) => CostPrices.matches(label, row.name),
           ),
           isTrue,
         );
       }
 
-      expect(planned[CostLineKind.material].length, before);
-      expect(UnitAnalysisSeed.lines[CostLineKind.material]!.length, before);
+      expect(planned[CostLineKind.rawMaterial].length, before);
+      expect(
+        UnitAnalysisSeed.lines[CostLineKind.rawMaterial]!.length,
+        before,
+      );
     });
   });
 }

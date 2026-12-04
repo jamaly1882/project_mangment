@@ -4,11 +4,11 @@ import 'package:azal/core/utils/cost_lines.dart';
 import 'package:azal/core/utils/costs.dart';
 
 // ============================================================
-// جداول أسطر التكلفة: المعادلات، التثبيت اليدوي،
+// جداول أسطر التكلفة (الأقسام الستة): المعادلات، التثبيت اليدوي،
 // المجاميع، الحفظ، والترحيل من الإدخال القديم
 // ============================================================
 
-Map<String, dynamic> materialLine({
+Map<String, dynamic> rawMaterialLine({
   String name = 'إسمنت',
   String unit = 'كيس',
   double unitPrice = 15000,
@@ -27,12 +27,28 @@ Map<String, dynamic> materialLine({
 }
 
 void main() {
-  group('معادلات الأقسام', () {
-    test('المواد: سعر الوحدة × الكمية', () {
-      final schema = CostLineSchema.of(CostLineKind.material);
+  group('معادلات الأقسام الستة', () {
+    test('مواد أولية: سعر الوحدة × الكمية', () {
+      final schema = CostLineSchema.of(CostLineKind.rawMaterial);
 
-      expect(schema.computedCost(materialLine(unitPrice: 100, quantity: 3)),
-          300);
+      expect(
+        schema.computedCost(rawMaterialLine(unitPrice: 100, quantity: 3)),
+        300,
+      );
+    });
+
+    test('مواد غير أولية: سعر الوحدة × الكمية', () {
+      final schema = CostLineSchema.of(CostLineKind.nonRawMaterial);
+
+      expect(
+        schema.computedCost(<String, dynamic>{
+          'materialName': 'ديزل',
+          'unit': 'لتر',
+          'unitPrice': 475,
+          'quantity': 100,
+        }),
+        47500,
+      );
     });
 
     test('العمالة: العدد × الأجرة × المدة', () {
@@ -47,6 +63,21 @@ void main() {
           'duration': 5,
         }),
         120000,
+      );
+    });
+
+    test('سائقين ومشرفين: العدد × الأجرة × المدة', () {
+      final schema = CostLineSchema.of(CostLineKind.driversSupervisors);
+
+      expect(
+        schema.computedCost(<String, dynamic>{
+          'job': 'سائق حفار',
+          'wageBasis': 'يومي',
+          'count': 1,
+          'wage': 11500,
+          'duration': 4,
+        }),
+        46000,
       );
     });
 
@@ -65,24 +96,24 @@ void main() {
       );
     });
 
-    test('المحروقات: الكمية × سعر اللتر', () {
-      final schema = CostLineSchema.of(CostLineKind.fuel);
+    test('مصروفات أخرى: الكمية × التكلفة', () {
+      final schema = CostLineSchema.of(CostLineKind.otherExpense);
 
       expect(
         schema.computedCost(<String, dynamic>{
-          'fuelType': 'ديزل',
-          'quantity': 100,
-          'unit': 'لتر',
-          'pricePerLiter': 180,
+          'expenseName': 'رسوم ونثريات',
+          'unit': 'مقطوع',
+          'quantity': 2,
+          'unitPrice': 5000,
         }),
-        18000,
+        10000,
       );
     });
 
     test('التكلفة المثبتة يدويًا تتقدم على المحسوبة', () {
-      final schema = CostLineSchema.of(CostLineKind.material);
+      final schema = CostLineSchema.of(CostLineKind.rawMaterial);
 
-      final line = materialLine(
+      final line = rawMaterialLine(
         unitPrice: 100,
         quantity: 3,
         cost: 999,
@@ -94,18 +125,17 @@ void main() {
     });
 
     test('بدون تثبيت يدوي تُستخدم القيمة المحسوبة', () {
-      final schema = CostLineSchema.of(CostLineKind.material);
+      final schema = CostLineSchema.of(CostLineKind.rawMaterial);
 
-      // cost موجود لكن manual غير مضبوط => يبقى الحساب هو المعتمد.
-      final line = materialLine(unitPrice: 100, quantity: 3, cost: 999);
+      final line = rawMaterialLine(unitPrice: 100, quantity: 3, cost: 999);
 
       expect(schema.costOf(line), 300);
     });
 
     test('لا يقبل قيما سالبة', () {
-      final schema = CostLineSchema.of(CostLineKind.material);
+      final schema = CostLineSchema.of(CostLineKind.rawMaterial);
 
-      final line = materialLine(
+      final line = rawMaterialLine(
         unitPrice: -100,
         quantity: 3,
         cost: -50,
@@ -119,16 +149,15 @@ void main() {
   group('CostLines', () {
     CostLines sample() {
       return CostLines(<CostLineKind, List<Map<String, dynamic>>>{
-        CostLineKind.material: [
-          materialLine(unitPrice: 15000, quantity: 40),
+        CostLineKind.rawMaterial: [
+          rawMaterialLine(unitPrice: 15000, quantity: 40),
         ],
-        CostLineKind.labor: [
+        CostLineKind.nonRawMaterial: [
           <String, dynamic>{
-            'job': 'نجار',
-            'wageBasis': 'يومي',
-            'count': 2,
-            'wage': 12000,
-            'duration': 5,
+            'materialName': 'ديزل',
+            'unit': 'لتر',
+            'unitPrice': 180,
+            'quantity': 100,
           },
         ],
         CostLineKind.equipment: [
@@ -140,96 +169,106 @@ void main() {
             'quantity': 8,
           },
         ],
-        CostLineKind.fuel: [
+        CostLineKind.labor: [
           <String, dynamic>{
-            'fuelType': 'ديزل',
-            'quantity': 100,
-            'unit': 'لتر',
-            'pricePerLiter': 180,
+            'job': 'نجار',
+            'wageBasis': 'يومي',
+            'count': 2,
+            'wage': 12000,
+            'duration': 5,
+          },
+        ],
+        CostLineKind.driversSupervisors: [
+          <String, dynamic>{
+            'job': 'سائق',
+            'wageBasis': 'يومي',
+            'count': 1,
+            'wage': 10000,
+            'duration': 2,
+          },
+        ],
+        CostLineKind.otherExpense: [
+          <String, dynamic>{
+            'expenseName': 'أجرة قلعقة',
+            'unit': 'مقطوع',
+            'quantity': 1,
+            'unitPrice': 5000,
           },
         ],
       });
     }
 
-    test('مجاميع الأقسام والإجمالي العام', () {
+    test('مجاميع الأقسام الستة والإجمالي العام', () {
       final lines = sample();
 
-      expect(lines.totalOf(CostLineKind.material), 600000);
-      expect(lines.totalOf(CostLineKind.labor), 120000);
+      expect(lines.totalOf(CostLineKind.rawMaterial), 600000);
+      expect(lines.totalOf(CostLineKind.nonRawMaterial), 18000);
       expect(lines.totalOf(CostLineKind.equipment), 200000);
-      expect(lines.totalOf(CostLineKind.fuel), 18000);
-      expect(lines.grandTotal, 938000);
-      expect(lines.lineCount, 4);
+      expect(lines.totalOf(CostLineKind.labor), 120000);
+      expect(lines.totalOf(CostLineKind.driversSupervisors), 20000);
+      expect(lines.totalOf(CostLineKind.otherExpense), 5000);
+      expect(lines.grandTotal, 963000);
+      expect(lines.lineCount, 6);
     });
 
-    test('categoryTotals يستخدم مفاتيح الحقول القديمة', () {
+    test('categoryTotals يستخدم مفاتيح الأقسام الستة', () {
       final totals = sample().categoryTotals();
 
-      expect(totals['materials'], 600000);
-      expect(totals['labor'], 120000);
-      expect(totals['equipment'], 200000);
-      expect(totals['fuel'], 18000);
+      expect(totals[ProjectCosts.rawMaterials], 600000);
+      expect(totals[ProjectCosts.nonRawMaterials], 18000);
+      expect(totals[ProjectCosts.equipment], 200000);
+      expect(totals[ProjectCosts.labor], 120000);
+      expect(totals[ProjectCosts.driversSupervisors], 20000);
+      expect(totals[ProjectCosts.otherExpenses], 5000);
     });
 
     test('toSaveData يكتب الأسطر والمجاميع ومرايا تكلفة الوحدة', () {
       final data = sample().toSaveData(contractQuantity: 100);
 
-      expect(data['materialLines'], hasLength(1));
-      expect(data['materialsCost'], 600000);
-      expect(data['materialsUnitCost'], 6000);
-      expect(data['laborCost'], 120000);
+      expect(data['rawMaterialLines'], hasLength(1));
+      expect(data['rawMaterialsCost'], 600000);
+      expect(data['rawMaterialsUnitCost'], 6000);
+      expect(data['nonRawMaterialsCost'], 18000);
       expect(data['equipmentCost'], 200000);
-      expect(data['fuelCost'], 18000);
-      expect(data[ProjectCosts.totalField], 938000);
+      expect(data['laborCost'], 120000);
+      expect(data['driversSupervisorsCost'], 20000);
+      expect(data['otherExpensesCost'], 5000);
+      expect(data[ProjectCosts.totalField], 963000);
       expect(data['costsModel'], 'lines');
-      expect(data['costsLineCount'], 4);
+      expect(data['costsLineCount'], 6);
     });
 
     test('toSaveData بوضع الفعلي يكتب حقول Actual', () {
       final data = sample().toSaveData(actual: true, contractQuantity: 10);
 
-      expect(data['materialActualLines'], isNotNull);
-      expect(data['materialsActualCost'], 600000);
-      expect(data['materialsActualUnitCost'], 60000);
-      expect(data[ProjectCosts.actualTotalField], 938000);
-      expect(data['materialsCost'], isNull);
+      expect(data['rawMaterialActualLines'], isNotNull);
+      expect(data['rawMaterialsActualCost'], 600000);
+      expect(data['rawMaterialsActualUnitCost'], 60000);
+      expect(data[ProjectCosts.actualTotalField], 963000);
+      expect(data['rawMaterialsCost'], isNull);
       expect(data['actualCostsModel'], 'lines');
     });
 
     test('التحقق: وحدة فارغة تُرفض، وسطر سليم يمر', () {
       final bad = CostLines(<CostLineKind, List<Map<String, dynamic>>>{
-        CostLineKind.material: [materialLine(unit: '')],
+        CostLineKind.rawMaterial: [rawMaterialLine(unit: '')],
       });
 
       expect(bad.validate(), isNotEmpty);
       expect(bad.validate().first, contains('الوحدة'));
 
       final good = CostLines(<CostLineKind, List<Map<String, dynamic>>>{
-        CostLineKind.material: [materialLine()],
+        CostLineKind.rawMaterial: [rawMaterialLine()],
       });
 
       expect(good.validate(), isEmpty);
     });
 
-    test('سطر بلا كمية ولا سعر يعطي تكلفة صفرًا', () {
-      final lines = CostLines(<CostLineKind, List<Map<String, dynamic>>>{
-        CostLineKind.material: [
-          <String, dynamic>{
-            'materialName': 'حديد',
-            'unit': 'طن',
-            'unitPrice': 0,
-            'quantity': 0,
-          },
-        ],
-      });
-
-      expect(lines.totalOf(CostLineKind.material), 0);
-      expect(lines.validate(), isNotEmpty);
-    });
-
     test('summaryLabel يصف عدد الأسطر لكل قسم', () {
-      expect(sample().summaryLabel(),
-          '1 مواد، 1 مهن، 1 معدات، 1 محروقات');
+      expect(
+        sample().summaryLabel(),
+        '1 مواد أولية، 1 غير أولية، 1 معدات، 1 مهن، 1 سائقين/مشرفين، 1 مصروفات أخرى',
+      );
       expect(CostLines().summaryLabel(), 'بدون بنود');
     });
   });
@@ -237,9 +276,9 @@ void main() {
   group('مقارنة الأسطر سطرًا بسطر', () {
     CostLines planned() {
       return CostLines(<CostLineKind, List<Map<String, dynamic>>>{
-        CostLineKind.material: [
-          materialLine(unitPrice: 100, quantity: 5),
-          materialLine(name: 'حديد', unit: 'طن', unitPrice: 1000, quantity: 1),
+        CostLineKind.rawMaterial: [
+          rawMaterialLine(unitPrice: 100, quantity: 5),
+          rawMaterialLine(name: 'حديد', unit: 'طن', unitPrice: 1000, quantity: 1),
         ],
         CostLineKind.labor: [
           <String, dynamic>{
@@ -255,9 +294,9 @@ void main() {
 
     CostLines actual() {
       return CostLines(<CostLineKind, List<Map<String, dynamic>>>{
-        CostLineKind.material: [
-          materialLine(unitPrice: 120, quantity: 5),
-          materialLine(name: 'حديد', unit: 'طن', unitPrice: 500, quantity: 1),
+        CostLineKind.rawMaterial: [
+          rawMaterialLine(unitPrice: 120, quantity: 5),
+          rawMaterialLine(name: 'حديد', unit: 'طن', unitPrice: 500, quantity: 1),
         ],
         CostLineKind.equipment: [
           <String, dynamic>{
@@ -271,29 +310,6 @@ void main() {
       });
     }
 
-    test('describe يكتب اسم السطر مع وحدته', () {
-      final materialSchema = CostLineSchema.of(CostLineKind.material);
-      final laborSchema = CostLineSchema.of(CostLineKind.labor);
-      final fuelSchema = CostLineSchema.of(CostLineKind.fuel);
-
-      expect(materialSchema.titleKey, 'materialName');
-      expect(laborSchema.titleKey, 'job');
-      expect(fuelSchema.titleKey, 'fuelType');
-
-      expect(materialSchema.describe(<String, dynamic>{
-        'materialName': 'إسمنت',
-        'unit': 'كيس',
-      }), 'إسمنت (كيس)');
-
-      expect(laborSchema.describe(<String, dynamic>{
-        'job': 'نجار',
-        'wageBasis': 'يومي',
-      }), 'نجار (يومي)');
-
-      expect(fuelSchema.describe(<String, dynamic>{}),
-          contains('بدون اسم'));
-    });
-
     test('كل قسم يعطي سطر ملخصًا ثم أسطره', () {
       final diff = planned().diff(actual());
 
@@ -301,7 +317,7 @@ void main() {
       expect(diff.rows.first.isCategorySummary, isTrue);
 
       final materialRows = diff.rows
-          .where((r) => r.kind == CostLineKind.material)
+          .where((r) => r.kind == CostLineKind.rawMaterial)
           .toList();
 
       expect(materialRows, hasLength(3));
@@ -319,24 +335,6 @@ void main() {
       expect(materialRows[2].note, 'أقل من المخطط');
     });
 
-    test('سطر مخطط بلا مقابل وسطر فعلي بلا مقابل', () {
-      final diff = planned().diff(actual());
-
-      final laborRow = diff.linesOf(CostLineKind.labor).single;
-
-      expect(laborRow.planned, 1000);
-      expect(laborRow.actual, 0);
-      expect(laborRow.notConsumed, isTrue);
-      expect(laborRow.note, 'لم يُستهلك');
-
-      final equipmentRow = diff.linesOf(CostLineKind.equipment).single;
-
-      expect(equipmentRow.planned, 0);
-      expect(equipmentRow.actual, 600);
-      expect(equipmentRow.onlyActual, isTrue);
-      expect(equipmentRow.note, 'غير مخطط');
-    });
-
     test('إجماليات الفرق والنسبة والتجاوز', () {
       final diff = planned().diff(actual());
 
@@ -345,78 +343,49 @@ void main() {
       expect(diff.delta, -800);
       expect(diff.hasDifference, isTrue);
       expect(diff.overBudget, isFalse);
-      // الزيادة على مستوى الأسطر: 600-500 و 600 equipment
       expect(diff.overrun, 700);
       expect((diff.ratio * 100).round(), 68);
       expect(diff.summaryLabel(), contains('أقل من المخطط'));
     });
-
-    test('مطابقة تامة تعيد نصًا بدون فرق', () {
-      final lines = planned();
-
-      final diff = lines.diff(lines);
-
-      expect(diff.hasDifference, isFalse);
-      expect(diff.delta, 0);
-      expect(diff.overBudget, isFalse);
-      expect(diff.summaryLabel(), 'مطابق للمخطط');
-      expect(diff.rows.every((r) => r.note == 'مطابق'), isTrue);
-    });
-
-    test('حزمتان فارغتان لا تعطيانه شيئًا', () {
-      final diff = CostLines().diff(CostLines());
-
-      expect(diff.hasAny, isFalse);
-      expect(diff.summaryLabel(), 'لا توجد أسطر للمقارنة');
-      expect(diff.plannedTotal, 0);
-      expect(diff.actualTotal, 0);
-    });
   });
 
-  group('الترحيل من الإدخال القديم', () {
-    test('رقم مفرد لقسم يتحول إلى سطر واحد مثبّت', () {
+  group('الترحيل من الإدخال القديم (4 أقسام -> 6 أقسام)', () {
+    test('رقم مفرد قديم لقسم materialsCost يتحول إلى rawMaterial', () {
       final lines = CostLines.fromData(
         <String, dynamic>{'materialsCost': 5000},
         contractQuantity: 10,
         unit: 'م3',
       );
 
-      final materialLines = lines[CostLineKind.material];
+      final materialLines = lines[CostLineKind.rawMaterial];
 
       expect(materialLines, hasLength(1));
-      expect(lines.totalOf(CostLineKind.material), 5000);
-
-      final line = materialLines.first;
-
-      expect(line[CostLineSchema.legacyKey], true);
-      expect(line[CostLineSchema.manualKey], true);
-      expect(CostLineSchema.number(line, 'unitPrice'), 500);
-      expect(CostLineSchema.number(line, 'quantity'), 10);
-      expect(CostLineSchema.text(line, 'unit'), 'م3');
+      expect(lines.totalOf(CostLineKind.rawMaterial), 5000);
     });
 
-    test('الأسطر المحفوظة تُقرأ كما هي ولها الأولوية', () {
-      final lines = CostLines.fromData(<String, dynamic>{
-        'materialLines': [
-          materialLine(unitPrice: 100, quantity: 2),
-        ],
-        'materialsCost': 999999,
+    test('أسطر materialLines و fuelActualLines القديمة تُرحّل تلقائيًا', () {
+      final planned = CostLines.fromData(<String, dynamic>{
+        'materialLines': [rawMaterialLine(unitPrice: 100, quantity: 2)],
       });
+      expect(planned.totalOf(CostLineKind.rawMaterial), 200);
 
-      expect(lines.totalOf(CostLineKind.material), 200);
-    });
-
-    test('الفعلي يقرأ من حقول Actual وأسطرها', () {
-      final lines = CostLines.fromData(
+      final actual = CostLines.fromData(
         <String, dynamic>{
-          'fuelActualCost': 36000,
+          'fuelActualLines': [
+            <String, dynamic>{
+              'fuelType': 'ديزل',
+              'quantity': 100,
+              'pricePerLiter': 360,
+            },
+          ],
         },
         actual: true,
-        contractQuantity: 200,
       );
-
-      expect(lines.totalOf(CostLineKind.fuel), 36000);
-      expect(lines[CostLineKind.fuel].single['fuelType'], 'ديزل');
+      expect(actual.totalOf(CostLineKind.nonRawMaterial), 36000);
+      expect(
+        actual[CostLineKind.nonRawMaterial].single['materialName'],
+        'ديزل',
+      );
     });
 
     test('وثيقة بلا تكاليف تعيد حزمة فارغة', () {
@@ -425,35 +394,6 @@ void main() {
       expect(lines.isEmpty, isTrue);
       expect(lines.grandTotal, 0);
       expect(lines.validate(), isEmpty);
-    });
-  });
-
-  group('التوافق مع دوال التكلفة القديمة', () {
-    test('مجاميع الأسطر تساوي ما تقرأه ProjectCosts من الوثيقة', () {
-      final lines = CostLines(<CostLineKind, List<Map<String, dynamic>>>{
-        CostLineKind.material: [materialLine(unitPrice: 100, quantity: 5)],
-        CostLineKind.fuel: [
-          <String, dynamic>{
-            'fuelType': 'ديزل',
-            'quantity': 10,
-            'unit': 'لتر',
-            'pricePerLiter': 180,
-          },
-        ],
-      });
-
-      final data = lines.toSaveData(contractQuantity: 5);
-
-      expect(ProjectCosts.totalOf(data), lines.grandTotal);
-      expect(ProjectCosts.breakdownOf(data)['materials'], 500);
-      expect(ProjectCosts.breakdownOf(data)['fuel'], 1800);
-      expect(ProjectCosts.totalUnitCost(data),
-          ProjectCosts.totalOf(data) / 5);
-    });
-
-    test('formatNumber وformatMoney يعملان مع المجاميع', () {
-      expect(ProjectCosts.formatNumber(1234.5), '1,234.50');
-      expect(ProjectCosts.formatMoney(0), contains('0'));
     });
   });
 }

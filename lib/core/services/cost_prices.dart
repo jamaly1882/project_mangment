@@ -4,25 +4,21 @@ import '../utils/cost_lines.dart';
 import '../utils/costs.dart';
 
 /// ============================================================
-/// أسعار التكاليف: صلاحية مدير إدارة الجودة.
+/// أسعار التكاليف: صلاحية مدير التكلفة والإنتاج.
 /// ============================================================
 ///
-/// مدير الجودة يحدّد سعر كل سطر داخل البند (مادة / مهنة / معدة / وقود)،
+/// مدير التكلفة والإنتاج يحدّد سعر كل سطر داخل البند عبر الأقسام الستة:
+///   • تكاليف المواد الأولية
+///   • تكاليف المواد غير الأولية
+///   • مصروفات المعدات
+///   • تكلفة أجور العمالة
+///   • تكاليف أجور السائقين والمشرفين
+///   • مصروفات أخرى غير المواد والأجور
 /// والسعر الجديد يحلّ محل القديم في مخطط البند وفعليه معًا، ثم تُعاد
 /// حساب مجاميع الأقسام وتكلفة البند وتكاليف المشروع.
 ///
 /// صفحة المشرف لا تعرض الأسعار؛ يبقى السعر محفوظًا ويُستخدم في حساب
 /// التكلفة فقط.
-///
-/// قاعدة التوزيع المعتمدة (من جدول تحليل الأسعار):
-///   • المهنة + المصاريف            → العمالة
-///   • المعدة + الإهلاك             → المعدات
-///   • بترول/ديزل/غاز/قاز/زيت       → المحروقات
-///   • بقية المواد وأسعارها         → المواد
-///
-/// التنبيه المهم: القسم يُستنتج من اسم السطر لا من العمود الذي ورد فيه؛
-/// لذلك «ماء زجاجة» و«حجر جدران» و«رصيف 25 سم» الواردة في عمود
-/// المحروقات تُضاف إلى المواد.
 class CostPrices {
   CostPrices._();
 
@@ -36,14 +32,15 @@ class CostPrices {
   /// اسم السعر كما يظهر في الواجهة.
   static String priceLabelOf(CostLineKind kind) {
     switch (kind) {
-      case CostLineKind.material:
+      case CostLineKind.rawMaterial:
+      case CostLineKind.nonRawMaterial:
+      case CostLineKind.otherExpense:
         return 'سعر الوحدة';
       case CostLineKind.labor:
+      case CostLineKind.driversSupervisors:
         return 'الأجرة / المصاريف';
       case CostLineKind.equipment:
         return 'إهلاك الوحدة';
-      case CostLineKind.fuel:
-        return 'سعر اللتر';
     }
   }
 
@@ -56,37 +53,66 @@ class CostPrices {
     'محروقات', 'سولار', 'مازوت',
   ];
 
+  static const List<String> _nonRawMaterialWords = <String>[
+    'بترول', 'بنزين', 'ديزل', 'غاز', 'قاز', 'كاز', 'زيت', 'وقود',
+    'محروقات', 'سولار', 'مازوت', 'ماء', 'مياه', 'سلك', 'لاصق',
+    'ورق قص', 'استنكية', 'إستنكية',
+  ];
+
+  static const List<String> _driversSupervisorsWords = <String>[
+    'سائق', 'مشرف', 'مراقب', 'س / قاطره', 'س / قاطرة',
+  ];
+
   static const List<String> _laborWords = <String>[
-    'سائق', 'مشرف', 'مساعد', 'مهنة', 'مهنه', 'عامل', 'عمال', 'فني',
-    'مشغل', 'مراقب', 'غرابيل', 'مفرزة', 'نجارة', 'حداد', 'ميكانيكي',
-    'كهربائي', 'سباك', 'بناء', 'حارس', 'عامل يومية',
+    'مساعد', 'مهنة', 'مهنه', 'عامل', 'عمال', 'فني', 'مهندس', 'مساح',
+    'مشغل', 'غرابيل', 'مفرزة', 'نجارة', 'حداد', 'ميكانيك', 'ميكانيكي',
+    'كهربائي', 'سباك', 'بناء', 'حارس', 'عامل يومية', 'معلم', 'ملحم',
+    'بنشري', 'شواك', 'مؤشر', 'مسخن',
   ];
 
   static const List<String> _equipmentWords = <String>[
-    'حفار', 'قلاب', 'شيول', 'بوكات', 'بوكالن', 'دكاك', 'كمبريش',
-    'دينا', 'جريدر', 'لوري', 'قاطر', 'قاطرة', 'بلدوزر', 'رافعة',
-    'ونش', 'هزاز', 'خلاطة', 'سيارة', 'معدة', 'معده', 'مضخة',
+    'حفار', 'قلاب', 'قالب', 'شيول', 'غرافة', 'غرافه', 'بوكات', 'بوكالن',
+    'بوكلين', 'دكاك', 'دكاكة', 'دكاكة', 'كمبريش', 'دينا', 'جريدر',
+    'لوري', 'قاطر', 'قاطرة', 'بلدوزر', 'حرارة', 'رافعة', 'ونش', 'هزاز',
+    'خلاطة', 'خالطة', 'سيارة', 'معدة', 'معده', 'مضخة', 'فراشة', 'كناسة',
+    'قشاطة', 'فينكس', 'وايت', 'غربالي', 'كسارة', 'مولد', 'منشار',
+    'سخان', 'مكنسة', 'مكينة', 'إهلاك', 'اهلاك', 'اله حقن', 'الة حقن',
   ];
 
-  static const List<String> _materialWords = <String>[
-    'ماء', 'مياه', 'حجر', 'رصيف', 'حديد', 'اسمنت', 'أسمنت', 'رمل',
-    'بحص', 'خشب', 'بلوك', 'طوب', 'صلب', 'استنكية', 'إستنكية',
-    'قلعقة', 'دهان', 'مسامير', 'انابيب', 'أنابيب', 'مواسير', 'كيبل',
-    'اسلاك', 'أسلاك', 'خرطوم', 'طين', 'تراب', 'حصى', 'زجاجة',
+  static const List<String> _otherExpenseWords = <String>[
+    'نقل', 'قلفعة', 'قلقعة', 'تأمين', 'تسييح', 'مقطوعية', 'رسوم',
+    'فحص', 'اعمال الحفر', 'أعمال الحفر',
   ];
 
-  /// تصنيف سطر تحليل إلى قسم تكلفة، بالاعتماد على كلماته.
+  static const List<String> _rawMaterialWords = <String>[
+    'بيتومين', 'خلطة', 'اسفلت', 'إسفلت', 'حجر', 'رصيف', 'بردور',
+    'حديد', 'اسمنت', 'أسمنت', 'رمل', 'نيسة', 'كري', 'هلسن', 'بحص',
+    'خشب', 'بلوك', 'طوب', 'صلب', 'طلاء', 'زجاج', 'ألومونيوم', 'ألومنيوم',
+    'عمود', 'جابيون', 'ديناميت', 'ديناكورد', 'صاعق', 'دهان', 'مسامير',
+    'انابيب', 'أنابيب', 'مواسير', 'كيبل', 'اسلاك', 'أسلاك', 'خرطوم',
+    'طين', 'تراب', 'حصى', 'b.c', 'm.c',
+  ];
+
+  /// تصنيف سطر تحليل إلى قسم تكلفة من الأقسام الستة.
   static CostLineKind classify(String label) {
     final text = _normalize(label);
-    if (text.isEmpty) return CostLineKind.material;
+    if (text.isEmpty) return CostLineKind.rawMaterial;
 
-    // الأولوية: وقود ← عمالة ← معدات ← مواد.
-    if (_containsAny(text, _fuelWords)) return CostLineKind.fuel;
+    // الأولوية: غير أولية ← سائقين ومشرفين ← عمالة ← معدات ← أخرى ← أولية.
+    if (_containsAny(text, _nonRawMaterialWords)) {
+      return CostLineKind.nonRawMaterial;
+    }
+    if (_containsAny(text, _driversSupervisorsWords)) {
+      return CostLineKind.driversSupervisors;
+    }
     if (_containsAny(text, _laborWords)) return CostLineKind.labor;
     if (_containsAny(text, _equipmentWords)) return CostLineKind.equipment;
-    if (_containsAny(text, _materialWords)) return CostLineKind.material;
+    if (_containsAny(text, _otherExpenseWords)) {
+      return CostLineKind.otherExpense;
+    }
+    if (_containsAny(text, _rawMaterialWords)) return CostLineKind.rawMaterial;
 
-    return CostLineKind.material;
+    return CostLineKind.rawMaterial;
   }
 
   static bool _containsAny(String text, List<String> words) {
@@ -135,14 +161,11 @@ class CostPrices {
       if (cells.isEmpty) continue;
 
       if (cells.length >= 6) {
-        // الترتيب في جدول التحليل:
-        // المهنة | المصاريف | المعدة | الإهلاك | المحروقات/المادة | السعر
-        // القسم هنا يُؤخذ من العمود نفسه، لا من الكلمات:
-        //   • العمود الأول مهنة  → العمالة
-        //   • العمود الثالث معدة → المعدات
-        //   • العمود الخامس: الوقود فقط (ديزل/بترول/غاز/قاز/زيت) محروقات،
-        //     وكل ما سواه (ماء، حجر، رصيف، حديد، أسمنت…) مواد.
-        _addPair(entries, cells[0], cells[1], force: CostLineKind.labor);
+        final laborLabel = _normalize(cells[0]);
+        final laborKind = _containsAny(laborLabel, _driversSupervisorsWords)
+            ? CostLineKind.driversSupervisors
+            : CostLineKind.labor;
+        _addPair(entries, cells[0], cells[1], force: laborKind);
         _addPair(entries, cells[2], cells[3], force: CostLineKind.equipment);
         _addPair(entries, cells[4], cells[5], fuelOrMaterial: true);
         continue;
@@ -215,7 +238,11 @@ class CostPrices {
 
     final CostLineKind kind = force ??
         (fuelOrMaterial
-            ? (isFuel(label) ? CostLineKind.fuel : CostLineKind.material)
+            ? (isFuel(label) || _containsAny(_normalize(label), _nonRawMaterialWords)
+                ? CostLineKind.nonRawMaterial
+                : (_containsAny(_normalize(label), _otherExpenseWords)
+                    ? CostLineKind.otherExpense
+                    : CostLineKind.rawMaterial))
             : classify(label));
 
     entries.add(
@@ -411,7 +438,7 @@ class CostPrices {
 
   /// ينسخ أسعار المخطط إلى الأسطر الفعلية ويضيف ما ينقصها **بلا كميات**.
   ///
-  /// يُستخدم من صفحة أسعار مدير الجودة: هي تعدّل المخطط، والمشرف يقرأ
+  /// يُستخدم من صفحة أسعار مدير التكلفة والإنتاج: هي تعدّل المخطط، والمشرف يقرأ
   /// الأسطر الفعلية، فبدون هذه المزامنة لا يرى السعر في تكليفه.
   static CostLines mirrorPlannedPrices({
     required CostLines planned,

@@ -6,8 +6,13 @@ import '../theme/app_colors.dart';
 // وصف بند من بنود التكلفة
 // ============================================================
 
-/// يمثل قسمًا واحدًا من أقسام التكلفة الأربعة:
-/// المواد، أجور العمالة، المعدات، المحروقات.
+/// يمثل قسمًا واحدًا من أقسام التكلفة الستة على البنود:
+/// 1. تكاليف المواد الأولية
+/// 2. تكاليف المواد غير الأولية
+/// 3. مصروفات المعدات
+/// 4. تكلفة أجور العمالة
+/// 5. تكاليف أجور السائقين والمشرفين
+/// 6. مصروفات أخرى غير المواد والأجور
 ///
 /// - [totalField]: اسم حقل الإجمالي المخطط في Firestore.
 /// - [unitField]: اسم حقل تكلفة الوحدة (يُستخدم في البنود).
@@ -79,6 +84,16 @@ class ProjectCosts {
   /// الإجمالي المعتمد: الفعلي إن وُجد، وإلا المخطط.
   static const String effectiveTotalField = 'effectiveTotalCost';
 
+  /// التكاليف المحملة على المشروع (على مستوى المشروع لا البنود).
+  static const String overheadPlannedField = 'projectOverheadPlannedCost';
+  static const String overheadActualField = 'projectOverheadActualCost';
+  static const String overheadEffectiveField = 'projectOverheadEffectiveCost';
+
+  /// الإجمالي الشامل للمشروع (تكاليف البنود + التكاليف المحملة على المشروع).
+  static const String grandTotalField = 'projectGrandPlannedCost';
+  static const String grandActualField = 'projectGrandActualCost';
+  static const String grandEffectiveField = 'projectGrandEffectiveCost';
+
   /// من أدخل التكاليف الفعلية ومتى.
   static const String actualByField = 'actualCostsBy';
   static const String actualAtField = 'actualCostsUpdatedAt';
@@ -87,20 +102,42 @@ class ProjectCosts {
   static const String currency = 'ريال';
 
   // ==========================================================
-  // أقسام التكلفة
+  // أقسام التكلفة الستة (على البنود)
   // ==========================================================
 
   static const List<CostCategory> categories = [
     CostCategory(
-      key: 'materials',
-      totalField: 'materialsCost',
-      unitField: 'materialsUnitCost',
-      actualField: 'materialsActualCost',
-      actualUnitField: 'materialsActualUnitCost',
-      label: 'تكلفة المواد',
-      shortLabel: 'المواد',
+      key: 'raw_materials',
+      totalField: 'rawMaterialsCost',
+      unitField: 'rawMaterialsUnitCost',
+      actualField: 'rawMaterialsActualCost',
+      actualUnitField: 'rawMaterialsActualUnitCost',
+      label: 'تكاليف المواد الأولية',
+      shortLabel: 'المواد الأولية',
       icon: Icons.inventory_2_outlined,
       color: AppColors.primary,
+    ),
+    CostCategory(
+      key: 'non_raw_materials',
+      totalField: 'nonRawMaterialsCost',
+      unitField: 'nonRawMaterialsUnitCost',
+      actualField: 'nonRawMaterialsActualCost',
+      actualUnitField: 'nonRawMaterialsActualUnitCost',
+      label: 'تكاليف المواد غير الأولية',
+      shortLabel: 'المواد غير الأولية',
+      icon: Icons.category_outlined,
+      color: AppColors.info,
+    ),
+    CostCategory(
+      key: 'equipment',
+      totalField: 'equipmentCost',
+      unitField: 'equipmentUnitCost',
+      actualField: 'equipmentActualCost',
+      actualUnitField: 'equipmentActualUnitCost',
+      label: 'مصروفات المعدات',
+      shortLabel: 'المعدات',
+      icon: Icons.precision_manufacturing_outlined,
+      color: AppColors.time,
     ),
     CostCategory(
       key: 'labor',
@@ -114,33 +151,37 @@ class ProjectCosts {
       color: AppColors.engineer,
     ),
     CostCategory(
-      key: 'equipment',
-      totalField: 'equipmentCost',
-      unitField: 'equipmentUnitCost',
-      actualField: 'equipmentActualCost',
-      actualUnitField: 'equipmentActualUnitCost',
-      label: 'تكلفة المعدات',
-      shortLabel: 'المعدات',
-      icon: Icons.precision_manufacturing_outlined,
-      color: AppColors.time,
+      key: 'drivers_supervisors',
+      totalField: 'driversSupervisorsCost',
+      unitField: 'driversSupervisorsUnitCost',
+      actualField: 'driversSupervisorsActualCost',
+      actualUnitField: 'driversSupervisorsActualUnitCost',
+      label: 'تكاليف أجور السائقين والمشرفين',
+      shortLabel: 'السائقين والمشرفين',
+      icon: Icons.supervisor_account_outlined,
+      color: AppColors.driver,
     ),
     CostCategory(
-      key: 'fuel',
-      totalField: 'fuelCost',
-      unitField: 'fuelUnitCost',
-      actualField: 'fuelActualCost',
-      actualUnitField: 'fuelActualUnitCost',
-      label: 'تكلفة المحروقات',
-      shortLabel: 'المحروقات',
-      icon: Icons.local_gas_station_outlined,
-      color: AppColors.driver,
+      key: 'other_expenses',
+      totalField: 'otherExpensesCost',
+      unitField: 'otherExpensesUnitCost',
+      actualField: 'otherExpensesActualCost',
+      actualUnitField: 'otherExpensesActualUnitCost',
+      label: 'مصروفات أخرى غير المواد والأجور',
+      shortLabel: 'مصروفات أخرى',
+      icon: Icons.receipt_long_outlined,
+      color: AppColors.workshopManager,
     ),
   ];
 
-  /// إرجاع قسم التكلفة بمفتاحه (materials / labor / ...).
+  /// إرجاع قسم التكلفة بمفتاحه (مع دعم المفاتيح القديمة materials / fuel).
   static CostCategory? categoryByKey(String key) {
+    final normalized = key == 'materials'
+        ? 'raw_materials'
+        : (key == 'fuel' ? 'non_raw_materials' : key);
+
     for (final category in categories) {
-      if (category.key == key) return category;
+      if (category.key == normalized) return category;
     }
 
     return null;
@@ -218,8 +259,74 @@ class ProjectCosts {
   }
 
   // ==========================================================
-  // حساب الإجماليات
+  // حساب الإجماليات (مع التوافق مع الحقول القديمة materials/fuel)
   // ==========================================================
+
+  static double _readPlannedCategory(
+    Map<String, dynamic> data,
+    CostCategory category,
+  ) {
+    final direct = data[category.totalField];
+    if (direct != null) return nonNegative(direct);
+
+    if (category.key == 'raw_materials' &&
+        data['nonRawMaterialsCost'] == null &&
+        data['materialsCost'] != null) {
+      return nonNegative(data['materialsCost']);
+    }
+
+    if (category.key == 'non_raw_materials' &&
+        data['otherExpensesCost'] == null &&
+        data['fuelCost'] != null) {
+      return nonNegative(data['fuelCost']);
+    }
+
+    return 0;
+  }
+
+  static double _readUnitCategory(
+    Map<String, dynamic> data,
+    CostCategory category,
+  ) {
+    final direct = data[category.unitField];
+    if (direct != null) return nonNegative(direct);
+
+    if (category.key == 'raw_materials' &&
+        data['nonRawMaterialsUnitCost'] == null &&
+        data['materialsUnitCost'] != null) {
+      return nonNegative(data['materialsUnitCost']);
+    }
+
+    if (category.key == 'non_raw_materials' &&
+        data['otherExpensesUnitCost'] == null &&
+        data['fuelUnitCost'] != null) {
+      return nonNegative(data['fuelUnitCost']);
+    }
+
+    return 0;
+  }
+
+  static double _readActualCategory(
+    Map<String, dynamic> data,
+    CostCategory category,
+  ) {
+    final direct = data[category.actualField];
+    if (direct != null) return nonNegative(direct);
+
+    if (category.key == 'raw_materials' &&
+        data['nonRawMaterialsActualCost'] == null &&
+        data['materialsActualCost'] != null) {
+      return nonNegative(data['materialsActualCost']);
+    }
+
+    if (category.key == 'non_raw_materials' &&
+        data['otherExpensesActualCost'] == null &&
+        data['fuelActualCost'] != null) {
+      return nonNegative(data['fuelActualCost']);
+    }
+
+    return 0;
+  }
 
   /// إجمالي محفوظ أو محسوب من أقسام التكلفة.
   static double totalOf(Map<String, dynamic>? data) {
@@ -228,7 +335,7 @@ class ProjectCosts {
     double sum = 0;
 
     for (final category in categories) {
-      sum += nonNegative(data[category.totalField]);
+      sum += _readPlannedCategory(data, category);
     }
 
     return sum;
@@ -240,19 +347,19 @@ class ProjectCosts {
 
     for (final category in categories) {
       result[category.key] =
-          data == null ? 0 : nonNegative(data[category.totalField]);
+          data == null ? 0 : _readPlannedCategory(data, category);
     }
 
     return result;
   }
 
-  /// خريطة تكلفة الوحدة لبنُد المشروع.
+  /// خريطة تكلفة الوحدة لبند المشروع.
   static Map<String, double> unitBreakdownOf(Map<String, dynamic>? data) {
     final result = <String, double>{};
 
     for (final category in categories) {
       result[category.key] =
-          data == null ? 0 : nonNegative(data[category.unitField]);
+          data == null ? 0 : _readUnitCategory(data, category);
     }
 
     return result;
@@ -357,7 +464,7 @@ class ProjectCosts {
 
     for (final category in categories) {
       result[category.key] =
-          data == null ? 0 : nonNegative(data[category.actualField]);
+          data == null ? 0 : _readActualCategory(data, category);
     }
 
     return result;
@@ -370,7 +477,7 @@ class ProjectCosts {
     double sum = 0;
 
     for (final category in categories) {
-      sum += nonNegative(data[category.actualField]);
+      sum += _readActualCategory(data, category);
     }
 
     return sum;
@@ -381,7 +488,7 @@ class ProjectCosts {
     if (data == null) return false;
 
     for (final category in categories) {
-      if (nonNegative(data[category.actualField]) > 0) {
+      if (_readActualCategory(data, category) > 0) {
         return true;
       }
     }
@@ -404,14 +511,32 @@ class ProjectCosts {
     }
 
     for (final category in categories) {
-      final actual = nonNegative(data[category.actualField]);
+      final actual = _readActualCategory(data, category);
 
-      result[category.key] = actual > 0
-          ? actual
-          : nonNegative(data[category.totalField]);
+      result[category.key] =
+          actual > 0 ? actual : _readPlannedCategory(data, category);
     }
 
     return result;
+  }
+
+  /// إجمالي التكاليف المحملة على المشروع (المخططة).
+  static double overheadPlannedOf(Map<String, dynamic>? data) {
+    if (data == null) return 0;
+    return nonNegative(data[overheadPlannedField]);
+  }
+
+  /// إجمالي التكاليف المحملة على المشروع (الفعلية).
+  static double overheadActualOf(Map<String, dynamic>? data) {
+    if (data == null) return 0;
+    return nonNegative(data[overheadActualField]);
+  }
+
+  /// إجمالي التكاليف المحملة المعتمدة (الفعلية إن وُجدت، وإلا المخططة).
+  static double overheadEffectiveOf(Map<String, dynamic>? data) {
+    if (data == null) return 0;
+    final actual = overheadActualOf(data);
+    return actual > 0 ? actual : overheadPlannedOf(data);
   }
 
   /// الإجمالي المعتمد (الفعلي عند توفره، وإلا المخطط).

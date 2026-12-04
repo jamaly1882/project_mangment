@@ -17,14 +17,14 @@ import '../../core/widgets/cost_table_editor.dart';
 import 'price_import_dialog.dart';
 
 /// ============================================================
-/// نافذة أسعار التكاليف — صلاحية مدير إدارة الجودة
+/// نافذة أسعار التكاليف — صلاحية مدير التكلفة والإنتاج
 /// ============================================================
 ///
 /// صفحة أولى: بنود المشاريع، ثم صفحة تحرير أسعار البند.
 /// السعر الذي يحدّده المدير يحلّ محل القديم في مخطط البند وفعليه،
 /// ويعيد حساب تكلفة كل سطر ومجاميع الأقسام وتكاليف المشروع.
 ///
-/// المشرف يرى الأسعار في صفحته للقراءة فقط: يقفلها مدير الجودة.
+/// المشرف يرى الأسعار في صفحته للقراءة فقط: يقفلها مدير التكلفة والإنتاج.
 class ItemPricesPage extends StatefulWidget {
   /// المشاريع المرتبطة بالمدير (فارغة = كل المشاريع).
   final List<String> projectIds;
@@ -593,10 +593,12 @@ class _ItemPriceEditorPageState extends State<ItemPriceEditorPage> {
       context: context,
       title: 'استيراد أسعار التحليل',
       message: 'سيُطبَّق جدول تحليل الوحدة ($unitAnalysisYear) على هذا البند: '
-          '${unitAnalysisLaborCount} مهنة، '
-          '${unitAnalysisEquipmentCount} معدة، '
-          '${unitAnalysisFuelCount} وقود، '
-          '${unitAnalysisMaterialsCount} مادة.\n\n'
+          '$unitAnalysisRawMaterialsCount مواد أولية، '
+          '$unitAnalysisNonRawMaterialsCount غير أولية، '
+          '$unitAnalysisEquipmentCount معدة، '
+          '$unitAnalysisLaborCount مهنة، '
+          '$unitAnalysisDriversSupervisorsCount سائق/مشرف، '
+          '$unitAnalysisOtherExpensesCount مصروفات أخرى.\n\n'
           'السطر الموجود يُحدَّث سعره، وغير الموجود يُضاف بلا كميات '
           'حتى يدخلها المشرف. هل تريد المتابعة؟',
       confirmText: 'استيراد',
@@ -668,7 +670,7 @@ class _ItemPriceEditorPageState extends State<ItemPriceEditorPage> {
       schema: CostLineSchema.of(kind),
       controller: _priceEditors[kind]!,
       accent: accent,
-      // مدير الجودة يعدّل السعر من الجدول مباشرة، والتعليم يعني
+      // مدير التكلفة والإنتاج يعدّل السعر من الجدول مباشرة، والتعليم يعني
       // «السطر مُدرج» بلا كميات (الكميات يدخلها المشرف).
       priceEditable: true,
       quantitySelection: false,
@@ -782,13 +784,23 @@ class _ItemPriceEditorPageState extends State<ItemPriceEditorPage> {
                         onPressed: _saving ? null : _openImport,
                       ),
                       AppSpacing.verticalMd,
-                      _buildSection(CostLineKind.material, AppColors.primary),
+                      _buildSection(CostLineKind.rawMaterial, AppColors.primary),
                       AppSpacing.verticalMd,
-                      _buildSection(CostLineKind.labor, AppColors.engineer),
+                      _buildSection(CostLineKind.nonRawMaterial, AppColors.info),
                       AppSpacing.verticalMd,
                       _buildSection(CostLineKind.equipment, AppColors.time),
                       AppSpacing.verticalMd,
-                      _buildSection(CostLineKind.fuel, AppColors.driver),
+                      _buildSection(CostLineKind.labor, AppColors.engineer),
+                      AppSpacing.verticalMd,
+                      _buildSection(
+                        CostLineKind.driversSupervisors,
+                        AppColors.driver,
+                      ),
+                      AppSpacing.verticalMd,
+                      _buildSection(
+                        CostLineKind.otherExpense,
+                        AppColors.workshopManager,
+                      ),
                       AppSpacing.verticalLg,
                       AppButton(
                         label: _saving ? 'جارٍ الحفظ...' : 'حفظ الأسعار',
