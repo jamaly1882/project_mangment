@@ -396,4 +396,65 @@ void main() {
       expect(lines.validate(), isEmpty);
     });
   });
+
+  // ============================================================
+  // ربط الأقسام بمفاتيح ProjectCosts (categoryKey) — كان خطأ بناء
+  // حين استُدعي kind.categoryKey دون تعريفه على التعداد.
+  // ============================================================
+
+  group('categoryKey على CostLineKind', () {
+    test('كل قسم له مفتاح مطابق لقسم من أقسام ProjectCosts', () {
+      const expected = <CostLineKind, String>{
+        CostLineKind.rawMaterial: 'raw_materials',
+        CostLineKind.nonRawMaterial: 'non_raw_materials',
+        CostLineKind.equipment: 'equipment',
+        CostLineKind.labor: 'labor',
+        CostLineKind.driversSupervisors: 'drivers_supervisors',
+        CostLineKind.otherExpense: 'other_expenses',
+      };
+
+      for (final kind in CostLineKind.values) {
+        expect(kind.categoryKey, expected[kind]);
+        final category = ProjectCosts.categoryByKey(kind.categoryKey);
+
+        expect(category, isNotNull);
+        expect(kind.categoryColor, category!.color);
+        expect(kind.categoryLabel, category.label);
+        expect(kind.categoryIcon, category.icon);
+      }
+    });
+
+    test('CostLineSchema يمرّر categoryKey و categoryColor', () {
+      for (final schema in CostLineSchema.ordered) {
+        expect(schema.categoryKey, schema.kind.categoryKey);
+        expect(schema.categoryColor, schema.kind.categoryColor);
+      }
+    });
+
+    test('costLineKindOfCategoryKey يعيد القسم من مفتاحه', () {
+      for (final kind in CostLineKind.values) {
+        expect(costLineKindOfCategoryKey(kind.categoryKey), kind);
+      }
+    });
+
+    test('المفاتيح القديمة materials / fuel تُترجم إلى الأقسام الستة', () {
+      expect(normalizeCostCategoryKey('materials'), 'raw_materials');
+      expect(normalizeCostCategoryKey('fuel'), 'non_raw_materials');
+      expect(costLineKindOfCategoryKey('materials'), CostLineKind.rawMaterial);
+      expect(
+        costLineKindOfCategoryKey('fuel'),
+        CostLineKind.nonRawMaterial,
+      );
+      expect(costLineKindOfCategoryKey('غير_معروف'), isNull);
+    });
+
+    test('categoryTotals مفاتيحه هي مفاتيح الأقسام نفسها', () {
+      final totals = CostLines().categoryTotals();
+
+      expect(
+        totals.keys.toSet(),
+        CostLineKind.values.map((kind) => kind.categoryKey).toSet(),
+      );
+    });
+  });
 }

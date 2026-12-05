@@ -175,25 +175,8 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
     return _plannedLines.totalOf(_kindOf(categoryKey));
   }
 
-  static CostLineKind _kindOf(String categoryKey) {
-    switch (categoryKey) {
-      case 'raw_materials':
-      case 'materials':
-        return CostLineKind.rawMaterial;
-      case 'non_raw_materials':
-      case 'fuel':
-        return CostLineKind.nonRawMaterial;
-      case 'equipment':
-        return CostLineKind.equipment;
-      case 'labor':
-        return CostLineKind.labor;
-      case 'drivers_supervisors':
-        return CostLineKind.driversSupervisors;
-      case 'other_expenses':
-      default:
-        return CostLineKind.otherExpense;
-    }
-  }
+  static CostLineKind _kindOf(String categoryKey) =>
+      costLineKindOfCategoryKey(categoryKey) ?? CostLineKind.otherExpense;
 
   double get _itemActualTotal =>
       ProjectCosts.actualTotalOf(_itemData);
@@ -1637,34 +1620,8 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
     );
   }
 
-  /// لون القسم المقابل في الواجهة.
-  Color _accentFor(CostLineKind kind) {
-    final key = _categoryKeyOf(kind);
-
-    return ProjectCosts.categories
-        .firstWhere(
-          (category) => category.key == key,
-          orElse: () => ProjectCosts.categories.first,
-        )
-        .color;
-  }
-
-  static String _categoryKeyOf(CostLineKind kind) {
-    switch (kind) {
-      case CostLineKind.rawMaterial:
-        return 'raw_materials';
-      case CostLineKind.nonRawMaterial:
-        return 'non_raw_materials';
-      case CostLineKind.equipment:
-        return 'equipment';
-      case CostLineKind.labor:
-        return 'labor';
-      case CostLineKind.driversSupervisors:
-        return 'drivers_supervisors';
-      case CostLineKind.otherExpense:
-        return 'other_expenses';
-    }
-  }
+  /// لون القسم المقابل في الواجهة (من القسم نفسه).
+  Color _accentFor(CostLineKind kind) => kind.categoryColor;
 
   /// ملخص تكلفة المشروع بعد حفظ هذا البند.
   /// تكلفة المشروع ليست إدخالًا يدويًا، بل مجموع تكاليف بنوده.
