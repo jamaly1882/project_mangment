@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'core/services/supabase_storage_service.dart';
 import 'features/auth/login_page.dart';
 import 'firebase_options.dart';
 
@@ -17,6 +18,13 @@ void main() {
       debugPrint('$e');
       debugPrint('$stackTrace');
       debugPrint('================================');
+    }),
+  );
+
+  // تهيئة Supabase لتخزين الملفات والصور (بديل Firebase Storage).
+  unawaited(
+    SupabaseStorageService.initialize().catchError((Object e) {
+      debugPrint('SUPABASE INITIALIZATION ERROR: $e');
     }),
   );
 
