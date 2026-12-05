@@ -105,6 +105,17 @@ class ProjectCosts {
   // أقسام التكلفة الستة (على البنود)
   // ==========================================================
 
+  /// مفاتيح الأقسام الستة، مطابقة لـ key في [categories].
+  static const String rawMaterials = 'raw_materials';
+  static const String nonRawMaterials = 'non_raw_materials';
+  static const String equipment = 'equipment';
+  static const String labor = 'labor';
+  static const String driversSupervisors = 'drivers_supervisors';
+  static const String otherExpenses = 'other_expenses';
+
+  /// مرادف [grandTotalField]: الإجمالي الشامل المخطط للمشروع.
+  static const String grandPlannedField = grandTotalField;
+
   static const List<CostCategory> categories = [
     CostCategory(
       key: 'raw_materials',

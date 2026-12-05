@@ -197,34 +197,9 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
           ? ProjectCosts.actualTotalOf(_detailsData)
           : ProjectCosts.actualTotalOf(_itemData);
 
-  /// لون القسم المقابل.
-  Color _accentFor(CostLineKind kind) {
-    final key = _categoryKeyOf(kind);
-
-    return ProjectCosts.categories
-        .firstWhere(
-          (category) => category.key == key,
-          orElse: () => ProjectCosts.categories.first,
-        )
-        .color;
-  }
-
-  static String _categoryKeyOf(CostLineKind kind) {
-    switch (kind) {
-      case CostLineKind.rawMaterial:
-        return 'raw_materials';
-      case CostLineKind.nonRawMaterial:
-        return 'non_raw_materials';
-      case CostLineKind.equipment:
-        return 'equipment';
-      case CostLineKind.labor:
-        return 'labor';
-      case CostLineKind.driversSupervisors:
-        return 'drivers_supervisors';
-      case CostLineKind.otherExpense:
-        return 'other_expenses';
-    }
-  }
+  /// لون القسم المقابل: مأخوذ من القسم نفسه
+  /// (`CostLineKind.categoryColor`) فلا تتكرر خريطة الربط في كل صفحة.
+  Color _accentFor(CostLineKind kind) => kind.categoryColor;
 
   // ============================================================
   // التكليف: مشرف البند فقط

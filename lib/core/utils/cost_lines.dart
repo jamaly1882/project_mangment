@@ -83,6 +83,77 @@ enum CostLineKind {
   otherExpense,
 }
 
+/// ربط قسم أسطر التكلفة بأقسام [ProjectCosts] الستة (المفاتيح والألوان).
+///
+/// كل صفحة كانت تعيد كتابة خريطة الربط يدويًا (`_categoryKeyOf`)؛
+/// الآن المفتاح واللون يُقرآن مباشرة من القسم نفسه:
+/// `CostLineKind.labor.categoryKey` و `CostLineKind.labor.categoryColor`.
+extension CostLineKindCategory on CostLineKind {
+  /// مفتاح القسم في [ProjectCosts.categories]،
+  /// مثل: raw_materials · non_raw_materials · drivers_supervisors.
+  String get categoryKey {
+    switch (this) {
+      case CostLineKind.rawMaterial:
+        return 'raw_materials';
+      case CostLineKind.nonRawMaterial:
+        return 'non_raw_materials';
+      case CostLineKind.equipment:
+        return 'equipment';
+      case CostLineKind.labor:
+        return 'labor';
+      case CostLineKind.driversSupervisors:
+        return 'drivers_supervisors';
+      case CostLineKind.otherExpense:
+        return 'other_expenses';
+    }
+  }
+
+  /// لون القسم في الواجهة، مأخوذ من بطاقات التكاليف الموحدة.
+  Color get categoryColor =>
+      ProjectCosts.categoryByKey(categoryKey)?.color ??
+      ProjectCosts.categories.first.color;
+
+  /// اسم القسم الكامل، مثل: «تكلفة أجور العمالة».
+  String get categoryLabel =>
+      ProjectCosts.categoryByKey(categoryKey)?.label ??
+      CostLineSchema.of(this).title;
+
+  /// الاسم المختصر للقسم، مثل: «أجور العمالة».
+  String get categoryShortLabel =>
+      ProjectCosts.categoryByKey(categoryKey)?.shortLabel ??
+      CostLineSchema.of(this).title;
+
+  /// أيقونة القسم الموحدة.
+  IconData get categoryIcon =>
+      ProjectCosts.categoryByKey(categoryKey)?.icon ??
+      CostLineSchema.of(this).icon;
+}
+
+/// توحيد مفاتيح أقسام التكلفة القديمة إلى مفاتيح الأقسام الستة
+/// (materials -> raw_materials، fuel -> non_raw_materials).
+String normalizeCostCategoryKey(String key) {
+  switch (key.trim()) {
+    case 'materials':
+      return 'raw_materials';
+    case 'fuel':
+      return 'non_raw_materials';
+    default:
+      return key.trim();
+  }
+}
+
+/// القسم المقابل لمفتاح [ProjectCosts] (مع دعم المفتاحين القديمين).
+/// يعيد null إذا كان المفتاح غير معروف.
+CostLineKind? costLineKindOfCategoryKey(String categoryKey) {
+  final normalized = normalizeCostCategoryKey(categoryKey);
+
+  for (final kind in CostLineKind.values) {
+    if (kind.categoryKey == normalized) return kind;
+  }
+
+  return null;
+}
+
 /// نوع حقل السطر في الواجهة.
 enum CostFieldKind { text, number, choice }
 
@@ -485,6 +556,18 @@ class CostLineSchema {
         all[CostLineKind.otherExpense]!,
       ];
 
+  /// مفتاح القسم في [ProjectCosts.categories] (raw_materials ...).
+  String get categoryKey => kind.categoryKey;
+
+  /// لون القسم الموحد في الواجهة.
+  Color get categoryColor => kind.categoryColor;
+
+  /// اسم القسم كما في بطاقات التكاليف.
+  String get categoryLabel => kind.categoryLabel;
+
+  /// أيقونة القسم الموحدة.
+  IconData get categoryIcon => kind.categoryIcon;
+
   /// مفتاح السعر في هذا القسم (سعر الوحدة / الأجرة).
   String get priceKey {
     switch (kind) {
@@ -705,13 +788,10 @@ class CostLines {
 
   /// مجاميع الأقسام بمفاتيح ProjectCosts الستة.
   Map<String, double> categoryTotals() {
+    // المفتاح من القسم نفسه حتى لا ينفصل الاسم عن قسمه عند أي تعديل.
     return <String, double>{
-      'raw_materials': totalOf(CostLineKind.rawMaterial),
-      'non_raw_materials': totalOf(CostLineKind.nonRawMaterial),
-      'equipment': totalOf(CostLineKind.equipment),
-      'labor': totalOf(CostLineKind.labor),
-      'drivers_supervisors': totalOf(CostLineKind.driversSupervisors),
-      'other_expenses': totalOf(CostLineKind.otherExpense),
+      for (final kind in CostLineKind.values)
+        kind.categoryKey: totalOf(kind),
     };
   }
 
