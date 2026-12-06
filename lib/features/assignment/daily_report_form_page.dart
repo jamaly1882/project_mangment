@@ -1,0 +1,376 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../../core/services/supabase_storage_service.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_widgets.dart';
+
+/// نموذج تقرير الموقع اليومي، منسق كصفحة تقرير قابلة للتعبئة والحفظ.
+class DailyReportFormPage extends StatefulWidget {
+  const DailyReportFormPage({super.key, this.projectIds = const <String>[]});
+
+  final List<String> projectIds;
+
+  @override
+  State<DailyReportFormPage> createState() => _DailyReportFormPageState();
+}
+
+class _DailyReportFormPageState extends State<DailyReportFormPage> {
+  final _firestore = FirebaseFirestore.instance;
+  final _workController = TextEditingController();
+  final _notesController = TextEditingController();
+  final _imagePicker = ImagePicker();
+  final List<_ReportRowControllers> _workers = [_ReportRowControllers.worker()];
+  final List<_ReportRowControllers> _equipment = [_ReportRowControllers.equipment()];
+  final List<_ReportRowControllers> _materials = [_ReportRowControllers.material()];
+  final List<String> _photoUrls = [];
+
+  DateTime _date = DateTime.now();
+  String? _projectId;
+  bool _loadingProjects = true;
+  bool _saving = false;
+  bool _uploadingPhotos = false;
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> _projects = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProjects();
+  }
+
+  @override
+  void dispose() {
+    _workController.dispose();
+    _notesController.dispose();
+    for (final row in [..._workers, ..._equipment, ..._materials]) {
+      row.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _loadProjects() async {
+    try {
+      final snapshot = await _firestore.collection('projects').get();
+      final allowed = widget.projectIds.toSet();
+      final projects = snapshot.docs
+          .where((doc) => allowed.isEmpty || allowed.contains(doc.id))
+          .toList()
+        ..sort((a, b) => _projectName(a.data()).compareTo(_projectName(b.data())));
+      if (!mounted) return;
+      setState(() {
+        _projects = projects;
+        _projectId = projects.isEmpty ? null : projects.first.id;
+        _loadingProjects = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loadingProjects = false);
+      _toast('تعذر تحميل المشاريع: $e', error: true);
+    }
+  }
+
+  String _projectName(Map<String, dynamic> data) {
+    return (data['name'] ?? data['projectName'] ?? 'مشروع بدون اسم').toString();
+  }
+
+  String _dateLabel(DateTime d) => '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
+
+  Future<void> _chooseDate() async {
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+      helpText: 'اختر تاريخ التقرير',
+      builder: (context, child) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: child!,
+      ),
+    );
+    if (selected != null) setState(() => _date = selected);
+  }
+
+  Future<void> _addPhotos() async {
+    try {
+      final picked = await _imagePicker.pickMultiImage(
+        maxWidth: 2048,
+        maxHeight: 2048,
+        imageQuality: 82,
+      );
+      if (picked.isEmpty) return;
+      setState(() => _uploadingPhotos = true);
+      final reportId = '${_projectId ?? 'project'}_${DateTime.now().millisecondsSinceEpoch}';
+      final urls = <String>[];
+      for (var i = 0; i < picked.length; i++) {
+        final image = picked[i];
+        final bytes = await image.readAsBytes();
+        final url = await SupabaseStorageService.instance.uploadImage(
+          bytes: bytes,
+          fileName: '${reportId}_${i + 1}_${image.name}',
+          folder: 'admin/assets/daily_reports',
+        );
+        urls.add(url);
+      }
+      if (!mounted) return;
+      setState(() {
+        _photoUrls.addAll(urls);
+        _uploadingPhotos = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _uploadingPhotos = false);
+      _toast('تعذر رفع الصور. تحقق من إعداد التخزين ثم أعد المحاولة.\n$e', error: true);
+    }
+  }
+
+  Map<String, dynamic> _rowData(_ReportRowControllers row) => row.toMap();
+
+  Future<void> _save() async {
+    if (_projectId == null) {
+      _toast('اختر المشروع أولاً.', error: true);
+      return;
+    }
+    if (_workController.text.trim().isEmpty) {
+      _toast('أدخل ملخص الأعمال المنفذة.', error: true);
+      return;
+    }
+    if (_uploadingPhotos) {
+      _toast('انتظر حتى يكتمل رفع الصور.');
+      return;
+    }
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      _toast('يجب تسجيل الدخول أولاً.', error: true);
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      final project = _projects.firstWhere((p) => p.id == _projectId);
+      await _firestore.collection('daily_site_reports').add({
+        'projectId': _projectId,
+        'projectName': _projectName(project.data()),
+        'reportDate': Timestamp.fromDate(DateTime(_date.year, _date.month, _date.day)),
+        'workDescription': _workController.text.trim(),
+        'workers': _workers.map(_rowData).where((r) => r['name'].toString().trim().isNotEmpty).toList(),
+        'equipment': _equipment.map(_rowData).where((r) => r['name'].toString().trim().isNotEmpty).toList(),
+        'materials': _materials.map(_rowData).where((r) => r['name'].toString().trim().isNotEmpty).toList(),
+        'notes': _notesController.text.trim(),
+        'photoUrls': _photoUrls,
+        'createdBy': user.uid,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      if (!mounted) return;
+      _toast('تم حفظ التقرير اليومي بنجاح.');
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      _toast('تعذر حفظ التقرير: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _toast(String message, {bool error = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(message, textDirection: TextDirection.rtl),
+      backgroundColor: error ? AppColors.danger : AppColors.success,
+    ));
+  }
+
+  void _addRow(List<_ReportRowControllers> rows, String type) {
+    setState(() => rows.add(_ReportRowControllers.forType(type)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xfff3f5f8),
+        appBar: AppBar(
+          title: const Text('نموذج التقرير اليومي'),
+          centerTitle: true,
+          actions: [
+            IconButton(
+              tooltip: 'حفظ التقرير',
+              onPressed: _saving ? null : _save,
+              icon: const Icon(Icons.save_outlined),
+            ),
+          ],
+        ),
+        body: _loadingProjects
+            ? const Center(child: CircularProgressIndicator())
+            : _projects.isEmpty
+                ? const Center(child: Text('لا توجد مشاريع مرتبطة بحسابك.'))
+                : ListView(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 28),
+                    children: [
+                      _reportBanner(),
+                      const SizedBox(height: 12),
+                      _section('بيانات التقرير', Icons.assignment_outlined, [
+                        DropdownButtonFormField<String>(
+                          value: _projectId,
+                          decoration: const InputDecoration(labelText: 'اسم المشروع', prefixIcon: Icon(Icons.domain_outlined)),
+                          items: _projects.map((p) => DropdownMenuItem(value: p.id, child: Text(_projectName(p.data()), overflow: TextOverflow.ellipsis))).toList(),
+                          onChanged: (value) => setState(() => _projectId = value),
+                        ),
+                        const SizedBox(height: 10),
+                        InkWell(
+                          onTap: _chooseDate,
+                          borderRadius: BorderRadius.circular(12),
+                          child: InputDecorator(
+                            decoration: const InputDecoration(labelText: 'تاريخ التقرير', prefixIcon: Icon(Icons.calendar_today_outlined)),
+                            child: Text(_dateLabel(_date)),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _workController,
+                          minLines: 3,
+                          maxLines: 6,
+                          decoration: const InputDecoration(labelText: 'الأعمال المنفذة اليوم', hintText: 'اكتب وصف الأعمال وموقع التنفيذ والكميات المنجزة...', alignLabelWithHint: true),
+                        ),
+                      ]),
+                      const SizedBox(height: 12),
+                      _rowsSection('القوى العاملة', Icons.groups_outlined, _workers, 'worker'),
+                      const SizedBox(height: 12),
+                      _rowsSection('الآليات والمعدات', Icons.construction_outlined, _equipment, 'equipment'),
+                      const SizedBox(height: 12),
+                      _rowsSection('المواد الواردة والمستخدمة', Icons.inventory_2_outlined, _materials, 'material'),
+                      const SizedBox(height: 12),
+                      _section('صور توثيق الأعمال', Icons.photo_library_outlined, [
+                        Text('أرفق صوراً من الموقع لتوثيق الأعمال المنفذة.', style: TextStyle(color: Colors.grey.shade700, fontSize: 13)),
+                        const SizedBox(height: 10),
+                        Wrap(spacing: 8, runSpacing: 8, children: [
+                          ..._photoUrls.asMap().entries.map((entry) => Stack(
+                                children: [
+                                  ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(entry.value, width: 92, height: 82, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _photoPlaceholder())),
+                                  Positioned(top: 2, left: 2, child: InkWell(onTap: () => setState(() => _photoUrls.removeAt(entry.key)), child: const CircleAvatar(radius: 12, backgroundColor: Colors.black54, child: Icon(Icons.close, size: 15, color: Colors.white)))),
+                                ],
+                              )),
+                          InkWell(
+                            onTap: _uploadingPhotos ? null : _addPhotos,
+                            borderRadius: BorderRadius.circular(10),
+                            child: Container(width: 92, height: 82, decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: .08), borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.primary.withValues(alpha: .25))), child: _uploadingPhotos ? const Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))) : const Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.add_a_photo_outlined, color: AppColors.primary), SizedBox(height: 4), Text('إضافة صورة', style: TextStyle(fontSize: 10))])),
+                          ),
+                        ]),
+                      ]),
+                      const SizedBox(height: 12),
+                      _section('ملاحظات واعتمادات', Icons.fact_check_outlined, [
+                        TextField(controller: _notesController, minLines: 2, maxLines: 5, decoration: const InputDecoration(labelText: 'ملاحظات / معوقات', hintText: 'أي ملاحظات أو معوقات واجهت سير العمل...', alignLabelWithHint: true)),
+                        const SizedBox(height: 14),
+                        const Row(children: [Expanded(child: _SignLine(title: 'إعداد مشرف الموقع')), SizedBox(width: 10), Expanded(child: _SignLine(title: 'اعتماد مدير المشروع'))]),
+                      ]),
+                      const SizedBox(height: 18),
+                      SizedBox(height: 52, child: FilledButton.icon(onPressed: _saving ? null : _save, icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.save_outlined), label: Text(_saving ? 'جارٍ حفظ التقرير...' : 'حفظ التقرير اليومي'))),
+                    ],
+                  ),
+      ),
+    );
+  }
+
+  Widget _reportBanner() {
+    final matchingProjects = _projects.where((p) => p.id == _projectId);
+    final project = matchingProjects.isEmpty ? null : matchingProjects.first;
+    final projectName = project == null ? 'اختر المشروع' : _projectName(project.data());
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Color(0xff173b68), Color(0xff2778b7)], begin: Alignment.topRight, end: Alignment.bottomLeft),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(children: [
+        Container(width: 48, height: 48, decoration: BoxDecoration(color: Colors.white.withValues(alpha: .14), borderRadius: BorderRadius.circular(14)), child: const Icon(Icons.engineering_outlined, color: Colors.white, size: 27)),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('تقرير متابعة الأعمال اليومية', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)), const SizedBox(height: 4), Text('$projectName  •  ${_dateLabel(_date)}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white.withValues(alpha: .84), fontSize: 12))])),
+        const Icon(Icons.description_outlined, color: Colors.white70, size: 27),
+      ]),
+    );
+  }
+
+  Widget _section(String title, IconData icon, List<Widget> children) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xffe2e7ed))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [Icon(icon, color: AppColors.primary, size: 20), const SizedBox(width: 8), Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xff24364b)))]),
+        const Divider(height: 22),
+        ...children,
+      ]),
+    );
+  }
+
+  Widget _rowsSection(String title, IconData icon, List<_ReportRowControllers> rows, String type) {
+    final isWorker = type == 'worker';
+    final isEquipment = type == 'equipment';
+    final headers = isWorker ? const ['اسم العامل', 'المهنة', 'ساعات العمل'] : isEquipment ? const ['اسم المعدة', 'العدد', 'ساعات التشغيل'] : const ['اسم المادة', 'الوحدة', 'الكمية'];
+    return _section(title, icon, [
+      ...rows.asMap().entries.map((entry) {
+        final index = entry.key;
+        final row = entry.value;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: const Color(0xfffafbfd), borderRadius: BorderRadius.circular(11), border: Border.all(color: const Color(0xffe7ebf0))),
+            child: Column(children: [
+              Row(children: [Expanded(child: Text('السطر ${index + 1}', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: AppColors.textSecondary))), if (rows.length > 1) IconButton(visualDensity: VisualDensity.compact, tooltip: 'حذف السطر', onPressed: () { setState(() => rows.removeAt(index)); row.dispose(); }, icon: const Icon(Icons.delete_outline, size: 19, color: AppColors.danger))]),
+              LayoutBuilder(builder: (context, constraints) {
+                final nameField = _rowField(row.name, headers[0]);
+                final detailField = _rowField(row.detail, headers[1]);
+                final amountField = _rowField(row.amount, headers[2], numeric: true);
+                if (constraints.maxWidth < 420) {
+                  return Column(children: [
+                    nameField,
+                    const SizedBox(height: 8),
+                    Row(children: [Expanded(child: detailField), const SizedBox(width: 8), Expanded(child: amountField)]),
+                  ]);
+                }
+                return Row(children: [Expanded(flex: 5, child: nameField), const SizedBox(width: 8), Expanded(flex: 3, child: detailField), const SizedBox(width: 8), Expanded(flex: 3, child: amountField)]);
+              }),
+              if (isWorker) Align(alignment: Alignment.centerRight, child: Row(mainAxisSize: MainAxisSize.min, children: [Checkbox(value: row.present, onChanged: (v) => setState(() => row.present = v ?? true), visualDensity: VisualDensity.compact), const Text('حاضر', style: TextStyle(fontSize: 12))])),
+            ]),
+          ),
+        );
+      }),
+      Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => _addRow(rows, type), icon: const Icon(Icons.add, size: 18), label: Text('إضافة ${isWorker ? 'عامل' : isEquipment ? 'معدة' : 'مادة'}'))),
+    ]);
+  }
+
+  Widget _rowField(TextEditingController controller, String label, {bool numeric = false}) => TextField(
+        controller: controller,
+        keyboardType: numeric ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
+        decoration: InputDecoration(labelText: label, isDense: true, contentPadding: const EdgeInsets.symmetric(horizontal: 9, vertical: 11), border: OutlineInputBorder(borderRadius: BorderRadius.circular(9))),
+      );
+
+  Widget _photoPlaceholder() => Container(width: 92, height: 82, color: Colors.grey.shade200, child: const Icon(Icons.broken_image_outlined));
+}
+
+class _ReportRowControllers {
+  _ReportRowControllers.worker() : name = TextEditingController(), detail = TextEditingController(), amount = TextEditingController(), present = true;
+  _ReportRowControllers.equipment() : name = TextEditingController(), detail = TextEditingController(), amount = TextEditingController(), present = true;
+  _ReportRowControllers.material() : name = TextEditingController(), detail = TextEditingController(), amount = TextEditingController(), present = true;
+  _ReportRowControllers.forType(String _) : name = TextEditingController(), detail = TextEditingController(), amount = TextEditingController(), present = true;
+
+  final TextEditingController name;
+  final TextEditingController detail;
+  final TextEditingController amount;
+  bool present;
+
+  Map<String, dynamic> toMap() => {'name': name.text.trim(), 'detail': detail.text.trim(), 'amount': amount.text.trim(), 'present': present};
+  void dispose() { name.dispose(); detail.dispose(); amount.dispose(); }
+}
+
+class _SignLine extends StatelessWidget {
+  const _SignLine({required this.title});
+  final String title;
+  @override
+  Widget build(BuildContext context) => Container(
+        height: 72,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: const Color(0xfffafbfd), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xffe5e9ee))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)), const Spacer(), const Divider(height: 1), const SizedBox(height: 4), const Text('الاسم والتوقيع', textAlign: TextAlign.center, style: TextStyle(fontSize: 9, color: AppColors.textSecondary))]),
+      );
+}

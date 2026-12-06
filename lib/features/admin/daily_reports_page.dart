@@ -5,6 +5,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
+import '../assignment/daily_report_form_page.dart';
 
 // =============================================================
 // تقارير يومية — المشرف الرئيسي
@@ -38,6 +39,20 @@ class DailyReportsPage extends StatelessWidget {
               icon: Icons.assessment_outlined,
             ),
             AppSpacing.verticalLg,
+            _ReportChoiceCard(
+              title: 'إنشاء تقرير الموقع اليومي',
+              subtitle:
+                  'نموذج ميداني يشمل بيانات المشروع، الأعمال، العمالة، المعدات، المواد، والصور التوثيقية',
+              icon: Icons.post_add_outlined,
+              color: AppColors.primary,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => DailyReportFormPage(projectIds: projectIds),
+                ),
+              ),
+            ),
+            AppSpacing.verticalMd,
             Row(
               children: [
                 Expanded(

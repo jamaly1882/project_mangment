@@ -6,6 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../admin/daily_reports_page.dart';
 import '../admin/issues_page.dart';
 import 'assignment_details_page.dart';
+import 'project_site_photos_page.dart';
 import 'supervisor_need_responses_page.dart';
 
 /// صفحة العمل المشتركة لمشرفي البنود (ولوحة السائق القديمة).
@@ -871,7 +872,7 @@ class _SupervisorMenuBar extends StatelessWidget {
         builder: (context, constraints) {
           final isWide = constraints.maxWidth >= 680;
           final tileWidth = isWide
-              ? (constraints.maxWidth - 24) / 4
+              ? (constraints.maxWidth - 32) / 5
               : (constraints.maxWidth - 8) / 2;
 
           return Wrap(
@@ -902,6 +903,25 @@ class _SupervisorMenuBar extends StatelessWidget {
                     context,
                     MaterialPageRoute(
                       builder: (_) => IssuesPage(projectIds: projectIds),
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: tileWidth,
+                child: _menuTile(
+                  context,
+                  title: 'صور المشروع',
+                  subtitle: 'إضافة صور الموقع اليوم',
+                  icon: Icons.add_photo_alternate_outlined,
+                  color: AppColors.engineer,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ProjectSitePhotosPage(
+                        projectIds: projectIds,
+                        canUpload: true,
+                      ),
                     ),
                   ),
                 ),

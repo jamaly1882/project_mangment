@@ -9,6 +9,7 @@ import 'districts_page.dart';
 import 'governorates_page.dart';
 import 'issues_page.dart';
 import 'need_requests_page.dart';
+import '../assignment/project_site_photos_page.dart';
 import 'org_chart_page.dart';
 
 // ============================================================
@@ -290,6 +291,14 @@ class _AdminPageState extends State<AdminPage> {
               title: 'تقارير يومية',
               subtitle: 'كم صرف المشروع • كم أنجز المشروع',
               onTap: () => _push(const DailyReportsPage()),
+            ),
+            _tile(
+              icon: Icons.photo_library_outlined,
+              title: 'صور المشاريع اليومية',
+              subtitle: 'استعراض صور المواقع المرفوعة بتاريخ اليوم أو حسب التاريخ',
+              onTap: () => _push(
+                const ProjectSitePhotosPage(canUpload: false),
+              ),
             ),
             _section('البيانات الجغرافية'),
             _tile(
