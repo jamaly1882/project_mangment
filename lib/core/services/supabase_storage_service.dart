@@ -1,9 +1,11 @@
 import 'dart:typed_data';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/supabase_config.dart';
+import '../../firebase_options.dart';
 
 // =====================================================
 // خدمة تخزين الملفات والصور عبر Supabase Storage
@@ -49,9 +51,27 @@ class SupabaseStorageService {
     await Supabase.initialize(
       url: SupabaseConfig.projectUrl,
       anonKey: SupabaseConfig.publishableKey,
+      // Supabase Storage يتحقق من Firebase ID token وفق إعداد Firebase
+      // كموفر مصادقة طرف ثالث في لوحة Supabase.
+      accessToken: _firebaseAccessToken,
     );
 
     debugPrint('✅ SUPABASE: تم الاتصال بـ ${SupabaseConfig.projectUrl}');
+  }
+
+  /// يمرر رمز Firebase الحالي إلى Supabase ليطبّق سياسات Storage على UID.
+  static Future<String> _firebaseAccessToken() async {
+    await ensureFirebaseInitialized();
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      throw StateError('يجب تسجيل الدخول عبر Firebase قبل استخدام Supabase Storage.');
+    }
+
+    final token = await user.getIdToken();
+    if (token == null || token.isEmpty) {
+      throw StateError('تعذر الحصول على Firebase ID token للمستخدم الحالي.');
+    }
+    return token;
   }
 
   /// هل الخدمة جاهزة للاستخدام؟
@@ -242,8 +262,21 @@ class SupabaseStorageService {
     }
 
     final safeName = _sanitizeName(fileName, ext);
-    final path =
-        folder.isEmpty ? safeName : '${folder.replaceAll(RegExp(r'/+$'), '')}/$safeName';
+    final requestedFolder = folder
+        .split('/')
+        .where((segment) =>
+            segment.isNotEmpty && segment != '.' && segment != '..')
+        .toList();
+    if (requestedFolder.length >= 2 &&
+        requestedFolder[0] == 'admin' &&
+        requestedFolder[1] == 'assets') {
+      requestedFolder.removeRange(0, 2);
+    }
+    final path = <String>[
+      ...SupabaseConfig.mediaRootFolder.split('/'),
+      ...requestedFolder,
+      safeName,
+    ].join('/');
 
     try {
       await _client.storage.from(bucket).uploadBinary(
