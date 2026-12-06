@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../core/services/supabase_storage_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_widgets.dart';
+import 'daily_report_output_page.dart';
 
 /// نموذج تقرير الموقع اليومي، منسق كصفحة تقرير قابلة للتعبئة والحفظ.
 class DailyReportFormPage extends StatefulWidget {
@@ -148,7 +149,7 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
     setState(() => _saving = true);
     try {
       final project = _projects.firstWhere((p) => p.id == _projectId);
-      await _firestore.collection('daily_site_reports').add({
+      final report = await _firestore.collection('daily_site_reports').add({
         'projectId': _projectId,
         'projectName': _projectName(project.data()),
         'reportDate': Timestamp.fromDate(DateTime(_date.year, _date.month, _date.day)),
@@ -162,8 +163,12 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
         'createdAt': FieldValue.serverTimestamp(),
       });
       if (!mounted) return;
-      _toast('تم حفظ التقرير اليومي بنجاح.');
-      Navigator.pop(context, true);
+      await Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => DailyReportOutputPage(reportId: report.id),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       _toast('تعذر حفظ التقرير: $e', error: true);

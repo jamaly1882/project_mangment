@@ -6,6 +6,7 @@ import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../assignment/daily_report_form_page.dart';
+import '../assignment/daily_report_output_page.dart';
 
 // =============================================================
 // تقارير يومية — المشرف الرئيسي
@@ -49,6 +50,19 @@ class DailyReportsPage extends StatelessWidget {
                 context,
                 MaterialPageRoute(
                   builder: (_) => DailyReportFormPage(projectIds: projectIds),
+                ),
+              ),
+            ),
+            AppSpacing.verticalMd,
+            _ReportChoiceCard(
+              title: 'إخراج التقارير المحفوظة',
+              subtitle: 'عرض التقرير اليومي بصيغة منظمة تشمل الأعمال والعمالة والمعدات والمواد والصور',
+              icon: Icons.print_outlined,
+              color: AppColors.success,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => DailyReportArchivePage(projectIds: projectIds),
                 ),
               ),
             ),
