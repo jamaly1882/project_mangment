@@ -78,6 +78,13 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
 
   String _dateLabel(DateTime d) => '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
 
+  String _imageExtension(String name) {
+    final extension = name.contains('.') ? name.split('.').last.toLowerCase() : 'jpg';
+    return const {'jpg', 'jpeg', 'png', 'webp', 'heic'}.contains(extension)
+        ? extension
+        : 'jpg';
+  }
+
   Future<void> _chooseDate() async {
     final selected = await showDatePicker(
       context: context,
@@ -107,10 +114,12 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
       for (var i = 0; i < picked.length; i++) {
         final image = picked[i];
         final bytes = await image.readAsBytes();
+        final extension = _imageExtension(image.name);
         final url = await SupabaseStorageService.instance.uploadImage(
           bytes: bytes,
-          fileName: '${reportId}_${i + 1}_${image.name}',
-          folder: 'admin/assets/daily_reports',
+          fileName: 'daily_report_${reportId}_${i + 1}.$extension',
+          // Upload directly under the configured storage root.
+          folder: 'admin/assets',
         );
         urls.add(url);
       }

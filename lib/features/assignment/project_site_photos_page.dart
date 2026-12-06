@@ -47,6 +47,13 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
   String _projectName(Map<String, dynamic> data) =>
       (data['name'] ?? data['projectName'] ?? 'مشروع بدون اسم').toString();
 
+  String _imageExtension(String name) {
+    final extension = name.contains('.') ? name.split('.').last.toLowerCase() : 'jpg';
+    return const {'jpg', 'jpeg', 'png', 'webp', 'heic'}.contains(extension)
+        ? extension
+        : 'jpg';
+  }
+
   DateTime get _today => DateTime.now();
 
   DateTime? _toDate(dynamic value) {
@@ -139,10 +146,14 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
       for (var i = 0; i < picked.length; i++) {
         final image = picked[i];
         final bytes = await image.readAsBytes();
+        final extension = _imageExtension(image.name);
         final url = await SupabaseStorageService.instance.uploadImage(
           bytes: bytes,
-          fileName: '${_projectId}_${DateTime.now().millisecondsSinceEpoch}_${i}_${image.name}',
-          folder: 'admin/assets/daily_project_photos',
+          fileName: 'project_photo_${_projectId}_${DateTime.now().millisecondsSinceEpoch}_$i.$extension',
+          // SupabaseConfig.mediaRootFolder already points to admin/assets.
+          // Keep objects directly under that allowed root instead of creating
+          // nested folders that some bucket policies reject as InvalidKey.
+          folder: 'admin/assets',
         );
         await collection.add({
           'projectId': _projectId,
