@@ -13,6 +13,7 @@ import 'item_prices_page.dart';
 import 'non_matching_requests_page.dart';
 import 'project_items_page.dart';
 import 'project_overhead_costs_page.dart';
+import 'project_prices_dashboard_page.dart';
 import 'project_prices_page.dart';
 import 'project_tax_settings_page.dart';
 
@@ -169,8 +170,9 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
               title: 'بنود المشاريع',
               subtitle:
                   'أدخل البنود وكمياتها التعاقدية وتكاليفها وأسعارها. '
-                  'مهندس المشروع للعرض والإحصاءات، والمشرف لتسجيل '
-                  'الكميات المنفذة.',
+                  'الأسعار التي تعتمدها هنا يُحسب بها تكليف المشرف '
+                  'والتقرير اليومي؛ انشرها من «أسعار التكاليف — تحديثها '
+                  'ونشرها للمشرفين» متى تغيّرت.',
               icon: Icons.fact_check_outlined,
             ),
             AppSpacing.verticalMd,
@@ -191,10 +193,25 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
             ),
             AppSpacing.verticalSm,
 
-            // أسعار التكاليف: صلاحية مدير التكلفة والإنتاج.
+            // أسعار التكاليف وتحديثها: صلاحية مدير التكلفة والإنتاج.
+            // هي المدخل الذي تعتمد عليه تكاليف المشرف والتقرير اليومي.
+            AppOutlinedButton(
+              label: 'أسعار التكاليف — تحديثها ونشرها للمشرفين',
+              icon: Icons.price_change_outlined,
+              expanded: true,
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ProjectPricesDashboardPage(
+                    projectIds: widget.projectIds,
+                  ),
+                ),
+              ),
+            ),
+            AppSpacing.verticalSm,
             AppOutlinedButton(
               label: 'أسعار التكاليف (الأقسام الستة على البنود)',
-              icon: Icons.price_change_outlined,
+              icon: Icons.list_alt_outlined,
               expanded: true,
               onPressed: () => Navigator.push(
                 context,

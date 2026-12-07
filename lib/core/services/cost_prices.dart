@@ -1,7 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import '../utils/cost_lines.dart';
 import '../utils/costs.dart';
+import 'project_cost_sync.dart';
 
 /// ============================================================
 /// أسعار التكاليف: صلاحية مدير التكلفة والإنتاج.
@@ -493,6 +495,181 @@ class CostPrices {
     return CostLines(result);
   }
 
+  // ============================================================
+  // نشر الأسعار المعتمدة على كل بنود المشروع
+  // ============================================================
+
+  /// يعيد نشر الأسعار المعتمدة (أسطر المخطط) على أسطر التنفيذ الفعلية
+  /// لكل بنود المشروع، ويختم كل بند بتاريخ تحديث الأسعار.
+  ///
+  /// هذه العملية لا تغيّر أي سعر أدخله مدير التكلفة والإنتاج؛ إنها تضمن:
+  ///   • أن سعر كل سطر في تكليف المشرف = آخر سعر معتمد.
+  ///   • إضافة الأسطر الجديدة التي أضافها المدير إلى تكليف المشرف بلا
+  ///     كميات (الكمية صفر حتى يدخلها المشرف).
+  ///   • بقاء الكميات التي أدخلها المشرف كما هي.
+  ///   • ختم `priceUpdatedAt` ليظهر في صفحة المشرف أن الأسعار محدّثة.
+  static Future<ProjectPriceRefreshResult> refreshProjectPrices({
+    required String projectId,
+    required String userId,
+  }) async {
+    final firestore = FirebaseFirestore.instance;
+
+    final itemsSnapshot = await firestore
+        .collection('items')
+        .where('projectId', isEqualTo: projectId)
+        .get();
+
+    if (itemsSnapshot.docs.isEmpty) {
+      throw Exception('لا توجد بنود في هذا المشروع بعد.');
+    }
+
+    final batch = firestore.batch();
+
+    var updatedItems = 0;
+    var updatedLines = 0;
+    var addedLines = 0;
+    final DateTime now = DateTime.now();
+
+    for (final doc in itemsSnapshot.docs) {
+      final item = doc.data();
+
+      final detailsDoc =
+          await firestore.collection('item_details').doc(doc.id).get();
+      final details = detailsDoc.data() ?? <String, dynamic>{};
+
+      final executed = ProjectCosts.nonNegative(item['executedQuantity']);
+      final quantity = executed > 0
+          ? executed
+          : ProjectCosts.nonNegative(item['contractQuantity']);
+      final unit = (item['unit'] ?? '').toString();
+
+      final plannedSource =
+          CostLines.fromData(details, contractQuantity: quantity, unit: unit)
+                  .isNotEmpty
+              ? details
+              : item;
+
+      final planned = CostLines.fromData(
+        plannedSource,
+        contractQuantity: quantity,
+        unit: unit,
+      );
+
+      final actual = CostLines.fromData(
+        details.isNotEmpty ? details : item,
+        actual: true,
+        contractQuantity: quantity,
+        unit: unit,
+      );
+
+      if (planned.isEmpty) continue;
+
+      // الأسعار المعتمدة تُنسخ إلى الأسطر الفعلية (مع بقاء الكميات).
+      final mirrored = mirrorPlannedPrices(planned: planned, actual: actual);
+
+      // عدّ ما تغيّر من أسعار وما أُضيف من أسطر لهذا البند.
+      var itemChangedLines = 0;
+      var itemAddedLines = 0;
+
+      for (final schema in CostLineSchema.ordered) {
+        final kind = schema.kind;
+        final before = <String, double>{
+          for (final line in actual[kind])
+            normalizedLineName(CostLineSchema.text(line, schema.titleKey)):
+                priceOf(kind, line),
+        };
+
+        for (final line in mirrored[kind]) {
+          final label = CostLineSchema.text(line, schema.titleKey);
+          if (label.trim().isEmpty) continue;
+
+          final key = normalizedLineName(label);
+          final newPrice = priceOf(kind, line);
+
+          if (!before.containsKey(key)) {
+            itemAddedLines++;
+            continue;
+          }
+
+          if ((before[key]! - newPrice).abs() >= 0.0001) {
+            itemChangedLines++;
+          }
+        }
+      }
+
+      addedLines += itemAddedLines;
+      updatedLines += itemChangedLines;
+
+      final itemChanged = itemChangedLines + itemAddedLines > 0;
+      if (itemChanged) updatedItems++;
+
+      // حتى لو لم يتغير رقم، نكتب ختم التحديث ليعرف المشرف أن الأسعار
+      // الحالية معتمدة اليوم.
+      final stamp = <String, dynamic>{
+        'priceUpdatedBy': userId,
+        'priceUpdatedAt': FieldValue.serverTimestamp(),
+        'priceUpdatedAtClient': Timestamp.fromDate(now),
+        // عدد الأسطر التي تغيّر سعرها فعلًا (لا الجديدة).
+        'priceUpdatedCount': itemChangedLines,
+        'priceUpdatedItemName': (item['name'] ?? '').toString(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+
+      final plannedData = planned.toSaveData(contractQuantity: quantity);
+      final actualData = mirrored.toSaveData(
+        actual: true,
+        contractQuantity: quantity,
+      );
+
+      batch.set(
+        doc.reference,
+        <String, dynamic>{...plannedData, ...actualData, ...stamp},
+        SetOptions(merge: true),
+      );
+
+      batch.set(
+        firestore.collection('item_details').doc(doc.id),
+        <String, dynamic>{...plannedData, ...actualData, ...stamp},
+        SetOptions(merge: true),
+      );
+    }
+
+    // سطر توثيق واحد لكل عملية نشر.
+    batch.set(
+      firestore.collection(logCollection).doc(),
+      <String, dynamic>{
+        'projectId': projectId,
+        'kind': 'project_refresh',
+        'label': 'نشر الأسعار المعتمدة على بنود المشروع',
+        'oldPrice': 0,
+        'newPrice': 0,
+        'updatedLines': updatedLines,
+        'addedLines': addedLines,
+        'updatedItems': updatedItems,
+        'updatedBy': userId,
+        'createdAt': FieldValue.serverTimestamp(),
+      },
+    );
+
+    await batch.commit();
+
+    // مجاميع تكاليف المشروع (المخطط والفعلي) تُحدَّث لتظهر فورًا في
+    // صفحات المشروع والتقارير.
+    try {
+      await ProjectCostSync.applyTotals(projectId);
+    } catch (e) {
+      // لا نُفشل عملية النشر إذا تعذّرت المزامنة؛ تُعاد لاحقًا.
+      debugPrint('تعذرت مزامنة تكاليف المشروع بعد نشر الأسعار: $e');
+    }
+
+    return ProjectPriceRefreshResult(
+      itemsCount: itemsSnapshot.docs.length,
+      updatedItems: updatedItems,
+      updatedLines: updatedLines,
+      addedLines: addedLines,
+    );
+  }
+
   /// قراءة السعر الحالي لسطر.
   static double priceOf(CostLineKind kind, Map<String, dynamic> line) =>
       CostLineSchema.number(line, priceKeyOf(kind));
@@ -696,4 +873,29 @@ class ProjectPriceResult {
 
   /// أسطر التحليل التي لم يُعثر لها على بند مطابق في المشروع.
   final List<String> unmatched;
+}
+
+
+/// نتيجة نشر الأسعار المعتمدة على بنود المشروع.
+class ProjectPriceRefreshResult {
+  const ProjectPriceRefreshResult({
+    required this.itemsCount,
+    required this.updatedItems,
+    required this.updatedLines,
+    required this.addedLines,
+  });
+
+  /// عدد بنود المشروع.
+  final int itemsCount;
+
+  /// عدد البنود التي تغيّر سعر فيها أو أُضيف لها سطر.
+  final int updatedItems;
+
+  /// عدد الأسطر التي تغيّر سعرها في تكليف المشرف.
+  final int updatedLines;
+
+  /// عدد الأسطر الجديدة التي أُضيفت لتكليف المشرف بلا كميات.
+  final int addedLines;
+
+  bool get hasChanges => updatedItems > 0;
 }

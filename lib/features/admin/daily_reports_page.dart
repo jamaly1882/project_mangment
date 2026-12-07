@@ -5,6 +5,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
+import '../supervisor/supervisor_daily_report_page.dart';
 
 // =============================================================
 // تقارير يومية — المشرف الرئيسي
@@ -75,6 +76,32 @@ class DailyReportsPage extends StatelessWidget {
                     ),
                   ),
                 ),
+              ],
+            ),
+            AppSpacing.verticalMd,
+            // التقرير اليومي لمشرف المشروع: يُبنى من التكاليف الفعلية
+            // التي أدخلها المشرف في بنوده، لا من سندات الصرف.
+            Row(
+              children: [
+                Expanded(
+                  child: _ReportChoiceCard(
+                    title: 'تقرير المشرف اليومي',
+                    subtitle: 'من واقع تكاليف البنود: كمية اليوم وتكلفتها '
+                        'بالأسعار المحدّثة من مدير التكلفة والإنتاج',
+                    icon: Icons.today_outlined,
+                    color: AppColors.supervisor,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => SupervisorDailyReportPage(
+                          projectIds: projectIds,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                // فراغ يوازن الصف على نفس شبكة البطاقتين أعلاه.
+                const Expanded(child: SizedBox.shrink()),
               ],
             ),
           ],

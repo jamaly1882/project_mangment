@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../admin/daily_reports_page.dart';
 import '../admin/issues_page.dart';
+import '../supervisor/supervisor_daily_report_page.dart';
 import 'assignment_details_page.dart';
 import 'supervisor_need_responses_page.dart';
 
@@ -952,9 +953,27 @@ class _SupervisorMenuBar extends StatelessWidget {
                 width: tileWidth,
                 child: _menuTile(
                   context,
-                  title: 'التقارير اليومية',
-                  subtitle: 'الصرف والإنجاز اليومي',
+                  title: 'التقرير اليومي',
+                  subtitle: 'من واقع تكاليف بنودك',
                   icon: Icons.assessment_outlined,
+                  color: AppColors.supervisor,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => SupervisorDailyReportPage(
+                        projectIds: projectIds,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: tileWidth,
+                child: _menuTile(
+                  context,
+                  title: 'التقارير العامة',
+                  subtitle: 'الصرف والإنجاز لكل مشروع',
+                  icon: Icons.summarize_outlined,
                   color: AppColors.info,
                   onTap: () => Navigator.push(
                     context,

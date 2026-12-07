@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/price_update_info.dart';
 import '../services/unit_analysis_seed.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
@@ -33,6 +34,7 @@ class CostTableEditor extends StatefulWidget {
     this.quantitySelection = true,
     this.searchFirst = false,
     this.autoQuantityOnAdd = false,
+    this.priceState,
   });
 
   final CostLineSchema schema;
@@ -58,6 +60,13 @@ class CostTableEditor extends StatefulWidget {
   ///   true  → السطر مستخدم وله كمية (صفحة المشرف).
   ///   false → السطر مُدرج في البند بالاسم والسعر فقط (صفحة التكلفة والإنتاج).
   final bool quantitySelection;
+
+  /// آخر تحديث لأسعار البند من مدير التكلفة والإنتاج.
+  ///
+  /// عندما يكون السعر للقراءة فقط (صفحة المشرف) نُظهر هذا السطر أسفل
+  /// الجدول: «الأسعار محدّثة من التكلفة والإنتاج — آخر تحديث ...»،
+  /// فيعرف المشرف أن التكاليف التي يدخلها مبنية على أحدث الأسعار.
+  final PriceUpdateInfo? priceState;
 
   @override
   State<CostTableEditor> createState() => _CostTableEditorState();
@@ -405,6 +414,42 @@ class _CostTableEditorState extends State<CostTableEditor> {
           if (widget.trailingNote != null) ...[
             AppSpacing.verticalXs,
             Text(widget.trailingNote!, style: AppTextStyles.small),
+          ],
+
+          // حالة الأسعار: تظهر للمشرف (سعر للقراءة فقط) فيعرف أن تكلفته
+          // مبنية على آخر أسعار مدير التكلفة والإنتاج، ومتى حُدِّثت.
+          if (!widget.priceEditable && widget.priceState != null) ...[
+            AppSpacing.verticalXs,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: (widget.priceState!.hasUpdate
+                        ? AppColors.success
+                        : AppColors.warning)
+                    .withValues(alpha: 0.07),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    widget.priceState!.hasUpdate
+                        ? Icons.verified_outlined
+                        : Icons.info_outline,
+                    size: 16,
+                    color: widget.priceState!.hasUpdate
+                        ? AppColors.success
+                        : AppColors.warning,
+                  ),
+                  AppSpacing.horizontalXs,
+                  Expanded(
+                    child: Text(
+                      widget.priceState!.tableNote,
+                      style: AppTextStyles.small,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
         ],
       ),

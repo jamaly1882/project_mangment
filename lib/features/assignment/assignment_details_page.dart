@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants/roles.dart';
 import '../../core/services/cost_prices.dart';
 import '../../core/services/item_approvals.dart';
+import '../../core/services/price_update_info.dart';
 import '../../core/services/project_cost_sync.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
@@ -14,6 +15,7 @@ import '../../core/widgets/app_widgets.dart';
 import '../../core/widgets/cost_lines_editor.dart';
 import '../../core/widgets/cost_table_editor.dart';
 import '../../core/widgets/cost_widgets.dart';
+import '../supervisor/supervisor_daily_report_page.dart';
 
 /// صفحة مشرف البند (وصفحة البند وتفاصيله).
 ///
@@ -78,6 +80,10 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
   Map<String, dynamic>? _itemData;
   Map<String, dynamic>? _detailsData;
   Map<String, dynamic>? _assignmentData;
+
+  /// حالة أسعار التكاليف كما حدّدها مدير التكلفة والإنتاج لهذا البند
+  /// (تاريخ آخر تحديث وعدد الأسطر التي تغيّر سعرها).
+  PriceUpdateInfo _priceInfo = const PriceUpdateInfo();
 
   /// مباحات البند: الكمية الإضافية والزمن (من مدير التكلفة والإنتاج).
   ItemAllowance? _allowance;
@@ -384,6 +390,11 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
         debugPrint('تعذر تحميل حالة طلب الكمية الإضافية: $e');
       }
 
+      // أسعار التكلفة: تاريخ آخر تحديث يعتمده مدير التكلفة والإنتاج.
+      // تفاصيل البند أحدث من وثيقة البند، فنُفضّلها إن حملت الحقول.
+      final priceSource =
+          details['priceUpdatedAt'] != null ? details : item;
+
       if (!mounted) return;
       setState(() {
         _itemData = item;
@@ -394,6 +405,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
         _assignmentData = assignment;
         _projectTotals = totals;
         _allowance = ItemAllowance.fromData(item);
+        _priceInfo = PriceUpdateInfo.fromData(priceSource);
         _loading = false;
       });
     } catch (e) {
@@ -1533,6 +1545,14 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
           ),
           AppSpacing.verticalSm,
           AppInfoRow(
+            label: 'أسعار التكاليف (مدير التكلفة والإنتاج)',
+            value: _priceInfo.label,
+            icon: _priceInfo.hasUpdate
+                ? Icons.verified_outlined
+                : Icons.info_outline,
+          ),
+          AppSpacing.verticalSm,
+          AppInfoRow(
             label: 'الكمية التعاقدية',
             value: quantity == null
                 ? 'غير محددة'
@@ -1983,6 +2003,9 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
               // نفس تجربة مدير التكلفة والإنتاج: القسم يبدأ فارغًا والبحث يكشف الأسطر.
               searchFirst: true,
               quantitySelection: false,
+              // حالة الأسعار: يظهر أسفل كل جدول متى حُدِّثت الأسعار،
+              // فالمشرف يبني تكلفته على آخر أسعار معتمدة.
+              priceState: _priceInfo,
               // الإضافة من البحث تبدأ بكمية ١ فتظهر التكلفة فورًا.
               autoQuantityOnAdd: true,
               trailingNote: 'ابحث بالاسم ثم اضغط ＋ لإضافة السطر، '
@@ -2182,6 +2205,23 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: AppOutlinedButton(
+                          label: 'تقرير اليوم لهذا البند',
+                          icon: Icons.today_outlined,
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => SupervisorDailyReportPage(
+                                projectIds: <String>[widget.projectId],
+                                focusItemId: widget.itemId,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      AppSpacing.verticalMd,
                       _buildItemCard(),
                       AppSpacing.verticalMd,
                       _buildExecutionCard(),
