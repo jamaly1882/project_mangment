@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/supervisor_cost_report_card.dart';
 
 /// سجل التقارير اليومية المحفوظة؛ يفتح التقرير بصيغة عرض منظمة قابلة للطباعة.
 class DailyReportArchivePage extends StatelessWidget {
@@ -109,6 +110,8 @@ class DailyReportOutputPage extends StatelessWidget {
               return const Center(child: Text('تعذر فتح التقرير المطلوب.'));
             }
             final data = snapshot.data!.data() ?? <String, dynamic>{};
+            final reportDate = _date(data['reportDate']);
+            final projectId = (data['projectId'] ?? '').toString().trim();
             final workers = _rows(data['workers']);
             final equipment = _rows(data['equipment']);
             final materials = _rows(data['materials']);
@@ -120,8 +123,17 @@ class DailyReportOutputPage extends StatelessWidget {
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 920),
                     child: Column(children: [
-                      _paperHeader(data, _dateText(_date(data['reportDate']))),
+                      _paperHeader(data, _dateText(reportDate)),
                       const SizedBox(height: 12),
+                      if (projectId.isNotEmpty && reportDate != null) ...[
+                        SupervisorCostReportCard(
+                          projectId: projectId,
+                          start: DateTime(reportDate.year, reportDate.month, reportDate.day),
+                          endExclusive: DateTime(reportDate.year, reportDate.month, reportDate.day + 1),
+                          periodLabel: 'يوم التقرير',
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                       _paperSection(
                         title: 'ملخص الأعمال المنفذة في الموقع',
                         color: const Color(0xffdbe3f3),

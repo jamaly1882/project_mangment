@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
+import '../../core/widgets/supervisor_cost_report_card.dart';
 import 'accounting_format.dart';
 import 'accounting_models.dart';
 import 'accounting_service.dart';
@@ -203,7 +204,16 @@ class _AccountingReportsPageState extends State<AccountingReportsPage> {
                 ),
 
                 const SizedBox(height: 14),
-
+                if (widget.scope.isScoped || widget.canViewAllProjects) ...[
+                  SupervisorCostReportCard(
+                    projectId: widget.scope.isScoped ? widget.scope.projectId : null,
+                    start: range.start,
+                    endExclusive: range.end == null ? null : DateTime(
+                      range.end!.year, range.end!.month, range.end!.day + 1),
+                    periodLabel: _period.label,
+                  ),
+                  const SizedBox(height: 14),
+                ],
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final double width = constraints.maxWidth > 700
