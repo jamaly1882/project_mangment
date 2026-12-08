@@ -76,6 +76,7 @@ flutter:
 
   assets:
     - assets/icon/
+    - assets/fonts/Amiri-Bold.ttf
 
   fonts:
     - family: Roboto
