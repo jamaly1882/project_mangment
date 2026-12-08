@@ -253,7 +253,35 @@ Future<Uint8List> buildDailyCostPdf({
 const _reportFontFamily = 'DailyCostReportKufi';
 Future<void>? _reportFont;
 
+final Map<String, Future<Uint8List>> _renderedReportLines = {};
+
 Future<pw.Widget> _renderReportText(String text, double width, double size) async {
+  // PdfPreview may invoke its build callback more than once (for example when
+  // switching between preview and print). Reusing the shaped raster prevents
+  // expensive Flutter canvas work from making the preview appear stuck.
+  final cacheKey = '${width.toStringAsFixed(2)}|$size|$text';
+  final png = await (_renderedReportLines[cacheKey] ??= _renderReportLinePng(text, width, size));
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: TextStyle(
+      fontFamily: _reportFontFamily,
+      fontFamilyFallback: const ['Roboto'],
+      fontSize: size,
+    )),
+    textDirection: TextDirection.rtl,
+  )..layout(maxWidth: width);
+  final result = pw.Align(
+    alignment: pw.Alignment.centerRight,
+    child: pw.Image(
+      pw.MemoryImage(png),
+      width: painter.width,
+      height: painter.height,
+    ),
+  );
+  painter.dispose();
+  return result;
+}
+
+Future<Uint8List> _renderReportLinePng(String text, double width, double size) async {
   const scale = 3.0; // 216 dpi at PDF point size.
   final painter = TextPainter(
     text: TextSpan(
@@ -281,14 +309,7 @@ Future<pw.Widget> _renderReportText(String text, double width, double size) asyn
       );
       try {
         final png = (await image.toByteData(format: ui.ImageByteFormat.png))!;
-        return pw.Align(
-          alignment: pw.Alignment.centerRight,
-          child: pw.Image(
-            pw.MemoryImage(png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes)),
-            width: painter.width,
-            height: painter.height,
-          ),
-        );
+        return png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
       } finally {
         image.dispose();
       }
