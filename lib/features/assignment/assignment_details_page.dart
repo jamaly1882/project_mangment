@@ -481,38 +481,49 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
-      // التكاليف الفعلية للبند: أسطر مفصّلة + مجاميع الأقسام.
+      // نقرأ أسعار المدير داخل المعاملة، ثم نطبقها على كميات المشرف.
+      // إعادة محاولة المعاملة تمنع استرجاع سعر قديم عند الحفظ المتزامن.
+      final enteredLines = _actualLines;
       Map<String, dynamic> actualData = const <String, dynamic>{};
-
-      if (_actualLines.isNotEmpty) {
-        actualData = _actualLines.toSaveData(
-          actual: true,
-          contractQuantity: _costQuantity,
-        );
-
-        detailsUpdate.addAll(actualData);
-        itemUpdate.addAll(actualData);
-
-        detailsUpdate[ProjectCosts.actualByField] = user.uid;
-        detailsUpdate[ProjectCosts.actualAtField] =
-            FieldValue.serverTimestamp();
-
-        itemUpdate[ProjectCosts.actualByField] = user.uid;
-        itemUpdate[ProjectCosts.actualAtField] =
-            FieldValue.serverTimestamp();
-      }
-
-      final batch = _firestore.batch();
-
-      batch.set(detailsRef, detailsUpdate, SetOptions(merge: true));
-
-      batch.set(
-        _firestore.collection('items').doc(widget.itemId),
-        itemUpdate,
-        SetOptions(merge: true),
-      );
-
-      await batch.commit();
+      final itemRef = _firestore.collection('items').doc(widget.itemId);
+      await _firestore.runTransaction((transaction) async {
+        final latestDoc = await transaction.get(itemRef);
+        final latest = latestDoc.data();
+        if (latest == null || _stringValue(latest['projectId']) != widget.projectId) {
+          throw Exception('تعذر التحقق من البند أو المشروع.');
+        }
+        if (enteredLines.isNotEmpty) {
+          final quantity = _quantityOf(latest);
+          final planned = CostLines.fromData(
+            latest, contractQuantity: quantity,
+            unit: _stringValue(latest['unit']),
+          );
+          final priced = CostPrices.mirrorPlannedPrices(
+            planned: planned, actual: enteredLines,
+          );
+          actualData = priced.toSaveData(actual: true, contractQuantity: quantity);
+          final delta = ProjectCosts.actualTotalOf(actualData) -
+              ProjectCosts.actualTotalOf(latest);
+          if (delta.abs() > 0.000001) {
+            transaction.set(_firestore.collection('item_cost_changes').doc(), {
+              'projectId': widget.projectId,
+              'itemId': widget.itemId,
+              'kind': 'supervisor',
+              'amount': delta,
+              'createdBy': user.uid,
+              'createdAt': FieldValue.serverTimestamp(),
+            });
+          }
+          detailsUpdate.addAll(actualData);
+          itemUpdate.addAll(actualData);
+          detailsUpdate[ProjectCosts.actualByField] = user.uid;
+          detailsUpdate[ProjectCosts.actualAtField] = FieldValue.serverTimestamp();
+          itemUpdate[ProjectCosts.actualByField] = user.uid;
+          itemUpdate[ProjectCosts.actualAtField] = FieldValue.serverTimestamp();
+        }
+        transaction.set(detailsRef, detailsUpdate, SetOptions(merge: true));
+        transaction.set(itemRef, itemUpdate, SetOptions(merge: true));
+      });
 
       // تكاليف المشروع = مجموع بنوده.
       ProjectCostTotals? projectTotals;

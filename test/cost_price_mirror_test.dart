@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azal/core/services/cost_prices.dart';
 import 'package:azal/core/utils/cost_lines.dart';
+import 'package:azal/core/utils/costs.dart';
 
 // ============================================================
 // مزامنة أسعار المخطط إلى الأسطر الفعلية (صفحة مدير التكلفة والإنتاج)
@@ -99,4 +100,19 @@ void main() {
     expect(second[CostLineKind.labor].length, 1);
     expect(second[CostLineKind.rawMaterial].first['quantity'], 7);
   });
+  test('تكلفة التقرير تتبع كمية المشرف والسعر المحدّث بما فيها التصفير', () {
+    final entered = actual();
+    final updated = CostPrices.mirrorPlannedPrices(
+      planned: planned(), actual: entered,
+    );
+    final fields = updated.toSaveData(actual: true, contractQuantity: 1);
+    expect(ProjectCosts.actualTotalOf(fields), 35000);
+
+    entered[CostLineKind.rawMaterial].first['quantity'] = 0;
+    final cleared = CostPrices.mirrorPlannedPrices(
+      planned: planned(), actual: entered,
+    ).toSaveData(actual: true, contractQuantity: 1);
+    expect(ProjectCosts.actualTotalOf(cleared), 0);
+  });
+
 }

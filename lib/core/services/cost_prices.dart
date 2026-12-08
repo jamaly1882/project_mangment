@@ -362,78 +362,55 @@ class CostPrices {
     final itemRef = firestore.collection('items').doc(itemId);
     final detailsRef = firestore.collection('item_details').doc(itemId);
 
-    final itemDoc = await itemRef.get();
-    if (!itemDoc.exists) {
-      throw Exception('البند غير موجود.');
-    }
-
-    final item = itemDoc.data() ?? <String, dynamic>{};
-
-    // الكمية المحسوب عليها الإجمالي: المنفذة إن وُجدت، وإلا التعاقدية.
-    final executed = ProjectCosts.nonNegative(item['executedQuantity']);
-    final quantity = executed > 0
-        ? executed
-        : (contractQuantity > 0
-            ? contractQuantity
-            : ProjectCosts.nonNegative(item['contractQuantity']));
-
-    final plannedData = planned.toSaveData(
-      contractQuantity: quantity,
-    );
-    final actualData = actual.toSaveData(
-      actual: true,
-      contractQuantity: quantity,
-    );
-
-    final stamp = <String, dynamic>{
-      'priceUpdatedBy': userId,
-      'priceUpdatedAt': FieldValue.serverTimestamp(),
-      'priceUpdatedCount': changes.length,
-      'priceUpdatedItemName': itemName,
-    };
-
-    final batch = firestore.batch();
-
-    batch.set(
-      itemRef,
-      <String, dynamic>{
-        ...plannedData,
-        ...actualData,
-        ...stamp,
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
-
-    batch.set(
-      detailsRef,
-      <String, dynamic>{
-        ...plannedData,
-        ...actualData,
-        ...stamp,
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
-
-    for (final change in changes.take(200)) {
-      batch.set(
-        firestore.collection(logCollection).doc(),
-        <String, dynamic>{
-          'itemId': itemId,
-          'projectId': projectId,
-          'itemName': itemName,
-          'kind': change.kind.name,
-          'label': change.label,
-          'oldPrice': change.oldPrice,
-          'newPrice': change.newPrice,
-          'updatedBy': userId,
-          'createdAt': FieldValue.serverTimestamp(),
-        },
+    // قراءة الكميات الفعلية عند الحفظ داخل معاملة حتى لا يمحو تعديل
+    // الأسعار الكميات التي سجّلها المشرف بعد فتح صفحة الأسعار.
+    await firestore.runTransaction((transaction) async {
+      final itemDoc = await transaction.get(itemRef);
+      if (!itemDoc.exists) throw Exception('البند غير موجود.');
+      final item = itemDoc.data() ?? <String, dynamic>{};
+      if ((item['projectId'] ?? '').toString() != projectId) {
+        throw Exception('البند لا يتبع المشروع المحدد.');
+      }
+      final executed = ProjectCosts.nonNegative(item['executedQuantity']);
+      final quantity = executed > 0 ? executed :
+          (contractQuantity > 0 ? contractQuantity :
+              ProjectCosts.nonNegative(item['contractQuantity']));
+      final currentActual = CostLines.fromData(
+        item, actual: true, contractQuantity: quantity,
+        unit: (item['unit'] ?? '').toString(),
       );
-    }
-
-    await batch.commit();
+      final updatedActual = mirrorPlannedPrices(
+        planned: planned, actual: currentActual,
+      );
+      final data = <String, dynamic>{
+        ...planned.toSaveData(contractQuantity: quantity),
+        ...updatedActual.toSaveData(actual: true, contractQuantity: quantity),
+        'priceUpdatedBy': userId,
+        'priceUpdatedAt': FieldValue.serverTimestamp(),
+        'priceUpdatedCount': changes.length,
+        'priceUpdatedItemName': itemName,
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+      final delta = ProjectCosts.actualTotalOf(data) -
+          ProjectCosts.actualTotalOf(item);
+      if (delta.abs() > 0.000001) {
+        transaction.set(firestore.collection('item_cost_changes').doc(), {
+          'projectId': projectId, 'itemId': itemId, 'kind': 'price',
+          'amount': delta, 'createdBy': userId,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
+      transaction.set(itemRef, data, SetOptions(merge: true));
+      transaction.set(detailsRef, data, SetOptions(merge: true));
+      for (final change in changes.take(200)) {
+        transaction.set(firestore.collection(logCollection).doc(), {
+          'itemId': itemId, 'projectId': projectId, 'itemName': itemName,
+          'kind': change.kind.name, 'label': change.label,
+          'oldPrice': change.oldPrice, 'newPrice': change.newPrice,
+          'updatedBy': userId, 'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
+    });
   }
 
   /// ينسخ أسعار المخطط إلى الأسطر الفعلية ويضيف ما ينقصها **بلا كميات**.
@@ -617,6 +594,15 @@ class CostPrices {
         contractQuantity: quantity,
       );
 
+      final delta = ProjectCosts.actualTotalOf(actualData) -
+          ProjectCosts.actualTotalOf(item);
+      if (delta.abs() > 0.000001) {
+        batch.set(firestore.collection('item_cost_changes').doc(), {
+          'projectId': projectId, 'itemId': doc.id, 'kind': 'price',
+          'amount': delta, 'createdBy': userId,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
       batch.set(
         doc.reference,
         <String, dynamic>{...plannedData, ...actualData, ...stamp},
