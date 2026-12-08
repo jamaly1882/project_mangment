@@ -23,24 +23,27 @@ class DailyReportsPage extends StatelessWidget {
     super.key,
     this.projectIds = const <String>[],
     this.showSupervisorCosts = false,
+    this.cumulative = false,
   });
 
   final List<String> projectIds;
   final bool showSupervisorCosts;
+  final bool cumulative;
 
   @override
   Widget build(BuildContext context) {
     return AppScaffold(
-      title: 'تقارير يومية',
+      title: cumulative ? 'التقرير التراكمي' : 'تقارير يومية',
       showBackButton: true,
       child: AppPage(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const AppPageHeader(
-              title: 'تقارير يومية',
-              subtitle:
-                  'اختر التقرير لمتابعة الصرف اليومي والإجمالي أو نسبة الإنجاز الفعلي لكل مشروع.',
+            AppPageHeader(
+              title: cumulative ? 'التقرير التراكمي' : 'تقارير يومية',
+              subtitle: cumulative
+                  ? 'اختر تقرير الصرف أو الإنجاز لعرض حركة كل الفترات وإجمالي كل مشروع.'
+                  : 'اختر التقرير لمتابعة الصرف اليومي والإجمالي أو نسبة الإنجاز الفعلي لكل مشروع.',
               icon: Icons.assessment_outlined,
             ),
             if (showSupervisorCosts) ...[
@@ -48,33 +51,35 @@ class DailyReportsPage extends StatelessWidget {
               _SupervisorLiveCosts(projectIds: projectIds),
             ],
             AppSpacing.verticalLg,
-            _ReportChoiceCard(
-              title: 'إنشاء تقرير الموقع اليومي',
-              subtitle:
-                  'نموذج ميداني يشمل بيانات المشروع، الأعمال، العمالة، المعدات، المواد، والصور التوثيقية',
-              icon: Icons.post_add_outlined,
-              color: AppColors.primary,
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => DailyReportFormPage(projectIds: projectIds),
+            if (!cumulative) ...[
+              _ReportChoiceCard(
+                title: 'إنشاء تقرير الموقع اليومي',
+                subtitle:
+                    'نموذج ميداني يشمل بيانات المشروع، الأعمال، العمالة، المعدات، المواد، والصور التوثيقية',
+                icon: Icons.post_add_outlined,
+                color: AppColors.primary,
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => DailyReportFormPage(projectIds: projectIds),
+                  ),
                 ),
               ),
-            ),
-            AppSpacing.verticalMd,
-            _ReportChoiceCard(
-              title: 'إخراج التقارير المحفوظة',
-              subtitle: 'عرض التقرير اليومي بصيغة منظمة تشمل الأعمال والعمالة والمعدات والمواد والصور',
-              icon: Icons.print_outlined,
-              color: AppColors.success,
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => DailyReportArchivePage(projectIds: projectIds),
+              AppSpacing.verticalMd,
+              _ReportChoiceCard(
+                title: 'إخراج التقارير المحفوظة',
+                subtitle: 'عرض التقرير اليومي بصيغة منظمة تشمل الأعمال والعمالة والمعدات والمواد والصور',
+                icon: Icons.print_outlined,
+                color: AppColors.success,
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => DailyReportArchivePage(projectIds: projectIds),
+                  ),
                 ),
               ),
-            ),
-            AppSpacing.verticalMd,
+              AppSpacing.verticalMd,
+            ],
             Row(
               children: [
                 Expanded(
@@ -89,6 +94,7 @@ class DailyReportsPage extends StatelessWidget {
                       MaterialPageRoute(
                         builder: (_) => ProjectSpentReportPage(
                           projectIds: projectIds,
+                          initialAllPeriods: cumulative,
                         ),
                       ),
                     ),
@@ -107,6 +113,7 @@ class DailyReportsPage extends StatelessWidget {
                       MaterialPageRoute(
                         builder: (_) => ProjectProgressReportPage(
                           projectIds: projectIds,
+                          initialAllPeriods: cumulative,
                         ),
                       ),
                     ),
@@ -282,9 +289,11 @@ class ProjectSpentReportPage extends StatefulWidget {
   const ProjectSpentReportPage({
     super.key,
     this.projectIds = const <String>[],
+    this.initialAllPeriods = false,
   });
 
   final List<String> projectIds;
+  final bool initialAllPeriods;
 
   @override
   State<ProjectSpentReportPage> createState() => _ProjectSpentReportPageState();
@@ -301,6 +310,7 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialAllPeriods) _range = _ReportRange.all;
     _future = _load();
     _itemsStream = _firestore.collection('items').snapshots();
     _changesStream = _firestore.collection('item_cost_changes').snapshots();
@@ -786,9 +796,11 @@ class ProjectProgressReportPage extends StatefulWidget {
   const ProjectProgressReportPage({
     super.key,
     this.projectIds = const <String>[],
+    this.initialAllPeriods = false,
   });
 
   final List<String> projectIds;
+  final bool initialAllPeriods;
 
   @override
   State<ProjectProgressReportPage> createState() =>
@@ -804,6 +816,7 @@ class _ProjectProgressReportPageState extends State<ProjectProgressReportPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialAllPeriods) _range = _ReportRange.all;
     _future = _load();
   }
 

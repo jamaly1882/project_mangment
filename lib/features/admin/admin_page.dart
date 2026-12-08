@@ -293,6 +293,12 @@ class _AdminPageState extends State<AdminPage> {
               onTap: () => _push(const DailyReportsPage()),
             ),
             _tile(
+              icon: Icons.stacked_line_chart_outlined,
+              title: 'التقرير التراكمي',
+              subtitle: 'إجمالي الصرف والإنجاز لكل الفترات',
+              onTap: () => _push(const DailyReportsPage(cumulative: true)),
+            ),
+            _tile(
               icon: Icons.photo_library_outlined,
               title: 'صور المشاريع اليومية',
               subtitle: 'استعراض صور المواقع المرفوعة بتاريخ اليوم أو حسب التاريخ',
