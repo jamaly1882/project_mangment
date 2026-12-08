@@ -1026,31 +1026,30 @@ class ProjectPricingSummary {
   double get totalRemaining =>
       (totalAllowed - totalSpent).clamp(0.0, double.infinity).toDouble();
 
-  /// يتحقق من مطابقة مبلغ الصرف للتسعيرة المعتمدة.
+  /// أنواع المواد المقبولة في سندات الصرف.
+  static const materialCategories = <String, String>{
+    'raw_materials': 'مواد أولية',
+    'non_raw_materials': 'مواد غير أولية',
+  };
+
   String? validateExpense({
     required double amount,
     String? lineId,
+    String? categoryKey,
   }) {
-    if (!hasPricing) {
-      return 'لا توجد تسعيرة معتمدة لهذا المشروع بعد؛ يجب إدخال التكاليف في '
-          'التسعيرة أولًا قبل صرف أي مصروف.';
-    }
-    if (lineId != null && lineId.isNotEmpty) {
-      for (final line in lines) {
-        if (line.id == lineId) {
-          if (amount > line.remainingAmount + 0.01) {
-            return 'المبلغ المطلوب يتجاوز المتبقي المعتمد لبند '
-                '«${line.name}» في التسعيرة '
-                '(المتبقي: ${line.remainingAmount.toStringAsFixed(2)}).';
-          }
-          return null;
-        }
+    if (lineId == null || lineId.isEmpty) return 'اختر بندًا من المشروع.';
+    if (!materialCategories.containsKey(categoryKey)) return 'حدد نوع الصرف.';
+    if (!amount.isFinite || amount <= 0) return 'أدخل مبلغ صرف صالحًا.';
+    for (final line in lines) {
+      if (line.id != lineId || line.categoryKey != categoryKey) continue;
+      // Compare posted cents against the limit, without a one-cent grace.
+      if ((amount * 100).round() > (line.remainingAmount * 100 + 1e-7).floor()) {
+        return 'المبلغ يتجاوز المتبقي لبند «${line.name}» '
+            '(${materialCategories[categoryKey]}): '
+            '${line.remainingAmount.toStringAsFixed(2)}.';
       }
+      return null;
     }
-    if (amount > totalRemaining + 0.01) {
-      return 'المبلغ المطلوب يتجاوز المتبقي المعتمد في تسعيرة المشروع '
-          '(المتبقي: ${totalRemaining.toStringAsFixed(2)}).';
-    }
-    return null;
+    return 'لا توجد تكلفة مخططة لهذا النوع في البند المختار.';
   }
 }

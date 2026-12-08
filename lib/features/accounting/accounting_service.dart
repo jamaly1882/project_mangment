@@ -398,7 +398,7 @@ class AccountingService {
       projectName: projectName,
     );
 
-    if (voucher.amount <= 0) {
+    if (!voucher.amount.isFinite || _round(voucher.amount) <= 0) {
       throw const AccountingException('المبلغ يجب أن يكون أكبر من صفر');
     }
     if (voucher.partyName.trim().isEmpty) {
@@ -416,6 +416,7 @@ class AccountingService {
     await _db.runTransaction((transaction) async {
       final DocumentSnapshot<Map<String, dynamic>> counterSnapshot =
           await transaction.get(_counterRef);
+      await _checkPayment(transaction, voucher);
       final _Counters counters = _Counters.fromData(counterSnapshot.data());
 
       final int sequence = counters.nextFor(voucher.kind);
@@ -489,7 +490,7 @@ class AccountingService {
     if (voucher.id.isEmpty) {
       throw const AccountingException('السند غير محمّل للتعديل');
     }
-    if (voucher.amount <= 0) {
+    if (!voucher.amount.isFinite || _round(voucher.amount) <= 0) {
       throw const AccountingException('المبلغ يجب أن يكون أكبر من صفر');
     }
     if (voucher.partyName.trim().isEmpty) {
@@ -505,6 +506,12 @@ class AccountingService {
             : _journal.doc(voucher.journalEntryId);
 
     await _db.runTransaction((transaction) async {
+      final counterSnapshot = await transaction.get(_counterRef);
+      final stored = await transaction.get(_vouchers.doc(voucher.id));
+      if (!stored.exists || stored.data()?['kind'] != voucher.kind.key) {
+        throw const AccountingException('السند غير موجود أو تغيّر نوعه.');
+      }
+      await _checkPayment(transaction, voucher);
       String entryNumber = '';
       bool creating = voucher.journalEntryId.isEmpty;
       _Counters? counters;
@@ -520,8 +527,6 @@ class AccountingService {
       }
 
       if (creating) {
-        final DocumentSnapshot<Map<String, dynamic>> counterSnapshot =
-            await transaction.get(_counterRef);
         counters = _Counters.fromData(counterSnapshot.data());
         counters.journal += 1;
         entryNumber =
@@ -562,10 +567,14 @@ class AccountingService {
         SetOptions(merge: true),
       );
 
-      if (counters != null) {
+      if (counters != null || voucher.kind == VoucherKind.payment) {
         transaction.set(
           _counterRef,
-          counters.toMap(),
+          <String, dynamic>{
+            if (counters != null) ...counters.toMap(),
+            if (voucher.kind == VoucherKind.payment)
+              'paymentRevision': FieldValue.increment(1),
+          },
           SetOptions(merge: true),
         );
       }
@@ -578,6 +587,10 @@ class AccountingService {
 
     final WriteBatch batch = _db.batch();
     batch.delete(_vouchers.doc(voucher.id));
+    if (voucher.kind == VoucherKind.payment) {
+      batch.set(_counterRef, {'paymentRevision': FieldValue.increment(1)},
+          SetOptions(merge: true));
+    }
 
     if (voucher.journalEntryId.isNotEmpty) {
       batch.delete(_journal.doc(voucher.journalEntryId));
@@ -940,6 +953,29 @@ class AccountingService {
         .toList();
   }
 
+  Future<ProjectCashAccount> ensureProjectCashBox(String projectId) async {
+    final ref = _db.collection('project_cash_accounts').doc('virtual_$projectId');
+    return _db.runTransaction((transaction) async {
+      final existing = await transaction.get(ref);
+      if (existing.exists) return ProjectCashAccount.fromMap(ref.id, existing.data()!);
+      final project = await transaction.get(_db.collection('projects').doc(projectId));
+      if (!project.exists) throw const AccountingException('المشروع غير موجود.');
+      final data = project.data()!;
+      final name = (data['name'] ?? data['projectName'] ?? 'المشروع').toString();
+      final box = <String, dynamic>{
+        'projectId': projectId,
+        'projectCode': (data['code'] ?? data['projectCode'] ?? '').toString(),
+        'projectName': name,
+        'accountCode': '1000-V-$projectId',
+        'accountName': 'صندوق $name',
+        'openingBalance': 0,
+        'isVirtual': true,
+      };
+      transaction.set(ref, {...box, 'createdAt': FieldValue.serverTimestamp()});
+      return ProjectCashAccount.fromMap(ref.id, box);
+    });
+  }
+
   Future<ProjectCashAccount> createProjectCashAccount({
     required String projectId,
     required String projectCode,
@@ -996,80 +1032,73 @@ class AccountingService {
       );
     }
 
-    final results = await Future.wait<QuerySnapshot<Map<String, dynamic>>>([
-      _db.collection('items').where('projectId', isEqualTo: pid).get(),
-      _db
-          .collection('project_overhead_costs')
-          .where('projectId', isEqualTo: pid)
-          .get(),
-      _vouchers.where('kind', isEqualTo: VoucherKind.payment.key).get(),
-    ]);
-
-    final itemDocs = results[0].docs;
-    final overheadDocs = results[1].docs;
-    final paymentVouchers = results[2].docs
-        .map((d) => Voucher.fromMap(d.id, d.data()))
-        .where((v) => v.projectId == pid && v.id != excludeVoucherId)
-        .toList();
-
-    final Map<String, double> spentByLine = <String, double>{};
-    double totalSpent = 0;
-    for (final v in paymentVouchers) {
-      totalSpent += v.amount;
-      if (v.pricingItemId.isNotEmpty) {
-        spentByLine[v.pricingItemId] =
-            (spentByLine[v.pricingItemId] ?? 0) + v.amount;
-      }
-    }
-
-    final List<ProjectPricingLine> lines = <ProjectPricingLine>[];
+    final itemDocs = (await _db.collection('items')
+        .where('projectId', isEqualTo: pid)
+        .get(const GetOptions(source: Source.server))).docs;
+    final paymentDocs = (await _vouchers
+        .where('projectId', isEqualTo: pid)
+        .get(const GetOptions(source: Source.server))).docs;
+    final payments = paymentDocs.map((d) => Voucher.fromMap(d.id, d.data()))
+        .where((v) => v.kind == VoucherKind.payment && v.id != excludeVoucherId).toList();
+    final lines = <ProjectPricingLine>[];
     double totalAllowed = 0;
-
     for (final doc in itemDocs) {
-      final d = doc.data();
-      final planned = ProjectCosts.totalOf(d);
-      final actual = ProjectCosts.actualTotalOf(d);
-      final allowed = planned > 0 ? planned : actual;
-      if (allowed <= 0) continue;
-      totalAllowed += allowed;
-      final name = (d['name'] ?? d['itemDefinitionName'] ?? d['typeName'] ?? 'بند')
-          .toString()
-          .trim();
-      lines.add(
-        ProjectPricingLine(
-          id: doc.id,
-          name: name,
-          allowedAmount: allowed,
-          spentAmount: spentByLine[doc.id] ?? 0,
-        ),
-      );
-    }
-
-    double overheadAllowed = 0;
-    for (final doc in overheadDocs) {
-      final d = doc.data();
-      final p = ProjectCosts.nonNegative(d['plannedCost']);
-      final a = ProjectCosts.nonNegative(d['actualCost']);
-      overheadAllowed += (p > 0 ? p : a);
-    }
-    if (overheadAllowed > 0) {
-      totalAllowed += overheadAllowed;
-      lines.add(
-        ProjectPricingLine(
-          id: '__overhead__',
-          name: 'تكاليف محملة على المشروع',
-          allowedAmount: overheadAllowed,
-          spentAmount: spentByLine['__overhead__'] ?? 0,
-        ),
-      );
+      final data = doc.data();
+      final planned = {
+        for (final category in ProjectCosts.categories)
+          if (ProjectPricingSummary.materialCategories.containsKey(category.key))
+            category.key: ProjectCosts.nonNegative(data[category.totalField]),
+      };
+      final name = (data['itemDefinitionName'] ?? data['name'] ?? 'بند').toString();
+      for (final key in ProjectPricingSummary.materialCategories.keys) {
+        final limit = planned[key] ?? 0;
+        if (!limit.isFinite || limit <= 0) continue;
+        totalAllowed += limit;
+        // Older vouchers without a category are reserved against both types
+        // until an accountant classifies them.
+        final spentCents = payments.where((v) => v.pricingItemId == doc.id &&
+            (v.pricingCategoryKey == key ||
+                !ProjectPricingSummary.materialCategories.containsKey(v.pricingCategoryKey)))
+            .fold<int>(0, (sum, v) => sum + (v.amount * 100).round());
+        lines.add(ProjectPricingLine(id: doc.id, name: name,
+            allowedAmount: limit, spentAmount: spentCents / 100, categoryKey: key));
+      }
     }
 
     return ProjectPricingSummary(
       projectId: pid,
       totalAllowed: totalAllowed,
-      totalSpent: totalSpent,
+      totalSpent: payments.fold<double>(0, (sum, v) => sum + v.amount),
       lines: lines,
     );
+  }
+
+  Future<void> _checkPayment(Transaction transaction, Voucher voucher) async {
+    if (voucher.kind != VoucherKind.payment) return;
+    final itemId = voucher.pricingItemId.trim();
+    if (voucher.projectId.trim().isEmpty || itemId.isEmpty || itemId.contains('/')) {
+      throw const AccountingException('اختر بندًا تابعًا للمشروع.');
+    }
+    final item = await transaction.get(_db.collection('items').doc(itemId));
+    if (item.data()?['projectId'] != voucher.projectId) {
+      throw const AccountingException('اختر بندًا تابعًا للمشروع.');
+    }
+    if (voucher.method.isCash) {
+      final box = await transaction.get(_db.collection('project_cash_accounts')
+          .doc('virtual_${voucher.projectId}'));
+      if (!box.exists || box.data()?['projectId'] != voucher.projectId ||
+          box.data()?['accountCode'] != voucher.cashAccountCode ||
+          box.data()?['accountName'] != voucher.cashAccountName) {
+        throw const AccountingException('اختر الصندوق الافتراضي للمشروع.');
+      }
+    }
+    // Call only after reading the shared counter. Payment writes change it,
+    // so concurrent transactions must retry and read fresh posted amounts.
+    final summary = await loadProjectPricingSummary(voucher.projectId,
+        excludeVoucherId: voucher.id);
+    final error = summary.validateExpense(amount: voucher.amount,
+        lineId: itemId, categoryKey: voucher.pricingCategoryKey);
+    if (error != null) throw AccountingException(error);
   }
 
   // ==========================================================
