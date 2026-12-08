@@ -5,6 +5,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
+import '../../core/widgets/supervisor_cost_report_card.dart';
 import '../assignment/daily_report_form_page.dart';
 import '../assignment/daily_report_output_page.dart';
 
@@ -940,6 +941,12 @@ class _ProjectProgressReportPageState extends State<ProjectProgressReportPage> {
             label: 'المنفذ خلال (${_range.label})',
             value: '${ProjectCosts.formatNumber(periodExecCount)} وحدة',
             icon: Icons.today_outlined,
+          ),
+          AppSpacing.verticalSm,
+          SupervisorCostReportCard(
+            projectId: pid,
+            start: start,
+            periodLabel: _range.label,
           ),
           AppSpacing.verticalSm,
           AppProgress(

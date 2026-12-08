@@ -38,6 +38,7 @@ class _CostLineRow {
         legacy = data?[CostLineSchema.legacyKey] == true,
         excluded = data?[CostLineSchema.excludedKey] == true,
         picked = data?[CostLineSchema.pickedKey] == true,
+        pickedWasSet = data?.containsKey(CostLineSchema.pickedKey) == true,
         id = data == null ? null : _idOf(schema, data);
 
   final Map<String, TextEditingController> controllers;
@@ -48,6 +49,7 @@ class _CostLineRow {
 
   /// سطر أضافه المستخدم من جدول التحليل (يظهر في الجداول).
   bool picked;
+  bool pickedWasSet;
 
   /// سطر مستبعد: يختفي إدخاله ولا يدخل في الإجمالي، دون أن يمسح
   /// المستخدم ما كتبه بنفسه.
@@ -153,7 +155,7 @@ class _CostLineRow {
 
     map[CostLineSchema.excludedKey] = excluded;
 
-    if (picked) map[CostLineSchema.pickedKey] = true;
+    if (picked || pickedWasSet) map[CostLineSchema.pickedKey] = picked;
 
     // السطر المستبعد لا يحمل تكلفة.
     if (excluded) {
@@ -442,6 +444,7 @@ class CostLinesEditorController extends ChangeNotifier {
     if (row == null) return;
 
     row.picked = value;
+    row.pickedWasSet = true;
     notifyListeners();
   }
 

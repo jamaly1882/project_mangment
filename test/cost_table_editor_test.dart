@@ -138,6 +138,29 @@ void main() {
       expect(controller.total, 0);
     });
 
+    testWidgets('المشرف يرى فقط أسطر البند المختارة والمخصصة', (tester) async {
+      final schema = CostLineSchema.of(CostLineKind.rawMaterial);
+      final controller = CostLinesEditorController(schema);
+      addTearDown(controller.dispose);
+      controller.applyLines([
+        buildCostLine(kind: schema.kind, label: 'أسمنت', price: 100),
+        buildCostLine(kind: schema.kind, label: 'حديد G40', price: 200),
+        buildCostLine(kind: schema.kind, label: 'مادة خاصة', price: 300),
+      ]);
+      await tester.pumpWidget(MaterialApp(home: Scaffold(
+        body: SingleChildScrollView(child: CostTableEditor(
+          schema: schema, controller: controller,
+          allowedLabels: const ['أسمنت', 'مادة خاصة'],
+        )),
+      )));
+      await tester.pumpAndSettle();
+      expect(find.text('أسمنت'), findsOneWidget);
+      expect(find.text('مادة خاصة'), findsOneWidget);
+      expect(find.text('حديد G40'), findsNothing);
+      expect(find.text('إضافة سطر مخصص'), findsNothing);
+      expect(find.textContaining('عرض كل الأسطر'), findsNothing);
+    });
+
     testWidgets('البحث يُبقي الأسطر المطابقة فقط', (tester) async {
       final schema = CostLineSchema.of(CostLineKind.rawMaterial);
       final controller = CostLinesEditorController(schema);

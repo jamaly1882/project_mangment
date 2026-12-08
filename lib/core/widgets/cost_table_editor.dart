@@ -33,6 +33,7 @@ class CostTableEditor extends StatefulWidget {
     this.quantitySelection = true,
     this.searchFirst = false,
     this.autoQuantityOnAdd = false,
+    this.allowedLabels,
   });
 
   final CostLineSchema schema;
@@ -45,6 +46,9 @@ class CostTableEditor extends StatefulWidget {
   final String? trailingNote;
   final VoidCallback? onChanged;
   final bool allowCustom;
+
+  /// عند تحديدها يُعرض المخطط المختار فقط، بلا كتالوج أو أسطر مخصصة.
+  final List<String>? allowedLabels;
 
   /// عند الإضافة من البحث: يبدأ السطر بكمية ١ فتظهر تكلفته فورًا
   /// (صفحة المشرف). عند مدير التكلفة والإنتاج يبقى صفرًا حتى يُدخل المشرف كميته.
@@ -189,11 +193,27 @@ class _CostTableEditorState extends State<CostTableEditor> {
     final accent = widget.accent ?? AppColors.primary;
     final lines = _controller.lines;
 
-    final searchMode = widget.searchFirst && !_showAll;
+    final restricted = widget.allowedLabels != null;
+    final searchMode = widget.searchFirst && !_showAll && !restricted;
 
-    final analysis =
-        _analysisLines.where((line) => _matchesQuery(line.label)).toList();
-    final custom = _customIndexes;
+    final allowedIndexes = restricted
+        ? widget.allowedLabels!.map(_controller.indexOfLabel).where((i) => i >= 0).toSet()
+        : <int>{};
+    final analysis = restricted
+        ? <_AnalysisLine>[
+            for (var i = 0; i < lines.length; i++)
+              if (allowedIndexes.contains(i) &&
+                  _matchesQuery(CostLineSchema.text(lines[i], _schema.titleKey)))
+                _AnalysisLine(
+                  label: CostLineSchema.text(lines[i], _schema.titleKey),
+                  price: CostLineSchema.number(lines[i], _schema.priceKey),
+                  index: i,
+                  selected: _isSelected(i),
+                  cost: _schema.costOf(lines[i]),
+                ),
+          ]
+        : _analysisLines.where((line) => _matchesQuery(line.label)).toList();
+    final custom = restricted ? <int>[] : _customIndexes;
 
     // الأسطر المضافة بنفس المستخدم (وضع «ابحث وأضف»).
     final picked = <_AnalysisLine>[];
@@ -227,8 +247,9 @@ class _CostTableEditorState extends State<CostTableEditor> {
             title: _schema.title,
             subtitle: <String>[
               if (_schema.note.isNotEmpty) _schema.note,
-              '${UnitAnalysisSeed.rowsOf(_schema.kind).length} سطرًا · '
-                  'المختار: $_selectedCount',
+              restricted
+                  ? '${widget.allowedLabels!.length} سطرًا من تكاليف البند'
+                  : '${UnitAnalysisSeed.rowsOf(_schema.kind).length} سطرًا · المختار: $_selectedCount',
             ].join(' — '),
             icon: _schema.icon,
           ),
@@ -271,7 +292,7 @@ class _CostTableEditorState extends State<CostTableEditor> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  searchMode ? 'المضافة: ${picked.length}' : 'المختار: $_selectedCount',
+                  restricted ? 'الأسطر: ${analysis.length}' : (searchMode ? 'المضافة: ${picked.length}' : 'المختار: $_selectedCount'),
                   style: AppTextStyles.small.copyWith(
                     color: accent,
                     fontWeight: FontWeight.bold,
@@ -317,7 +338,7 @@ class _CostTableEditorState extends State<CostTableEditor> {
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 8),
                         child: Text(
-                          'لا يوجد سطر مطابق لبحثك.',
+                          restricted ? 'لا توجد تكاليف مختارة لهذا القسم أو لا يوجد سطر مطابق للبحث.' : 'لا يوجد سطر مطابق لبحثك.',
                           style: AppTextStyles.small,
                         ),
                       ),
@@ -331,7 +352,7 @@ class _CostTableEditorState extends State<CostTableEditor> {
               },
             ),
 
-          if (widget.searchFirst) ...[
+          if (widget.searchFirst && !restricted) ...[
             AppSpacing.verticalXs,
             Align(
               alignment: AlignmentDirectional.centerStart,
@@ -360,7 +381,7 @@ class _CostTableEditorState extends State<CostTableEditor> {
             for (final index in custom) _customRow(index, lines, accent),
           ],
 
-          if (widget.allowCustom) ...[
+          if (widget.allowCustom && !restricted) ...[
             AppSpacing.verticalSm,
             Align(
               alignment: AlignmentDirectional.centerStart,

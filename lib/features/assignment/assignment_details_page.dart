@@ -6,6 +6,7 @@ import '../../core/constants/roles.dart';
 import '../../core/services/cost_prices.dart';
 import '../../core/services/item_approvals.dart';
 import '../../core/services/project_cost_sync.dart';
+import '../../core/services/supervisor_cost_lines.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/cost_lines.dart';
@@ -78,6 +79,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
   Map<String, dynamic>? _itemData;
   Map<String, dynamic>? _detailsData;
   Map<String, dynamic>? _assignmentData;
+  Map<CostLineKind, List<String>> _allowedCostLabels = {};
 
   /// مباحات البند: الكمية الإضافية والزمن (من مدير التكلفة والإنتاج).
   ItemAllowance? _allowance;
@@ -351,20 +353,20 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
       );
       _defaultOilQuantity = _toDouble(details['defaultOilQuantity']);
 
-      // أسطر التكاليف الفعلية المحفوظة، مع ترحيل الرقم المفرد القديم
-      // إلى سطر واحد قابل للتعديل.
-      final costSource =
-          ProjectCosts.actualTotalOf(details) > 0 ? details : item;
-
+      // وثيقة البند هي النسخة المشتركة لتكاليف المدير والمشرف، حتى
+      // عندما تكون التكلفة الفعلية صفرًا. لا نستخدم الإجمالي لاختيار المصدر.
+      final quantity = _quantityOf(item);
+      final planned = CostLines.fromData(
+        item, contractQuantity: quantity, unit: _stringValue(item['unit']),
+      );
       final saved = CostLines.fromData(
-        costSource,
-        actual: true,
-        contractQuantity: _quantityOf(costSource),
+        item, actual: true, contractQuantity: quantity,
         unit: _stringValue(item['unit']),
       );
-
+      final prepared = SupervisorCostLines.prepare(planned: planned, actual: saved);
+      _allowedCostLabels = SupervisorCostLines.selectedNames(planned);
       for (final schema in CostLineSchema.ordered) {
-        _costEditors[schema.kind]?.applyLines(saved[schema.kind]);
+        _costEditors[schema.kind]?.applyLines(prepared[schema.kind]);
       }
 
       ProjectCostTotals? totals;
@@ -498,6 +500,11 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
             latest, contractQuantity: quantity,
             unit: _stringValue(latest['unit']),
           );
+          if (!SupervisorCostLines.sameSelection(
+              _allowedCostLabels, SupervisorCostLines.selectedNames(planned))) {
+            throw Exception('غيّر المدير أسطر تكاليف البند منذ فتح الصفحة. '
+                'احتفظ بملاحظات كمياتك ثم حدّث الصفحة قبل الحفظ.');
+          }
           final priced = CostPrices.mirrorPlannedPrices(
             planned: planned, actual: enteredLines,
           );
@@ -1940,7 +1947,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
                 Expanded(
                   child: Text(
                     'الأسعار منقولة من مدير التكلفة والإنتاج وتظهر لك '
-                    'للقراءة فقط — أدخل الكميات.',
+                    'للقراءة فقط — أدخل الكميات. تبقى التكاليف الفعلية القديمة محفوظة حتى إن أزال المدير أسطرها من الاختيار.',
                     style: AppTextStyles.bodySecondary,
                   ),
                 ),
@@ -1991,13 +1998,12 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
               schema: schema,
               controller: _costEditors[schema.kind]!,
               priceEditable: false,
-              // نفس تجربة مدير التكلفة والإنتاج: القسم يبدأ فارغًا والبحث يكشف الأسطر.
-              searchFirst: true,
-              quantitySelection: false,
-              // الإضافة من البحث تبدأ بكمية ١ فتظهر التكلفة فورًا.
-              autoQuantityOnAdd: true,
-              trailingNote: 'ابحث بالاسم ثم اضغط ＋ لإضافة السطر، '
-                  'وأدخل الكميات؛ السعر من التكلفة والإنتاج — للقراءة فقط.',
+              // يظهر فقط ما اختاره المدير لهذا البند؛ لا يضاف كتالوج آخر.
+              allowedLabels: _allowedCostLabels[schema.kind] ?? const [],
+              allowCustom: false,
+              quantitySelection: true,
+              trailingNote: 'هذه تكاليف البند التي اختارها مدير التكلفة والإنتاج. '
+                  'أدخل الكميات فقط؛ السعر للقراءة فقط.',
               accent: _accentFor(schema.kind),
               onChanged: () {
                 if (mounted) setState(() {});
