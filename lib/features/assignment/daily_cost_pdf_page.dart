@@ -165,6 +165,7 @@ class _DailyCostPdfPageState extends State<DailyCostPdfPage> {
           final items = snapshot.data!;
           return PdfPreview(
             key: ValueKey(_generatedAt),
+            initialPageFormat: PdfPageFormat.a4.landscape,
             canChangePageFormat: false,
             canChangeOrientation: false,
             canDebug: false,
@@ -242,26 +243,7 @@ Future<Uint8List> buildDailyCostPdf({
     addText(_itemName(item), size: 14);
     final breakdown = ProjectCosts.actualBreakdownOf(item);
     final actualLines = CostLines.fromData(item, actual: true);
-    for (final schema in CostLineSchema.ordered) {
-      final category = ProjectCosts.categories.firstWhere(
-        (category) => category.key == schema.kind.categoryKey,
-      );
-      final amount = ProjectCosts.formatMoney(breakdown[category.key] ?? 0);
-      addText('${category.shortLabel}: $amount');
-      for (final line in actualLines[schema.kind]) {
-        if (line[CostLineSchema.excludedKey] == true) continue;
-        final details = schema.fields
-            .where((field) => field.key != schema.titleKey && line[field.key] != null)
-            .map((field) => '${field.label.replaceAll('*', '').trim()}: ${line[field.key]}')
-            .join('، ');
-        final cost = ProjectCosts.formatMoney(schema.costOf(line));
-        addText(
-          [schema.describe(line), if (details.isNotEmpty) details, 'التكلفة: $cost'].join(' — '),
-          size: 9,
-          indent: 12,
-        );
-      }
-    }
+    content.add(_buildItemCostTable(width, breakdown, actualLines));
     addText('إجمالي البند: ${ProjectCosts.formatMoney(ProjectCosts.actualTotalOf(item))}');
     content.add(Future.value(pw.Divider()));
   }
@@ -276,6 +258,67 @@ Future<Uint8List> buildDailyCostPdf({
   return doc.save();
 }
 
+Future<pw.Widget> _buildItemCostTable(
+  double width,
+  Map<String, double> breakdown,
+  CostLines actualLines,
+) async {
+  final rows = <List<String>>[
+    ['التصنيف', 'البيان والتفاصيل', 'التكلفة'],
+  ];
+  final categoryRows = <bool>[true];
+  for (final schema in CostLineSchema.ordered) {
+    final category = ProjectCosts.categories.firstWhere(
+      (entry) => entry.key == schema.kind.categoryKey,
+    );
+    rows.add([category.shortLabel, 'إجمالي التصنيف', ProjectCosts.formatMoney(breakdown[category.key] ?? 0)]);
+    categoryRows.add(true);
+    for (final line in actualLines[schema.kind]) {
+      if (line[CostLineSchema.excludedKey] == true) continue;
+      final details = schema.fields
+          .where((field) => field.key != schema.titleKey && line[field.key] != null)
+          .map((field) => '${field.label.replaceAll('*', '').trim()}: ${line[field.key]}')
+          .join('، ');
+      rows.add([
+        category.shortLabel,
+        [schema.describe(line), if (details.isNotEmpty) details].join(' — '),
+        ProjectCosts.formatMoney(schema.costOf(line)),
+      ]);
+      categoryRows.add(false);
+    }
+  }
+
+  final tableRows = <pw.TableRow>[];
+  for (var rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+    final row = rows[rowIndex];
+    final cellWidths = [width * .22, width * .58, width * .20];
+    final cells = <pw.Widget>[];
+    for (var column = 0; column < row.length; column++) {
+      final rendered = await _renderReportText(row[column], cellWidths[column] - 8, rowIndex == 0 ? 9 : 8);
+      cells.add(pw.Container(
+        width: cellWidths[column],
+        padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        alignment: pw.Alignment.centerRight,
+        child: rendered,
+      ));
+    }
+    tableRows.add(pw.TableRow(
+      decoration: rowIndex == 0
+          ? const pw.BoxDecoration(color: PdfColor.fromInt(0xffdbe3f3))
+          : categoryRows[rowIndex]
+              ? const pw.BoxDecoration(color: PdfColor.fromInt(0xfff2f4f8))
+              : null,
+      children: cells,
+    ));
+  }
+  return pw.Table(
+    border: pw.TableBorder.all(color: const PdfColor.fromInt(0xff87919e), width: .55),
+    columnWidths: {0: pw.FixedColumnWidth(width * .22), 1: pw.FixedColumnWidth(width * .58), 2: pw.FixedColumnWidth(width * .20)},
+    defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+    children: tableRows,
+  );
+}
+
 const _reportFontFamily = 'DailyCostReportKufi';
 Future<void>? _reportFont;
 Future<pw.Font>? _webReportFont;
@@ -283,6 +326,17 @@ Future<pw.Font>? _webReportFont;
 final Map<String, Future<Uint8List>> _renderedReportLines = {};
 
 Future<pw.Widget> _renderReportText(String text, double width, double size) async {
+  if (kIsWeb) {
+    final font = await (_webReportFont ??= rootBundle
+        .load('assets/fonts/NotoKufiArabic-Regular.ttf')
+        .then((data) => pw.Font.ttf(data)));
+    return pw.Text(
+      text,
+      textDirection: pw.TextDirection.rtl,
+      textAlign: pw.TextAlign.right,
+      style: pw.TextStyle(font: font, fontSize: size),
+    );
+  }
   // PdfPreview may invoke its build callback more than once (for example when
   // switching between preview and print). Reusing the shaped raster prevents
   // expensive Flutter canvas work from making the preview appear stuck.
