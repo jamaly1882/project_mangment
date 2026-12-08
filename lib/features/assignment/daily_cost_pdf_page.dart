@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -186,17 +187,42 @@ Future<Uint8List> buildDailyCostPdf({
   required DateTime generatedAt,
   PdfPageFormat format = PdfPageFormat.a4,
 }) async {
-  await (_reportFont ??= (FontLoader(_reportFontFamily)
-        ..addFont(rootBundle.load('assets/fonts/NotoKufiArabic-Bold.ttf')))
-      .load());
+  if (kIsWeb) {
+    // ui.Picture.toImage/toByteData is not reliably supported by every Flutter
+    // web renderer. Use embedded PDF text in browsers instead of leaving
+    // PdfPreview waiting forever on a canvas readback.
+    _webReportFont ??= rootBundle.load('assets/fonts/NotoKufiArabic-Regular.ttf')
+        .then((data) => pw.Font.ttf(data));
+    await _webReportFont;
+  } else {
+    await (_reportFont ??= (FontLoader(_reportFontFamily)
+          ..addFont(rootBundle.load('assets/fonts/NotoKufiArabic-Bold.ttf')))
+        .load());
+  }
   const margin = 30.0;
   final width = format.width - 2 * margin;
   final doc = pw.Document(title: 'تقرير تكاليف بنود المشروع');
   final content = <Future<pw.Widget>>[];
 
   void addText(String text, {double size = 11, double indent = 0}) {
-    // Start rasterizing lines immediately instead of serially waiting for every
-    // canvas readback. Large projects can contain hundreds of report lines.
+    if (kIsWeb) {
+      final font = _webReportFont!;
+      content.add(font.then((pdfFont) => pw.Padding(
+        padding: pw.EdgeInsets.only(right: indent, bottom: 3),
+        child: pw.Align(
+          alignment: pw.Alignment.centerRight,
+          child: pw.Text(
+            text,
+            textDirection: pw.TextDirection.rtl,
+            textAlign: pw.TextAlign.right,
+            style: pw.TextStyle(font: pdfFont, fontSize: size),
+          ),
+        ),
+      )));
+      return;
+    }
+    // On native renderers, retain Flutter's Arabic shaping, concurrently across
+    // all report lines so large projects don't stall the PDF preview.
     content.add(_renderReportText(text, width - indent, size).then((line) => pw.Padding(
       padding: pw.EdgeInsets.only(right: indent, bottom: 3),
       child: line,
@@ -252,6 +278,7 @@ Future<Uint8List> buildDailyCostPdf({
 
 const _reportFontFamily = 'DailyCostReportKufi';
 Future<void>? _reportFont;
+Future<pw.Font>? _webReportFont;
 
 final Map<String, Future<Uint8List>> _renderedReportLines = {};
 
