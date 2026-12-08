@@ -166,7 +166,7 @@ class _DailyCostPdfPageState extends State<DailyCostPdfPage> {
             canChangePageFormat: false,
             canChangeOrientation: false,
             canDebug: false,
-            pdfFileName: 'project-costs.pdf',
+            pdfFileName: 'تقرير تكاليف المشروع.pdf',
             build: (format) => buildDailyCostPdf(
               projectName: widget.projectName, items: items,
               generatedAt: _generatedAt, format: format,
@@ -185,9 +185,21 @@ Future<Uint8List> buildDailyCostPdf({
   required DateTime generatedAt,
   PdfPageFormat format = PdfPageFormat.a4,
 }) async {
-  final regular = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoKufiArabic-Regular.ttf'));
-  final bold = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoKufiArabic-Bold.ttf'));
-  final doc = pw.Document(theme: pw.ThemeData.withFont(base: regular, bold: bold));
+  final kufi = pw.Font.ttf(
+    await rootBundle.load('assets/fonts/NotoKufiArabic-Bold.ttf'),
+  );
+  // Amiri supplies joined forms and Latin characters absent from Noto Kufi.
+  final fallback = pw.Font.ttf(
+    await rootBundle.load('assets/fonts/Amiri-Bold.ttf'),
+  );
+  final doc = pw.Document(
+    title: 'تقرير تكاليف بنود المشروع',
+    theme: pw.ThemeData.withFont(
+      base: kufi,
+      bold: kufi,
+      fontFallback: [fallback],
+    ),
+  );
   final sorted = [...items]..sort((a, b) => _itemName(a).compareTo(_itemName(b)));
   final date = '${generatedAt.year}/${generatedAt.month.toString().padLeft(2, '0')}/${generatedAt.day.toString().padLeft(2, '0')} ${generatedAt.hour.toString().padLeft(2, '0')}:${generatedAt.minute.toString().padLeft(2, '0')}';
   final total = sorted.fold<double>(0, (sum, item) => sum + ProjectCosts.actualTotalOf(item));
@@ -197,7 +209,7 @@ Future<Uint8List> buildDailyCostPdf({
     textDirection: pw.TextDirection.rtl,
     margin: const pw.EdgeInsets.all(30),
     build: (context) => [
-      pw.Text('تقرير تكاليف بنود المشروع', style: pw.TextStyle(font: bold, fontSize: 18)),
+      pw.Text('تقرير تكاليف بنود المشروع', style: pw.TextStyle(font: kufi, fontSize: 18)),
       pw.SizedBox(height: 8),
       pw.Text('المشروع: $projectName'),
       pw.Text('تاريخ إنشاء التقرير: $date'),
@@ -208,11 +220,11 @@ Future<Uint8List> buildDailyCostPdf({
         pw.Header(level: 2, text: _itemName(item)),
         for (final category in ProjectCosts.categories)
           ..._categoryWidgets(item, category),
-        pw.Text('إجمالي البند: ${ProjectCosts.formatMoney(ProjectCosts.actualTotalOf(item))}', style: pw.TextStyle(font: bold)),
+        pw.Text('إجمالي البند: ${ProjectCosts.formatMoney(ProjectCosts.actualTotalOf(item))}', style: pw.TextStyle(font: kufi)),
         pw.Divider(),
       ],
       pw.SizedBox(height: 10),
-      pw.Text('إجمالي تكاليف البنود الفعلية: ${ProjectCosts.formatMoney(total)}', style: pw.TextStyle(font: bold, fontSize: 13)),
+      pw.Text('إجمالي تكاليف البنود الفعلية: ${ProjectCosts.formatMoney(total)}', style: pw.TextStyle(font: kufi, fontSize: 13)),
     ],
   ));
   return doc.save();
