@@ -979,7 +979,10 @@ class _SupervisorMenuBar extends StatelessWidget {
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => DailyReportsPage(projectIds: projectIds),
+                      builder: (_) => DailyReportsPage(
+                        projectIds: projectIds,
+                        showSupervisorCosts: true,
+                      ),
                     ),
                   ),
                 ),

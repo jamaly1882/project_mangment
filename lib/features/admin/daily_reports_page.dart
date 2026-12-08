@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -21,9 +22,11 @@ class DailyReportsPage extends StatelessWidget {
   const DailyReportsPage({
     super.key,
     this.projectIds = const <String>[],
+    this.showSupervisorCosts = false,
   });
 
   final List<String> projectIds;
+  final bool showSupervisorCosts;
 
   @override
   Widget build(BuildContext context) {
@@ -40,6 +43,10 @@ class DailyReportsPage extends StatelessWidget {
                   'اختر التقرير لمتابعة الصرف اليومي والإجمالي أو نسبة الإنجاز الفعلي لكل مشروع.',
               icon: Icons.assessment_outlined,
             ),
+            if (showSupervisorCosts) ...[
+              AppSpacing.verticalLg,
+              _SupervisorLiveCosts(projectIds: projectIds),
+            ],
             AppSpacing.verticalLg,
             _ReportChoiceCard(
               title: 'إنشاء تقرير الموقع اليومي',
@@ -110,6 +117,70 @@ class DailyReportsPage extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// ملخص مباشر للمشاريع المسندة، دون الحاجة إلى إنشاء تقرير موقع يدويًا.
+class _SupervisorLiveCosts extends StatelessWidget {
+  const _SupervisorLiveCosts({required this.projectIds});
+
+  final List<String> projectIds;
+
+  @override
+  Widget build(BuildContext context) {
+    final ids = projectIds.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet();
+    if (ids.isNotEmpty) return _buildProjects(ids);
+
+    // قد تكون البنود مسندة للمشرف دون ربط المشاريع في حسابه.
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return const Text('يجب تسجيل الدخول لعرض التكاليف.');
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance.collection('item_supervisors')
+          .where('supervisorId', isEqualTo: uid).snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return const Text('تعذر تحميل المشاريع المسندة.');
+        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+        final assignedIds = snapshot.data!.docs
+            .map((doc) => doc.data())
+            .where((data) => data['active'] != false)
+            .map((data) => (data['projectId'] ?? '').toString().trim())
+            .where((id) => id.isNotEmpty).toSet();
+        return _buildProjects(assignedIds);
+      },
+    );
+  }
+
+  Widget _buildProjects(Set<String> ids) {
+    if (ids.isEmpty) {
+      return const Text('لا توجد مشاريع مسندة لعرض تقرير تكاليفها.');
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('تقرير التكاليف المباشر', style: AppTextStyles.cardTitle),
+        const Text('يتحدث تلقائيًا عند حفظ تكاليف البنود، دون إنشاء تقرير موقع.'),
+        for (final id in ids) ...[
+          AppSpacing.verticalMd,
+          StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+            stream: FirebaseFirestore.instance.collection('projects').doc(id).snapshots(),
+            builder: (context, snapshot) {
+              if (snapshot.hasError) return const Text('تعذر تحميل بيانات المشروع.');
+              if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+              if (!snapshot.data!.exists) return const Text('المشروع المسند غير موجود.');
+              final name = (snapshot.data!.data()?['name'] ?? '').toString().trim();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(name.isEmpty ? 'مشروع بدون اسم' : name, style: AppTextStyles.cardTitle),
+                  AppSpacing.verticalXs,
+                  SupervisorCostReportCard(projectId: id, periodLabel: 'كل الفترات'),
+                ],
+              );
+            },
+          ),
+        ],
+      ],
     );
   }
 }
