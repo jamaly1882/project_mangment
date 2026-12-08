@@ -1,7 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:printing/printing.dart';
 
 import '../../core/theme/app_colors.dart';
+import 'daily_site_report_pdf.dart';
 import '../../core/widgets/supervisor_cost_report_card.dart';
 
 /// سجل التقارير اليومية المحفوظة؛ يفتح التقرير بصيغة عرض منظمة قابلة للطباعة.
@@ -101,6 +103,13 @@ class DailyReportOutputPage extends StatelessWidget {
         appBar: AppBar(
           title: const Text('إخراج التقرير اليومي'),
           centerTitle: true,
+          actions: [
+            IconButton(
+              tooltip: 'طباعة أو حفظ PDF',
+              icon: const Icon(Icons.picture_as_pdf_outlined),
+              onPressed: () => _printPdf(context),
+            ),
+          ],
         ),
         body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
           stream: FirebaseFirestore.instance.collection('daily_site_reports').doc(reportId).snapshots(),
@@ -211,6 +220,26 @@ class DailyReportOutputPage extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _printPdf(BuildContext context) async {
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection('daily_site_reports')
+          .doc(reportId)
+          .get();
+      if (!snapshot.exists) throw StateError('التقرير غير موجود');
+      final bytes = await buildDailySiteReportPdf(snapshot.data() ?? {}, reportId);
+      await Printing.layoutPdf(
+        name: 'تقرير الموقع اليومي.pdf',
+        onLayout: (_) async => bytes,
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('تعذر إنشاء ملف PDF: $error', textDirection: TextDirection.rtl),
+      ));
+    }
   }
 
   static String _text(dynamic value) {
