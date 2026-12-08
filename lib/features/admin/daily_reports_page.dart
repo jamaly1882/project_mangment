@@ -194,11 +194,15 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
   _ReportRange _range = _ReportRange.today;
   String _projectFilter = 'all';
   late Future<_SpentSnapshot> _future;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _itemsStream;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _changesStream;
 
   @override
   void initState() {
     super.initState();
     _future = _load();
+    _itemsStream = _firestore.collection('items').snapshots();
+    _changesStream = _firestore.collection('item_cost_changes').snapshots();
   }
 
   void _reload() {
@@ -244,7 +248,22 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
           onPressed: _reload,
         ),
       ],
-      child: FutureBuilder<_SpentSnapshot>(
+      child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: _itemsStream,
+        builder: (context, itemsSnapshot) {
+          if (itemsSnapshot.hasError) {
+            return AppError(message: 'تعذر تحميل تكاليف البنود: ${itemsSnapshot.error}', onRetry: _reload);
+          }
+          return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: _changesStream,
+            builder: (context, changesSnapshot) {
+              if (changesSnapshot.hasError) {
+                return AppError(message: 'تعذر تحميل حركة تكاليف البنود: ${changesSnapshot.error}', onRetry: _reload);
+              }
+              if (!changesSnapshot.hasData) {
+                return const AppLoading(message: 'جاري تحميل حركة التكاليف...');
+              }
+              return FutureBuilder<_SpentSnapshot>(
         future: _future,
         builder: (context, snap) {
           if (snap.hasError) {
@@ -272,6 +291,8 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
               : projects.where((p) => p.id == _projectFilter).toList();
 
           double grandItemsActual = 0;
+          double grandSupervisorPeriod = 0;
+          double grandPricePeriod = 0;
           double grandItemsPlanned = 0;
           double grandOverheadActual = 0;
           double grandVouchersPeriod = 0;
@@ -281,7 +302,7 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
 
           for (final p in filteredProjects) {
             final pid = p.id;
-            final pItems = data.items
+            final pItems = (itemsSnapshot.data?.docs ?? data.items)
                 .where((d) => _text(d.data()['projectId']) == pid)
                 .toList();
 
@@ -301,6 +322,19 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
                 itemsActual += v;
               }
             }
+
+            double supervisorPeriod = 0;
+            double pricePeriod = 0;
+            for (final change in changesSnapshot.data!.docs) {
+              final m = change.data();
+              if (_text(m['projectId']) != pid ||
+                  !_inRange(m['createdAt'], start)) continue;
+              final amount = ProjectCosts.toDouble(m['amount']);
+              if (m['kind'] == 'supervisor') supervisorPeriod += amount;
+              if (m['kind'] == 'price') pricePeriod += amount;
+            }
+            grandSupervisorPeriod += supervisorPeriod;
+            grandPricePeriod += pricePeriod;
 
             double overheadActual = 0;
             double overheadPlanned = 0;
@@ -352,6 +386,8 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
                 code: _text(p.data()['code']),
                 itemsPlanned: itemsPlanned,
                 itemsActual: itemsActual,
+                supervisorPeriod: supervisorPeriod,
+                pricePeriod: pricePeriod,
                 overheadPlanned: overheadPlanned,
                 overheadActual: overheadActual,
                 vouchersInPeriod: vouchersPeriod,
@@ -368,7 +404,7 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
                 const AppPageHeader(
                   title: 'كم صرف المشروع',
                   subtitle:
-                      'ملخص الصرف الفعلي على البنود والتكاليف المحملة وسندات الصرف والديزل والصيانة.',
+                      'يعرض التقرير التكلفة التراكمية وصافي حركة الفترة المسجلة من المشرف، مع أثر تغيير الأسعار بشكل مستقل.',
                   icon: Icons.payments_outlined,
                 ),
                 AppSpacing.verticalSm,
@@ -416,7 +452,7 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        'الإجمالي العام (${_range.label})',
+                        'الإجمالي العام',
                         style: AppTextStyles.cardTitle,
                       ),
                       const Divider(height: 16),
@@ -433,7 +469,19 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
                       ),
                       AppSpacing.verticalXs,
                       AppInfoRow(
-                        label: 'إجمالي المنصرف الفعلي على البنود',
+                        label: 'صافي تكاليف المشرف (${_range.label})',
+                        value: ProjectCosts.formatMoney(grandSupervisorPeriod),
+                        icon: Icons.today_outlined,
+                      ),
+                      AppSpacing.verticalXs,
+                      AppInfoRow(
+                        label: 'أثر تعديل الأسعار (${_range.label})',
+                        value: ProjectCosts.formatMoney(grandPricePeriod),
+                        icon: Icons.price_change_outlined,
+                      ),
+                      AppSpacing.verticalXs,
+                      AppInfoRow(
+                        label: 'تكاليف البنود الفعلية (إجمالي تراكمي)',
                         value: ProjectCosts.formatMoney(grandItemsActual),
                         icon: Icons.list_alt_outlined,
                       ),
@@ -452,6 +500,11 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
                     ],
                   ),
                 ),
+                AppSpacing.verticalSm,
+                Text(
+                  'حركة الفترة هي صافي الإضافات والتصحيحات المسجلة بعد تفعيل هذا التحديث؛ السجلات القديمة لا يمكن توزيعها يوميًا. أثر الأسعار ليس صرفًا جديدًا.',
+                  style: AppTextStyles.small,
+                ),
                 AppSpacing.verticalMd,
                 if (summaries.isEmpty)
                   const AppEmpty(
@@ -465,6 +518,10 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
                   ],
               ],
             ),
+          );
+        },
+              );
+            },
           );
         },
       ),
@@ -510,7 +567,19 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
           ),
           AppSpacing.verticalXs,
           AppInfoRow(
-            label: 'فعلي البنود / المخطط',
+            label: 'صافي تكاليف المشرف (${_range.label})',
+            value: ProjectCosts.formatMoney(s.supervisorPeriod),
+            icon: Icons.today_outlined,
+          ),
+          AppSpacing.verticalXs,
+          AppInfoRow(
+            label: 'أثر تعديل الأسعار (${_range.label})',
+            value: ProjectCosts.formatMoney(s.pricePeriod),
+            icon: Icons.price_change_outlined,
+          ),
+          AppSpacing.verticalXs,
+          AppInfoRow(
+            label: 'فعلي البنود التراكمي / المخطط',
             value:
                 '${ProjectCosts.formatMoney(s.itemsActual)} / ${ProjectCosts.formatMoney(s.itemsPlanned)}',
             icon: Icons.payments_outlined,
@@ -585,6 +654,8 @@ class _ProjectSpendSummary {
     required this.code,
     required this.itemsPlanned,
     required this.itemsActual,
+    required this.supervisorPeriod,
+    required this.pricePeriod,
     required this.overheadPlanned,
     required this.overheadActual,
     required this.vouchersInPeriod,
@@ -597,6 +668,8 @@ class _ProjectSpendSummary {
   final String code;
   final double itemsPlanned;
   final double itemsActual;
+  final double supervisorPeriod;
+  final double pricePeriod;
   final double overheadPlanned;
   final double overheadActual;
   final double vouchersInPeriod;
