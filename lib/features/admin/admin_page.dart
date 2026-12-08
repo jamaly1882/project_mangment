@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/constants/roles.dart';
 import 'daily_reports_page.dart';
+import '../assignment/daily_cost_pdf_page.dart';
 import 'department_users_page.dart';
 import 'districts_page.dart';
 import 'governorates_page.dart';
@@ -290,7 +291,7 @@ class _AdminPageState extends State<AdminPage> {
               icon: Icons.assessment_outlined,
               title: 'تقارير يومية',
               subtitle: 'كم صرف المشروع • كم أنجز المشروع',
-              onTap: () => _push(const DailyReportsPage()),
+              onTap: () => _push(const DailyCostProjectPage()),
             ),
             _tile(
               icon: Icons.stacked_line_chart_outlined,
