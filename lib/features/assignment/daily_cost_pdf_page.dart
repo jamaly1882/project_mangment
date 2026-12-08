@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -185,76 +186,121 @@ Future<Uint8List> buildDailyCostPdf({
   required DateTime generatedAt,
   PdfPageFormat format = PdfPageFormat.a4,
 }) async {
-  final kufi = pw.Font.ttf(
-    await rootBundle.load('assets/fonts/NotoKufiArabic-Bold.ttf'),
-  );
-  // Amiri supplies joined forms and Latin characters absent from Noto Kufi.
-  final fallback = pw.Font.ttf(
-    await rootBundle.load('assets/fonts/Amiri-Bold.ttf'),
-  );
-  final doc = pw.Document(
-    title: 'تقرير تكاليف بنود المشروع',
-    theme: pw.ThemeData.withFont(
-      base: kufi,
-      bold: kufi,
-      fontFallback: [fallback],
-    ),
-  );
+  await (_reportFont ??= (FontLoader(_reportFontFamily)
+        ..addFont(rootBundle.load('assets/fonts/NotoKufiArabic-Bold.ttf')))
+      .load());
+  const margin = 30.0;
+  final width = format.width - 2 * margin;
+  final doc = pw.Document(title: 'تقرير تكاليف بنود المشروع');
+  final content = <pw.Widget>[];
+
+  Future<void> addText(String text, {double size = 11, double indent = 0}) async {
+    // Shape Arabic with Flutter, not with the PDF library's presentation-form
+    // substitution. The PDF embeds the same shaped text for preview and print.
+    final line = await _renderReportText(text, width - indent, size);
+    content.add(pw.Padding(
+      padding: pw.EdgeInsets.only(right: indent, bottom: 3),
+      child: line,
+    ));
+  }
+
   final sorted = [...items]..sort((a, b) => _itemName(a).compareTo(_itemName(b)));
   final date = '${generatedAt.year}/${generatedAt.month.toString().padLeft(2, '0')}/${generatedAt.day.toString().padLeft(2, '0')} ${generatedAt.hour.toString().padLeft(2, '0')}:${generatedAt.minute.toString().padLeft(2, '0')}';
   final total = sorted.fold<double>(0, (sum, item) => sum + ProjectCosts.actualTotalOf(item));
+  await addText('تقرير تكاليف بنود المشروع', size: 18);
+  await addText('المشروع: $projectName');
+  await addText('تاريخ إنشاء التقرير: \u2066$date\u2069');
+  await addText('التكاليف الفعلية الحالية وقت إنشاء التقرير، وليست حركة يوم محدد.', size: 9);
+  content.add(pw.SizedBox(height: 8));
+  if (sorted.isEmpty) await addText('لا توجد بنود لهذا المشروع.');
+  for (final item in sorted) {
+    await addText(_itemName(item), size: 14);
+    final breakdown = ProjectCosts.actualBreakdownOf(item);
+    final actualLines = CostLines.fromData(item, actual: true);
+    for (final schema in CostLineSchema.ordered) {
+      final category = ProjectCosts.categories.firstWhere(
+        (category) => category.key == schema.kind.categoryKey,
+      );
+      final amount = ProjectCosts.formatMoney(breakdown[category.key] ?? 0);
+      await addText('${category.shortLabel}: $amount');
+      for (final line in actualLines[schema.kind]) {
+        if (line[CostLineSchema.excludedKey] == true) continue;
+        final details = schema.fields
+            .where((field) => field.key != schema.titleKey && line[field.key] != null)
+            .map((field) => '${field.label.replaceAll('*', '').trim()}: ${line[field.key]}')
+            .join('، ');
+        final cost = ProjectCosts.formatMoney(schema.costOf(line));
+        await addText(
+          [schema.describe(line), if (details.isNotEmpty) details, 'التكلفة: $cost'].join(' — '),
+          size: 9,
+          indent: 12,
+        );
+      }
+    }
+    await addText('إجمالي البند: ${ProjectCosts.formatMoney(ProjectCosts.actualTotalOf(item))}');
+    content.add(pw.Divider());
+  }
+  await addText('إجمالي تكاليف البنود الفعلية: ${ProjectCosts.formatMoney(total)}', size: 13);
   doc.addPage(pw.MultiPage(
     pageFormat: format,
     maxPages: 1000,
-    textDirection: pw.TextDirection.rtl,
-    margin: const pw.EdgeInsets.all(30),
-    build: (context) => [
-      pw.Text('تقرير تكاليف بنود المشروع', style: pw.TextStyle(font: kufi, fontSize: 18)),
-      pw.SizedBox(height: 8),
-      pw.Text('المشروع: $projectName'),
-      pw.Text('تاريخ إنشاء التقرير: $date'),
-      pw.Text('التكاليف الفعلية الحالية وقت إنشاء التقرير، وليست حركة يوم محدد.', style: const pw.TextStyle(fontSize: 9)),
-      pw.SizedBox(height: 12),
-      if (sorted.isEmpty) pw.Text('لا توجد بنود لهذا المشروع.'),
-      for (final item in sorted) ...[
-        pw.Header(level: 2, text: _itemName(item)),
-        for (final category in ProjectCosts.categories)
-          ..._categoryWidgets(item, category),
-        pw.Text('إجمالي البند: ${ProjectCosts.formatMoney(ProjectCosts.actualTotalOf(item))}', style: pw.TextStyle(font: kufi)),
-        pw.Divider(),
-      ],
-      pw.SizedBox(height: 10),
-      pw.Text('إجمالي تكاليف البنود الفعلية: ${ProjectCosts.formatMoney(total)}', style: pw.TextStyle(font: kufi, fontSize: 13)),
-    ],
+    margin: const pw.EdgeInsets.all(margin),
+    build: (_) => content,
   ));
   return doc.save();
+}
+
+const _reportFontFamily = 'DailyCostReportKufi';
+Future<void>? _reportFont;
+
+Future<pw.Widget> _renderReportText(String text, double width, double size) async {
+  const scale = 3.0; // 216 dpi at PDF point size.
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: TextStyle(
+        color: Colors.black,
+        fontFamily: _reportFontFamily,
+        fontFamilyFallback: const ['Roboto'],
+        fontSize: size,
+      ),
+    ),
+    textAlign: TextAlign.right,
+    textDirection: TextDirection.rtl,
+  );
+  try {
+    painter.layout(maxWidth: width);
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder)..scale(scale);
+    painter.paint(canvas, ui.Offset.zero);
+    final picture = recorder.endRecording();
+    try {
+      final image = await picture.toImage(
+        (painter.width * scale).ceil(),
+        (painter.height * scale).ceil(),
+      );
+      try {
+        final png = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+        return pw.Align(
+          alignment: pw.Alignment.centerRight,
+          child: pw.Image(
+            pw.MemoryImage(png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes)),
+            width: painter.width,
+            height: painter.height,
+          ),
+        );
+      } finally {
+        image.dispose();
+      }
+    } finally {
+      picture.dispose();
+    }
+  } finally {
+    painter.dispose();
+  }
 }
 
 String _itemName(Map<String, dynamic> item) {
   final name = (item['itemDefinitionName'] ?? item['name'] ?? '').toString().trim();
   return name.isEmpty ? 'بند بدون اسم' : name;
-}
-
-List<pw.Widget> _categoryWidgets(Map<String, dynamic> item, CostCategory category) {
-  final schema = CostLineSchema.ordered.firstWhere((s) => s.kind.categoryKey == category.key);
-  final lines = CostLines.fromData(item, actual: true)[schema.kind];
-  return [
-    pw.Padding(
-      padding: const pw.EdgeInsets.symmetric(vertical: 3),
-      child: pw.Row(children: [
-        pw.Expanded(child: pw.Text(category.shortLabel)),
-        pw.Text(ProjectCosts.formatMoney(ProjectCosts.actualBreakdownOf(item)[category.key] ?? 0)),
-      ]),
-    ),
-    for (final line in lines.where((line) => line[CostLineSchema.excludedKey] != true))
-      pw.Padding(
-        padding: const pw.EdgeInsets.only(right: 12, bottom: 4),
-        child: pw.Text(
-          '${schema.describe(line)} — '
-          '${schema.fields.where((field) => field.key != schema.titleKey && line[field.key] != null).map((field) => '${field.label.replaceAll('*', '').trim()}: ${line[field.key]}').join('، ')}'
-          ' — التكلفة: ${ProjectCosts.formatMoney(schema.costOf(line))}',
-          style: const pw.TextStyle(fontSize: 9),
-        ),
-      ),
-  ];
 }
