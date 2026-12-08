@@ -566,12 +566,19 @@ void main() {
             name: 'حفر',
             allowedAmount: 6000,
             spentAmount: 4000,
+            categoryKey: 'raw_materials',
           ),
         ],
       );
-      expect(priced.validateExpense(amount: 2000, lineId: 'item1'), isNull);
-      expect(priced.validateExpense(amount: 2500, lineId: 'item1'), isNotNull);
-      expect(priced.validateExpense(amount: 6500), isNotNull);
+      String? validate(double amount, {String? item = 'item1',
+          String? category = 'raw_materials'}) => priced.validateExpense(
+            amount: amount, lineId: item, categoryKey: category);
+      expect(validate(2000), isNull);
+      expect(validate(2000.01), isNotNull);
+      expect(validate(1, item: null), isNotNull);
+      expect(validate(1, item: 'another-project-item'), isNotNull);
+      expect(validate(1, category: null), isNotNull);
+      expect(validate(1, category: 'non_raw_materials'), isNotNull);
     });
   });
 }

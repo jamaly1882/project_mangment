@@ -69,6 +69,8 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
   String _selectedCashAccountCode = '';
   ProjectPricingSummary? _pricingSummary;
   String _selectedPricingItemId = '';
+  String _selectedPricingCategory = '';
+  int _contextRequest = 0;
 
   bool get _isEditing => widget.voucher != null;
 
@@ -102,6 +104,9 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
       _applyTax = voucher.taxRate > 0;
       _selectedCashAccountCode = voucher.cashAccountCode;
       _selectedPricingItemId = voucher.pricingItemId;
+      if (ProjectPricingSummary.materialCategories.containsKey(voucher.pricingCategoryKey)) {
+        _selectedPricingCategory = voucher.pricingCategoryKey;
+      }
     }
 
     if (_projectId.isNotEmpty) {
@@ -110,9 +115,11 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
   }
 
   Future<void> _loadProjectFinanceContext(String projectId) async {
+    final request = ++_contextRequest;
     final pid = projectId.trim();
     if (pid.isEmpty) {
       setState(() {
+        _loadingContext = false;
         _taxRate = 0;
         _projectCashAccounts = const <ProjectCashAccount>[];
         _pricingSummary = null;
@@ -122,10 +129,17 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
       return;
     }
 
-    setState(() => _loadingContext = true);
+    setState(() {
+      _loadingContext = true;
+      _pricingSummary = null;
+      _projectCashAccounts = const [];
+    });
     try {
       final tax = await _service.loadProjectTaxRate(pid);
-      final cashAccs = await _service.loadProjectCashAccounts(projectId: pid);
+      final isPayment = widget.kind == VoucherKind.payment;
+      final cashAccs = isPayment
+          ? [await _service.ensureProjectCashBox(pid)]
+          : await _service.loadProjectCashAccounts(projectId: pid);
       final pricing = widget.kind == VoucherKind.payment
           ? await _service.loadProjectPricingSummary(
               pid,
@@ -133,14 +147,16 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
             )
           : null;
 
-      if (!mounted) return;
+      if (!mounted || request != _contextRequest) return;
       setState(() {
         _taxRate = tax > 0 ? tax : (widget.voucher?.taxRate ?? 0);
         if (widget.voucher == null) {
           _applyTax = _taxRate > 0;
         }
         _projectCashAccounts = cashAccs;
-        if (_selectedCashAccountCode.isNotEmpty &&
+        if (isPayment) {
+          _selectedCashAccountCode = cashAccs.single.accountCode;
+        } else if (_selectedCashAccountCode.isNotEmpty &&
             !cashAccs.any((a) => a.accountCode == _selectedCashAccountCode)) {
           _selectedCashAccountCode = '';
         }
@@ -153,7 +169,9 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
         _loadingContext = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _loadingContext = false);
+      if (mounted && request == _contextRequest) {
+        setState(() => _loadingContext = false);
+      }
     }
   }
 
@@ -200,7 +218,8 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
       final String? pricingError = _pricingSummary?.validateExpense(
         amount: breakdown.totalAmount,
         lineId: _selectedPricingItemId,
-      );
+        categoryKey: _selectedPricingCategory,
+      ) ?? (_pricingSummary == null ? 'تعذر تحميل تكاليف المشروع. أعد المحاولة.' : null);
       if (pricingError != null) {
         AppWidgets.showWarning(context, pricingError);
         return;
@@ -223,7 +242,8 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
     ProjectPricingLine? selectedPricingLine;
     if (_selectedPricingItemId.isNotEmpty && _pricingSummary != null) {
       for (final ProjectPricingLine line in _pricingSummary!.lines) {
-        if (line.id == _selectedPricingItemId) {
+        if (line.id == _selectedPricingItemId &&
+            line.categoryKey == _selectedPricingCategory) {
           selectedPricingLine = line;
           break;
         }
@@ -487,7 +507,8 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
                     prefixIcon: Icon(Icons.savings_outlined),
                   ),
                   items: <DropdownMenuItem<String>>[
-                    const DropdownMenuItem<String>(
+                    if (widget.kind == VoucherKind.receipt)
+                      const DropdownMenuItem<String>(
                       value: '',
                       child: Text('1000 — الصندوق الرئيسي (النقدية)'),
                     ),
@@ -497,7 +518,7 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
                         child: Text(acc.label),
                       ),
                   ],
-                  onChanged: _saving
+                  onChanged: _saving || widget.kind == VoucherKind.payment
                       ? null
                       : (v) => setState(
                           () => _selectedCashAccountCode = v ?? ''),
@@ -606,6 +627,7 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
                     _projectName = name;
                     _selectedCashAccountCode = '';
                     _selectedPricingItemId = '';
+                    _selectedPricingCategory = '';
                   });
                   _loadProjectFinanceContext(id);
                 },
@@ -676,7 +698,14 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
     }
 
     final summary = _pricingSummary;
-    if (summary == null) return const SizedBox.shrink();
+    if (summary == null) {
+      return TextButton(
+        onPressed: () => _loadProjectFinanceContext(_projectId),
+        child: const Text('تعذر تحميل التكاليف — إعادة المحاولة'),
+      );
+    }
+    final itemNames = {for (final line in summary.lines) line.id: line.name};
+    final selectedLines = summary.lines.where((line) => line.id == _selectedPricingItemId);
 
     if (!summary.hasPricing) {
       return AppCard(
@@ -717,54 +746,41 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
             ],
           ),
           AppSpacing.verticalSm,
-          AccountingInfoRow(
-            label: 'إجمالي التسعيرة المعتمدة',
-            value: formatMoneyWithCurrency(summary.totalAllowed),
-            icon: Icons.assignment_outlined,
+          DropdownButtonFormField<String>(
+            key: ValueKey('pricing-item-$_selectedPricingItemId'),
+            initialValue: _selectedPricingItemId.isEmpty ? null : _selectedPricingItemId,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'بند المشروع *'),
+            items: [
+              for (final item in itemNames.entries)
+                DropdownMenuItem(value: item.key, child: Text(item.value, overflow: TextOverflow.ellipsis)),
+            ],
+            validator: (value) => value == null ? 'اختر بند المشروع' : null,
+            onChanged: _saving ? null : (value) => setState(() {
+              _selectedPricingItemId = value ?? '';
+              _selectedPricingCategory = '';
+            }),
           ),
-          AccountingInfoRow(
-            label: 'المنصرف سابقًا في السندات',
-            value: formatMoneyWithCurrency(summary.totalSpent),
-            icon: Icons.payments_outlined,
+          AppSpacing.verticalSm,
+          DropdownButtonFormField<String>(
+            key: ValueKey('pricing-category-$_selectedPricingItemId-$_selectedPricingCategory'),
+            initialValue: _selectedPricingCategory.isEmpty ? null : _selectedPricingCategory,
+            decoration: const InputDecoration(labelText: 'نوع الصرف *'),
+            items: [
+              for (final entry in ProjectPricingSummary.materialCategories.entries)
+                DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+            ],
+            validator: (value) => value == null ? 'حدد نوع الصرف' : null,
+            onChanged: _saving || _selectedPricingItemId.isEmpty ? null :
+                (value) => setState(() => _selectedPricingCategory = value ?? ''),
           ),
-          AccountingInfoRow(
-            label: 'المتبقي المسموح به',
-            value: formatMoneyWithCurrency(summary.totalRemaining),
-            icon: Icons.verified_outlined,
-            valueColor: summary.totalRemaining > 0
-                ? AppColors.success
-                : AppColors.danger,
-          ),
-          if (summary.lines.isNotEmpty) ...<Widget>[
-            AppSpacing.verticalSm,
-            DropdownButtonFormField<String>(
-              key: ValueKey<String>(
-                  'voucher-pricing-$_selectedPricingItemId'),
-              initialValue: _selectedPricingItemId,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'ربط المصروف ببند في التسعيرة (اختياري)',
-                prefixIcon: Icon(Icons.list_alt_outlined),
+          for (final line in selectedLines)
+            if (line.categoryKey == _selectedPricingCategory)
+              AccountingInfoRow(
+                label: 'المتبقي المسموح للبند والنوع',
+                value: formatMoneyWithCurrency(line.remainingAmount),
+                icon: Icons.verified_outlined,
               ),
-              items: <DropdownMenuItem<String>>[
-                const DropdownMenuItem<String>(
-                  value: '',
-                  child: Text('على مستوى إجمالي تسعيرة المشروع'),
-                ),
-                for (final ProjectPricingLine line in summary.lines)
-                  DropdownMenuItem<String>(
-                    value: line.id,
-                    child: Text(
-                      '${line.name} (متبقي: ${formatMoney(line.remainingAmount, decimals: 0)})',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-              ],
-              onChanged: _saving
-                  ? null
-                  : (v) => setState(() => _selectedPricingItemId = v ?? ''),
-            ),
-          ],
         ],
       ),
     );
