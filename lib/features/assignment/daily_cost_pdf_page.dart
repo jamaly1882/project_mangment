@@ -192,29 +192,28 @@ Future<Uint8List> buildDailyCostPdf({
   const margin = 30.0;
   final width = format.width - 2 * margin;
   final doc = pw.Document(title: 'تقرير تكاليف بنود المشروع');
-  final content = <pw.Widget>[];
+  final content = <Future<pw.Widget>>[];
 
-  Future<void> addText(String text, {double size = 11, double indent = 0}) async {
-    // Shape Arabic with Flutter, not with the PDF library's presentation-form
-    // substitution. The PDF embeds the same shaped text for preview and print.
-    final line = await _renderReportText(text, width - indent, size);
-    content.add(pw.Padding(
+  void addText(String text, {double size = 11, double indent = 0}) {
+    // Start rasterizing lines immediately instead of serially waiting for every
+    // canvas readback. Large projects can contain hundreds of report lines.
+    content.add(_renderReportText(text, width - indent, size).then((line) => pw.Padding(
       padding: pw.EdgeInsets.only(right: indent, bottom: 3),
       child: line,
-    ));
+    )));
   }
 
   final sorted = [...items]..sort((a, b) => _itemName(a).compareTo(_itemName(b)));
   final date = '${generatedAt.year}/${generatedAt.month.toString().padLeft(2, '0')}/${generatedAt.day.toString().padLeft(2, '0')} ${generatedAt.hour.toString().padLeft(2, '0')}:${generatedAt.minute.toString().padLeft(2, '0')}';
   final total = sorted.fold<double>(0, (sum, item) => sum + ProjectCosts.actualTotalOf(item));
-  await addText('تقرير تكاليف بنود المشروع', size: 18);
-  await addText('المشروع: $projectName');
-  await addText('تاريخ إنشاء التقرير: \u2066$date\u2069');
-  await addText('التكاليف الفعلية الحالية وقت إنشاء التقرير، وليست حركة يوم محدد.', size: 9);
-  content.add(pw.SizedBox(height: 8));
-  if (sorted.isEmpty) await addText('لا توجد بنود لهذا المشروع.');
+  addText('تقرير تكاليف بنود المشروع', size: 18);
+  addText('المشروع: $projectName');
+  addText('تاريخ إنشاء التقرير: \u2066$date\u2069');
+  addText('التكاليف الفعلية الحالية وقت إنشاء التقرير، وليست حركة يوم محدد.', size: 9);
+  content.add(Future.value(pw.SizedBox(height: 8)));
+  if (sorted.isEmpty) addText('لا توجد بنود لهذا المشروع.');
   for (final item in sorted) {
-    await addText(_itemName(item), size: 14);
+    addText(_itemName(item), size: 14);
     final breakdown = ProjectCosts.actualBreakdownOf(item);
     final actualLines = CostLines.fromData(item, actual: true);
     for (final schema in CostLineSchema.ordered) {
@@ -222,7 +221,7 @@ Future<Uint8List> buildDailyCostPdf({
         (category) => category.key == schema.kind.categoryKey,
       );
       final amount = ProjectCosts.formatMoney(breakdown[category.key] ?? 0);
-      await addText('${category.shortLabel}: $amount');
+      addText('${category.shortLabel}: $amount');
       for (final line in actualLines[schema.kind]) {
         if (line[CostLineSchema.excludedKey] == true) continue;
         final details = schema.fields
@@ -230,22 +229,23 @@ Future<Uint8List> buildDailyCostPdf({
             .map((field) => '${field.label.replaceAll('*', '').trim()}: ${line[field.key]}')
             .join('، ');
         final cost = ProjectCosts.formatMoney(schema.costOf(line));
-        await addText(
+        addText(
           [schema.describe(line), if (details.isNotEmpty) details, 'التكلفة: $cost'].join(' — '),
           size: 9,
           indent: 12,
         );
       }
     }
-    await addText('إجمالي البند: ${ProjectCosts.formatMoney(ProjectCosts.actualTotalOf(item))}');
-    content.add(pw.Divider());
+    addText('إجمالي البند: ${ProjectCosts.formatMoney(ProjectCosts.actualTotalOf(item))}');
+    content.add(Future.value(pw.Divider()));
   }
-  await addText('إجمالي تكاليف البنود الفعلية: ${ProjectCosts.formatMoney(total)}', size: 13);
+  addText('إجمالي تكاليف البنود الفعلية: ${ProjectCosts.formatMoney(total)}', size: 13);
+  final resolvedContent = await Future.wait(content);
   doc.addPage(pw.MultiPage(
     pageFormat: format,
     maxPages: 1000,
     margin: const pw.EdgeInsets.all(margin),
-    build: (_) => content,
+    build: (_) => resolvedContent,
   ));
   return doc.save();
 }
