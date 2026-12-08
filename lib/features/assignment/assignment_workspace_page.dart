@@ -3,9 +3,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../admin/daily_reports_page.dart';
 import '../admin/issues_page.dart';
 import 'assignment_details_page.dart';
+import 'daily_cost_pdf_page.dart';
 import 'project_site_photos_page.dart';
 import 'supervisor_need_responses_page.dart';
 
@@ -979,9 +979,9 @@ class _SupervisorMenuBar extends StatelessWidget {
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => DailyReportsPage(
+                      builder: (_) => DailyCostProjectPage(
                         projectIds: projectIds,
-                        showSupervisorCosts: true,
+                        supervisorMode: true,
                       ),
                     ),
                   ),
