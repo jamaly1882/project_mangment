@@ -5,112 +5,355 @@ import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-/// Builds a printable, landscape daily-site report with spreadsheet-like tables.
-Future<Uint8List> buildDailySiteReportPdf(Map<String, dynamic> data, String reportId) async {
-  final regular = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoKufiArabic-Regular.ttf'));
-  final bold = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoKufiArabic-Bold.ttf'));
-  final theme = pw.ThemeData.withFont(base: regular, bold: bold);
+import '../../core/utils/arabic_pdf.dart';
+
+const _borderColor = PdfColor.fromInt(0xff596579);
+const _gridColor = PdfColor.fromInt(0xff87919e);
+const _blue = PdfColor.fromInt(0xffdbe3f3);
+const _green = PdfColor.fromInt(0xffc8dda8);
+const _beige = PdfColor.fromInt(0xfffff2cc);
+
+/// Builds a printable, landscape daily-site report with Arabic RTL tables.
+Future<Uint8List> buildDailySiteReportPdf(
+  Map<String, dynamic> data,
+  String reportId,
+) async {
+  final fonts = await ArabicPdfFonts.load();
   final doc = pw.Document(title: 'نموذج تقرير الموقع اليومي');
   final date = _dateText(data['reportDate']);
   final workers = _rows(data['workers']);
   final equipment = _rows(data['equipment']);
   final materials = _rows(data['materials']);
   final photos = await _loadPhotos(data['photoUrls']);
-  const border = PdfColor.fromInt(0xff596579);
-  const blue = PdfColor.fromInt(0xffdbe3f3);
-  const green = PdfColor.fromInt(0xffc8dda8);
-  const beige = PdfColor.fromInt(0xfffff2cc);
+  final shortId = cleanArabicPdfText(
+    reportId.length > 8 ? reportId.substring(0, 8) : reportId,
+    placeholder: '—',
+  );
 
-  pw.Widget cell(String value, {bool boldText = false, PdfColor? color, double size = 8}) => pw.Container(
-    alignment: pw.Alignment.center,
-    padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 5),
-    color: color,
-    child: pw.Text(value, textAlign: pw.TextAlign.center, style: pw.TextStyle(fontSize: size, fontWeight: boldText ? pw.FontWeight.bold : pw.FontWeight.normal)),
-  );
-  pw.Widget section(String title, List<String> headers, List<List<String>> rows, PdfColor color) => pw.Column(
-    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-    children: [
-      pw.Container(color: color, padding: const pw.EdgeInsets.all(6), child: pw.Text(title, textAlign: pw.TextAlign.right, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
-      pw.Table(
-        border: pw.TableBorder.all(color: border, width: .6),
-        defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
-        children: [
-          pw.TableRow(children: headers.map((value) => cell(value, boldText: true, color: blue)).toList()),
-          if (rows.isEmpty)
-            pw.TableRow(children: [cell('لا توجد بيانات مسجلة', color: PdfColors.white), ...List.generate(headers.length - 1, (_) => cell('—'))])
-          else
-            ...rows.map((row) => pw.TableRow(children: row.map((value) => cell(value)).toList())),
-        ],
-      ),
-      pw.SizedBox(height: 8),
-    ],
-  );
+  pw.Widget cell(
+    dynamic value, {
+    bool isBold = false,
+    double size = 9,
+    pw.TextAlign align = pw.TextAlign.center,
+  }) =>
+      pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        child: fonts.text(
+          value,
+          size: size,
+          isBold: isBold,
+          align: align,
+          placeholder: '—',
+        ),
+      );
+
+  pw.Widget infoLabel(String value) => pw.Container(
+        color: _blue,
+        padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        child: fonts.text(
+          value,
+          size: 9,
+          isBold: true,
+          align: pw.TextAlign.center,
+        ),
+      );
+
+  pw.Widget sectionBar(String title, PdfColor color) => pw.Container(
+        width: double.infinity,
+        color: color,
+        padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+        child: fonts.text(title, size: 10, isBold: true),
+      );
+
+  pw.Widget textBox(dynamic value, {String placeholder = '—'}) => pw.Container(
+        width: double.infinity,
+        constraints: const pw.BoxConstraints(minHeight: 32),
+        padding: const pw.EdgeInsets.all(7),
+        decoration: pw.BoxDecoration(
+          border: pw.Border.all(color: _gridColor, width: .6),
+        ),
+        child: fonts.text(value, size: 9.5, placeholder: placeholder),
+      );
+
+  pw.Widget section(
+    String title,
+    List<String> headers,
+    List<List<String>> rows,
+    PdfColor color, {
+    required List<pw.TableColumnWidth> widths,
+  }) {
+    final effectiveRows = rows.isEmpty
+        ? <List<String>>[
+            <String>[
+              '—',
+              'لا توجد بيانات مسجلة',
+              ...List<String>.filled(headers.length - 2, '—'),
+            ],
+          ]
+        : rows;
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        sectionBar(title, color),
+        pw.Table(
+          border: pw.TableBorder.all(color: _gridColor, width: .6),
+          // pw.Table يبدأ من اليسار؛ العكس يجعل «م» والأسماء في الجهة اليمنى.
+          columnWidths: rtlTableColumnWidths(widths),
+          defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+          children: [
+            pw.TableRow(
+              decoration: const pw.BoxDecoration(color: _blue),
+              children: rtlTableColumns(<pw.Widget>[
+                for (final header in headers)
+                  cell(header, isBold: true, size: 9),
+              ]),
+            ),
+            for (final row in effectiveRows)
+              pw.TableRow(
+                children: rtlTableColumns(<pw.Widget>[
+                  for (var column = 0; column < headers.length; column++)
+                    cell(
+                      column < row.length ? row[column] : '—',
+                      align: column == 1
+                          ? pw.TextAlign.right
+                          : pw.TextAlign.center,
+                    ),
+                ]),
+              ),
+          ],
+        ),
+        pw.SizedBox(height: 8),
+      ],
+    );
+  }
+
+  pw.Widget signatureBox(String title) => pw.Container(
+        height: 52,
+        padding: const pw.EdgeInsets.all(7),
+        decoration: pw.BoxDecoration(
+          border: pw.Border.all(color: _gridColor, width: .6),
+        ),
+        child: pw.Column(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            fonts.text(title, size: 9, isBold: true, align: pw.TextAlign.center),
+            pw.Divider(height: 1, thickness: .5, color: _gridColor),
+            fonts.text(
+              'الاسم والتوقيع',
+              size: 8,
+              align: pw.TextAlign.center,
+              color: ArabicPdfFonts.mutedColor,
+              lineSpacing: 0,
+            ),
+          ],
+        ),
+      );
 
   doc.addPage(pw.MultiPage(
     pageFormat: PdfPageFormat.a4.landscape,
-    theme: theme,
+    textDirection: pw.TextDirection.rtl,
+    theme: fonts.theme,
     margin: const pw.EdgeInsets.all(22),
     maxPages: 100,
+    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+    footer: fonts.pageFooter,
     build: (_) => [
       pw.Container(
-        decoration: pw.BoxDecoration(border: pw.Border.all(color: border, width: 1)),
+        decoration: pw.BoxDecoration(
+          border: pw.Border.all(color: _borderColor, width: 1),
+        ),
         padding: const pw.EdgeInsets.all(10),
-        child: pw.Column(children: [
-          pw.Text('نموذج تقرير الموقع اليومي', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
-          pw.SizedBox(height: 3),
-          pw.Text('بيان الأعمال والعمالة والمعدات والمواد والصور الميدانية', style: const pw.TextStyle(fontSize: 9)),
-          pw.SizedBox(height: 8),
-          pw.Table(
-            border: pw.TableBorder.all(color: border, width: .6),
-            children: [
-              pw.TableRow(children: [cell('اسم المشروع', boldText: true, color: blue), cell((data['projectName'] ?? '—').toString()), cell('التاريخ', boldText: true, color: blue), cell(date), cell('رقم التقرير', boldText: true, color: blue), cell(reportId.length > 8 ? reportId.substring(0, 8) : reportId)]),
-              pw.TableRow(children: [cell('ملخص الأعمال', boldText: true, color: blue), pw.Container(padding: const pw.EdgeInsets.all(6), child: pw.Text((data['workDescription'] ?? '—').toString(), style: const pw.TextStyle(fontSize: 8)),), ...List.generate(4, (_) => cell(''))]),
-            ],
-          ),
-        ]),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            fonts.text(
+              'نموذج تقرير الموقع اليومي',
+              size: 17,
+              isBold: true,
+              align: pw.TextAlign.center,
+            ),
+            pw.SizedBox(height: 3),
+            fonts.text(
+              'بيان الأعمال والعمالة والمعدات والمواد والصور الميدانية',
+              size: 9,
+              align: pw.TextAlign.center,
+              color: ArabicPdfFonts.mutedColor,
+            ),
+            pw.SizedBox(height: 8),
+            pw.Table(
+              border: pw.TableBorder.all(color: _gridColor, width: .6),
+              columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
+                pw.FlexColumnWidth(13),
+                pw.FlexColumnWidth(27),
+                pw.FlexColumnWidth(10),
+                pw.FlexColumnWidth(20),
+                pw.FlexColumnWidth(12),
+                pw.FlexColumnWidth(18),
+              ]),
+              defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+              children: [
+                pw.TableRow(
+                  children: rtlTableColumns(<pw.Widget>[
+                    infoLabel('اسم المشروع'),
+                    cell(data['projectName'], align: pw.TextAlign.right),
+                    infoLabel('التاريخ'),
+                    cell(date),
+                    infoLabel('رقم التقرير'),
+                    cell(shortId),
+                  ]),
+                ),
+              ],
+            ),
+            pw.SizedBox(height: 6),
+            sectionBar('ملخص الأعمال', _blue),
+            textBox(data['workDescription']),
+          ],
+        ),
       ),
       pw.SizedBox(height: 8),
-      section('بيان العمالة وساعات العمل في الموقع', ['م', 'اسم العامل', 'المهنة / الصفة', 'ساعات العمل', 'الحضور'], [for (var i = 0; i < workers.length; i++) ['${i + 1}', _text(workers[i]['name']), _text(workers[i]['detail']), _text(workers[i]['amount']), workers[i]['present'] == false ? 'غائب' : 'حاضر']], green),
-      section('بيان الآليات والمعدات', ['م', 'اسم المعدة', 'العدد', 'ساعات التشغيل'], [for (var i = 0; i < equipment.length; i++) ['${i + 1}', _text(equipment[i]['name']), _text(equipment[i]['detail']), _text(equipment[i]['amount'])]], beige),
-      section('بيان المواد الواردة والمستخدمة', ['م', 'البيان', 'الوحدة', 'الكمية'], [for (var i = 0; i < materials.length; i++) ['${i + 1}', _text(materials[i]['name']), _text(materials[i]['detail']), _text(materials[i]['amount'])]], green),
-      section('ملاحظات واعتمادات', ['الملاحظات'], [[(data['notes'] ?? 'لا توجد ملاحظات').toString()]], blue),
+      section(
+        'بيان العمالة وساعات العمل في الموقع',
+        const ['م', 'اسم العامل', 'المهنة / الصفة', 'ساعات العمل', 'الحضور'],
+        [
+          for (var i = 0; i < workers.length; i++)
+            [
+              '${i + 1}',
+              _text(workers[i]['name']),
+              _text(workers[i]['detail']),
+              _text(workers[i]['amount']),
+              workers[i]['present'] == false ? 'غائب' : 'حاضر',
+            ],
+        ],
+        _green,
+        widths: const <pw.TableColumnWidth>[
+          pw.FlexColumnWidth(6),
+          pw.FlexColumnWidth(32),
+          pw.FlexColumnWidth(32),
+          pw.FlexColumnWidth(15),
+          pw.FlexColumnWidth(15),
+        ],
+      ),
+      section(
+        'بيان الآليات والمعدات',
+        const ['م', 'اسم المعدة', 'العدد', 'ساعات التشغيل'],
+        [
+          for (var i = 0; i < equipment.length; i++)
+            [
+              '${i + 1}',
+              _text(equipment[i]['name']),
+              _text(equipment[i]['detail']),
+              _text(equipment[i]['amount']),
+            ],
+        ],
+        _beige,
+        widths: const <pw.TableColumnWidth>[
+          pw.FlexColumnWidth(6),
+          pw.FlexColumnWidth(46),
+          pw.FlexColumnWidth(22),
+          pw.FlexColumnWidth(26),
+        ],
+      ),
+      section(
+        'بيان المواد الواردة والمستخدمة',
+        const ['م', 'البيان', 'الوحدة', 'الكمية'],
+        [
+          for (var i = 0; i < materials.length; i++)
+            [
+              '${i + 1}',
+              _text(materials[i]['name']),
+              _text(materials[i]['detail']),
+              _text(materials[i]['amount']),
+            ],
+        ],
+        _green,
+        widths: const <pw.TableColumnWidth>[
+          pw.FlexColumnWidth(6),
+          pw.FlexColumnWidth(50),
+          pw.FlexColumnWidth(20),
+          pw.FlexColumnWidth(24),
+        ],
+      ),
+      pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        children: [
+          sectionBar('ملاحظات واعتمادات', _blue),
+          textBox(data['notes'], placeholder: 'لا توجد ملاحظات'),
+          pw.SizedBox(height: 8),
+        ],
+      ),
       if (photos.isNotEmpty) ...[
-        pw.Container(color: blue, padding: const pw.EdgeInsets.all(6), child: pw.Text('صور فوتوغرافية توضح الأعمال المنفذة في الموقع', textAlign: pw.TextAlign.right, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10))),
+        sectionBar(
+          'صور فوتوغرافية توضح الأعمال المنفذة في الموقع',
+          _blue,
+        ),
         pw.SizedBox(height: 6),
-        pw.Wrap(spacing: 8, runSpacing: 8, children: photos.map((bytes) => pw.Container(width: 240, height: 145, decoration: pw.BoxDecoration(border: pw.Border.all(color: border)), child: pw.Image(pw.MemoryImage(bytes), fit: pw.BoxFit.cover))).toList()),
+        pw.Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: photos
+              .map((bytes) => pw.Container(
+                    width: 240,
+                    height: 145,
+                    decoration: pw.BoxDecoration(
+                      border: pw.Border.all(color: _borderColor, width: .6),
+                    ),
+                    child: pw.Image(
+                      pw.MemoryImage(bytes),
+                      fit: pw.BoxFit.cover,
+                    ),
+                  ))
+              .toList(),
+        ),
+        pw.SizedBox(height: 10),
       ],
-      pw.SizedBox(height: 10),
-      pw.Row(children: [pw.Expanded(child: cell('إعداد مشرف الموقع: ____________________')), pw.SizedBox(width: 10), pw.Expanded(child: cell('اعتماد مدير المشروع: ____________________'))]),
+      pw.Row(
+        children: [
+          pw.Expanded(child: signatureBox('إعداد مشرف الموقع')),
+          pw.SizedBox(width: 10),
+          pw.Expanded(child: signatureBox('اعتماد مدير المشروع')),
+        ],
+      ),
     ],
   ));
   return doc.save();
 }
 
 List<Map<String, dynamic>> _rows(dynamic value) => value is List
-    ? value.whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList()
+    ? value
+        .whereType<Map>()
+        .map((row) => Map<String, dynamic>.from(row))
+        .toList()
     : <Map<String, dynamic>>[];
 
-String _text(dynamic value) {
-  final result = (value ?? '').toString().trim();
-  return result.isEmpty ? '—' : result;
-}
+String _text(dynamic value) => cleanArabicPdfText(value, placeholder: '—');
 
 String _dateText(dynamic value) {
   DateTime? date;
   if (value is Timestamp) date = value.toDate();
   if (value is DateTime) date = value;
   if (value is String) date = DateTime.tryParse(value);
-  if (date == null) return '—';
-  return '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')}';
+  return date == null ? '—' : formatPdfDate(date);
 }
 
 Future<List<Uint8List>> _loadPhotos(dynamic value) async {
-  if (value is! List) return [];
+  if (value is! List) return <Uint8List>[];
   final result = <Uint8List>[];
-  for (final url in value) {
+  for (final entry in value) {
     try {
-      final bytes = await NetworkAssetBundle(Uri.parse(url.toString())).load(url.toString());
-      result.add(bytes.buffer.asUint8List());
+      if (entry is Uint8List) {
+        if (entry.isNotEmpty) result.add(entry);
+        continue;
+      }
+      final url = cleanArabicPdfText(entry);
+      if (url.isEmpty) continue;
+      final uri = Uri.tryParse(url);
+      if (uri == null || !uri.hasScheme) continue;
+      final bytes = await NetworkAssetBundle(uri).load(url);
+      if (bytes.lengthInBytes > 0) {
+        result.add(
+          bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+        );
+      }
     } catch (_) {
       // A missing/unreachable photo should not prevent the report from printing.
     }

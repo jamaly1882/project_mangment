@@ -1,17 +1,15 @@
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
-import '../../core/utils/costs.dart';
+import '../../core/utils/arabic_pdf.dart';
 import '../../core/utils/cost_lines.dart';
+import '../../core/utils/costs.dart';
 import '../admin/daily_reports_page.dart';
 
 /// اختيار المشروع قبل عرض تقرير تكاليف البنود، دون إنشاء تقرير موقع يدوي.
@@ -188,312 +186,185 @@ Future<Uint8List> buildDailyCostPdf({
   required DateTime generatedAt,
   PdfPageFormat format = PdfPageFormat.a4,
 }) async {
-  if (kIsWeb) {
-    // ui.Picture.toImage/toByteData is not reliably supported by every Flutter
-    // web renderer. Use embedded PDF text in browsers instead of leaving
-    // PdfPreview waiting forever on a canvas readback.
-    _webReportFont ??= rootBundle.load('assets/fonts/NotoKufiArabic-Regular.ttf')
-        .then((data) => pw.Font.ttf(data));
-    await _webReportFont;
-  } else {
-    await (_reportFont ??= (FontLoader(_reportFontFamily)
-          ..addFont(rootBundle.load('assets/fonts/NotoKufiArabic-Bold.ttf')))
-        .load());
-  }
-  const margin = 30.0;
-  final width = format.width - 2 * margin;
+  // نص متجهي مضمّن بخط Amiri على الويب وبقية المنصات؛ لا حاجة لتحويل السطور
+  // إلى صور أو لتشكيل الحروف يدوياً لأن pdf/bidi تتولى ذلك مع TextDirection.rtl.
+  final fonts = await ArabicPdfFonts.load();
+  final name = cleanArabicPdfText(
+    projectName,
+    placeholder: 'مشروع بدون اسم',
+  );
+  final sorted = [...items]
+    ..sort((a, b) => _itemName(a).compareTo(_itemName(b)));
+  final total = sorted.fold<double>(
+    0,
+    (sum, item) => sum + ProjectCosts.actualTotalOf(item),
+  );
+  const margin = 28.0;
   final doc = pw.Document(title: 'تقرير تكاليف بنود المشروع');
-  final content = <Future<pw.Widget>>[];
 
-  void addText(String text, {double size = 11, double indent = 0}) {
-    if (kIsWeb) {
-      final font = _webReportFont!;
-      content.add(font.then((pdfFont) => pw.Padding(
-        padding: pw.EdgeInsets.only(right: indent, bottom: 3),
-        child: pw.Align(
-          alignment: pw.Alignment.centerRight,
-          child: pw.Text(
-            text,
-            textDirection: pw.TextDirection.rtl,
-            textAlign: pw.TextAlign.right,
-            style: pw.TextStyle(font: pdfFont, fontSize: size),
-          ),
-        ),
-      )));
-      return;
-    }
-    // On native renderers, retain Flutter's Arabic shaping, concurrently across
-    // all report lines so large projects don't stall the PDF preview.
-    content.add(_renderReportText(text, width - indent, size).then((line) => pw.Padding(
-      padding: pw.EdgeInsets.only(right: indent, bottom: 3),
-      child: line,
-    )));
-  }
-
-  final sorted = [...items]..sort((a, b) => _itemName(a).compareTo(_itemName(b)));
-  final date = '${generatedAt.year}/${generatedAt.month.toString().padLeft(2, '0')}/${generatedAt.day.toString().padLeft(2, '0')} ${generatedAt.hour.toString().padLeft(2, '0')}:${generatedAt.minute.toString().padLeft(2, '0')}';
-  final total = sorted.fold<double>(0, (sum, item) => sum + ProjectCosts.actualTotalOf(item));
-  addText('تقرير تكاليف بنود المشروع', size: 18);
-  addText('المشروع: $projectName');
-  addText('تاريخ إنشاء التقرير: \u2066$date\u2069');
-  addText('التكاليف الفعلية الحالية وقت إنشاء التقرير، وليست حركة يوم محدد.', size: 9);
-  content.add(Future.value(pw.SizedBox(height: 8)));
-  if (sorted.isEmpty) addText('لا توجد بنود لهذا المشروع.');
-  for (final item in sorted) {
-    addText(_itemName(item), size: 14);
-    final breakdown = ProjectCosts.actualBreakdownOf(item);
-    final actualLines = CostLines.fromData(item, actual: true);
-    content.add(_buildItemCostTable(width, breakdown, actualLines));
-    addText('إجمالي البند: ${ProjectCosts.formatMoney(ProjectCosts.actualTotalOf(item))}');
-    content.add(Future.value(pw.Divider()));
-  }
-  addText('إجمالي تكاليف البنود الفعلية: ${ProjectCosts.formatMoney(total)}', size: 13);
-  final resolvedContent = await Future.wait(content);
   doc.addPage(pw.MultiPage(
     pageFormat: format,
+    textDirection: pw.TextDirection.rtl,
+    theme: fonts.theme,
     maxPages: 1000,
     margin: const pw.EdgeInsets.all(margin),
-    build: (_) => resolvedContent,
+    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+    footer: fonts.pageFooter,
+    build: (_) => [
+      fonts.text('تقرير تكاليف بنود المشروع', size: 17, isBold: true),
+      pw.SizedBox(height: 4),
+      fonts.text('المشروع: $name', size: 11.5, isBold: true),
+      fonts.text(
+        'تاريخ إنشاء التقرير: ${formatPdfDateTime(generatedAt)}',
+        size: 10,
+      ),
+      fonts.text(
+        'التكاليف الفعلية الحالية وقت إنشاء التقرير، وليست حركة يوم محدد.',
+        size: 9,
+        color: ArabicPdfFonts.mutedColor,
+      ),
+      pw.SizedBox(height: 8),
+      if (sorted.isEmpty)
+        pw.Container(
+          padding: const pw.EdgeInsets.all(12),
+          decoration: pw.BoxDecoration(
+            border: pw.Border.all(color: _costBorderColor, width: .6),
+          ),
+          child: fonts.text(
+            'لا توجد بنود لهذا المشروع.',
+            size: 11,
+            align: pw.TextAlign.center,
+          ),
+        ),
+      for (final item in sorted) ...[
+        pw.SizedBox(height: 4),
+        fonts.text(_itemName(item), size: 13, isBold: true),
+        pw.SizedBox(height: 4),
+        _buildItemCostTable(fonts, item),
+        pw.Padding(
+          padding: const pw.EdgeInsets.only(top: 4),
+          child: fonts.text(
+            'إجمالي البند: '
+            '${ProjectCosts.formatMoney(ProjectCosts.actualTotalOf(item))}',
+            size: 10.5,
+            isBold: true,
+          ),
+        ),
+        pw.SizedBox(height: 4),
+        pw.Divider(color: _costBorderColor, thickness: .6),
+      ],
+      if (sorted.isNotEmpty) ...[
+        pw.SizedBox(height: 4),
+        pw.Container(
+          color: const PdfColor.fromInt(0xffedf1f7),
+          padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: fonts.text(
+            'إجمالي تكاليف البنود الفعلية: ${ProjectCosts.formatMoney(total)}',
+            size: 12,
+            isBold: true,
+          ),
+        ),
+      ],
+    ],
   ));
   return doc.save();
 }
 
-Future<pw.Widget> _buildItemCostTable(
-  double width,
-  Map<String, double> breakdown,
-  CostLines actualLines,
-) async {
-  final rows = <List<String>>[
-    ['التصنيف', 'البيان والتفاصيل', 'التكلفة'],
+const _costBorderColor = PdfColor.fromInt(0xff87919e);
+const _costHeaderColor = PdfColor.fromInt(0xffdbe3f3);
+const _costSummaryColor = PdfColor.fromInt(0xfff2f4f8);
+
+pw.Widget _buildItemCostTable(
+  ArabicPdfFonts fonts,
+  Map<String, dynamic> item,
+) {
+  final breakdown = ProjectCosts.actualBreakdownOf(item);
+  final actualLines = CostLines.fromData(item, actual: true);
+
+  pw.Widget cell(
+    String value, {
+    double size = 9,
+    bool isBold = false,
+  }) =>
+      pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 3.5),
+        child: fonts.text(value, size: size, isBold: isBold),
+      );
+
+  final tableRows = <pw.TableRow>[
+    pw.TableRow(
+      decoration: const pw.BoxDecoration(color: _costHeaderColor),
+      children: rtlTableColumns(<pw.Widget>[
+        cell('التصنيف', size: 9.5, isBold: true),
+        cell('البيان والتفاصيل', size: 9.5, isBold: true),
+        cell('التكلفة', size: 9.5, isBold: true),
+      ]),
+    ),
   ];
-  final categoryRows = <bool>[true];
+
   for (final schema in CostLineSchema.ordered) {
     final category = ProjectCosts.categories.firstWhere(
       (entry) => entry.key == schema.kind.categoryKey,
     );
-    rows.add([category.shortLabel, 'إجمالي التصنيف', ProjectCosts.formatMoney(breakdown[category.key] ?? 0)]);
-    categoryRows.add(true);
+    tableRows.add(pw.TableRow(
+      decoration: const pw.BoxDecoration(color: _costSummaryColor),
+      children: rtlTableColumns(<pw.Widget>[
+        cell(category.shortLabel, size: 9, isBold: true),
+        cell('إجمالي التصنيف', size: 9, isBold: true),
+        cell(
+          ProjectCosts.formatMoney(breakdown[category.key] ?? 0),
+          size: 9,
+          isBold: true,
+        ),
+      ]),
+    ));
+
     for (final line in actualLines[schema.kind]) {
       if (line[CostLineSchema.excludedKey] == true) continue;
       final details = schema.fields
-          .where((field) => field.key != schema.titleKey && line[field.key] != null)
-          .map((field) => '${field.label.replaceAll('*', '').trim()}: ${line[field.key]}')
+          .where((field) => field.key != schema.titleKey)
+          .map((field) => _costDetailEntry(field, line[field.key]))
+          .where((entry) => entry.isNotEmpty)
           .join('، ');
-      rows.add([
-        category.shortLabel,
+      final description = cleanArabicPdfText(
         [schema.describe(line), if (details.isNotEmpty) details].join(' — '),
-        ProjectCosts.formatMoney(schema.costOf(line)),
-      ]);
-      categoryRows.add(false);
+      );
+      tableRows.add(pw.TableRow(
+        children: rtlTableColumns(<pw.Widget>[
+          cell(category.shortLabel, size: 8.5),
+          cell(description, size: 8.5),
+          cell(ProjectCosts.formatMoney(schema.costOf(line)), size: 8.5),
+        ]),
+      ));
     }
   }
 
-  final tableRows = <pw.TableRow>[];
-  for (var rowIndex = 0; rowIndex < rows.length; rowIndex++) {
-    final row = rows[rowIndex];
-    final cellWidths = [width * .22, width * .58, width * .20];
-    final cells = <pw.Widget>[];
-    for (var column = 0; column < row.length; column++) {
-      final rendered = await _renderReportText(row[column], cellWidths[column] - 8, rowIndex == 0 ? 9 : 8);
-      cells.add(pw.Container(
-        width: cellWidths[column],
-        padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-        alignment: pw.Alignment.centerRight,
-        child: rendered,
-      ));
-    }
-    tableRows.add(pw.TableRow(
-      decoration: rowIndex == 0
-          ? const pw.BoxDecoration(color: PdfColor.fromInt(0xffdbe3f3))
-          : categoryRows[rowIndex]
-              ? const pw.BoxDecoration(color: PdfColor.fromInt(0xfff2f4f8))
-              : null,
-      children: cells,
-    ));
-  }
   return pw.Table(
-    border: pw.TableBorder.all(color: const PdfColor.fromInt(0xff87919e), width: .55),
-    columnWidths: {0: pw.FixedColumnWidth(width * .22), 1: pw.FixedColumnWidth(width * .58), 2: pw.FixedColumnWidth(width * .20)},
+    border: pw.TableBorder.all(color: _costBorderColor, width: .55),
+    // pw.Table يرسم الفهرس 0 يساراً؛ rtlTableColumns يجعل «التصنيف» في اليمين.
+    columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
+      pw.FlexColumnWidth(20),
+      pw.FlexColumnWidth(56),
+      pw.FlexColumnWidth(24),
+    ]),
     defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
     children: tableRows,
   );
 }
 
-const _reportFontFamily = 'DailyCostReportKufi';
-Future<void>? _reportFont;
-Future<pw.Font>? _webReportFont;
-
-final Map<String, Future<Uint8List>> _renderedReportLines = {};
-
-Future<pw.Widget> _renderReportText(String text, double width, double size) async {
-  if (kIsWeb) {
-    final font = await (_webReportFont ??= rootBundle
-        .load('assets/fonts/NotoKufiArabic-Regular.ttf')
-        .then((data) => pw.Font.ttf(data)));
-    return pw.Text(
-      _shapeArabicForPdf(text),
-      textDirection: pw.TextDirection.rtl,
-      textAlign: pw.TextAlign.right,
-      style: pw.TextStyle(font: font, fontSize: size),
-    );
-  }
-  // PdfPreview may invoke its build callback more than once (for example when
-  // switching between preview and print). Reusing the shaped raster prevents
-  // expensive Flutter canvas work from making the preview appear stuck.
-  final cacheKey = '${width.toStringAsFixed(2)}|$size|$text';
-  final png = await (_renderedReportLines[cacheKey] ??= _renderReportLinePng(text, width, size));
-  final painter = TextPainter(
-    text: TextSpan(text: text, style: TextStyle(
-      fontFamily: _reportFontFamily,
-      fontFamilyFallback: const ['Roboto'],
-      fontSize: size,
-    )),
-    textDirection: TextDirection.rtl,
-  )..layout(maxWidth: width);
-  final result = pw.Align(
-    alignment: pw.Alignment.centerRight,
-    child: pw.Image(
-      pw.MemoryImage(png),
-      width: painter.width,
-      height: painter.height,
-    ),
-  );
-  painter.dispose();
-  return result;
-}
-
-Future<Uint8List> _renderReportLinePng(String text, double width, double size) async {
-  const scale = 3.0; // 216 dpi at PDF point size.
-  final painter = TextPainter(
-    text: TextSpan(
-      text: text,
-      style: TextStyle(
-        color: Colors.black,
-        fontFamily: _reportFontFamily,
-        fontFamilyFallback: const ['Roboto'],
-        fontSize: size,
-      ),
-    ),
-    textAlign: TextAlign.right,
-    textDirection: TextDirection.rtl,
-  );
-  try {
-    painter.layout(maxWidth: width);
-    final recorder = ui.PictureRecorder();
-    final canvas = ui.Canvas(recorder)..scale(scale);
-    painter.paint(canvas, ui.Offset.zero);
-    final picture = recorder.endRecording();
-    try {
-      final image = await picture.toImage(
-        (painter.width * scale).ceil(),
-        (painter.height * scale).ceil(),
-      );
-      try {
-        final png = (await image.toByteData(format: ui.ImageByteFormat.png))!;
-        return png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
-      } finally {
-        image.dispose();
-      }
-    } finally {
-      picture.dispose();
-    }
-  } finally {
-    painter.dispose();
-  }
-}
-
-// The PDF widget renderer embeds glyphs but does not apply Arabic contextual
-// shaping. Convert common Arabic letters to their Unicode presentation forms
-// before PDF encoding (Flutter's raster renderer already shapes them itself).
-String _shapeArabicForPdf(String text) {
-  // forms are [isolated, final, initial, medial]; letters that do not join to
-  // the following letter repeat their isolated/final forms in the other slots.
-  const forms = <int, List<int>>{
-    0x0621: [0xfe80, 0xfe80, 0xfe80, 0xfe80], // ء
-    0x0622: [0xfe81, 0xfe82, 0xfe81, 0xfe82], // آ
-    0x0623: [0xfe83, 0xfe84, 0xfe83, 0xfe84], // أ
-    0x0624: [0xfe85, 0xfe86, 0xfe85, 0xfe86], // ؤ
-    0x0625: [0xfe87, 0xfe88, 0xfe87, 0xfe88], // إ
-    0x0626: [0xfe89, 0xfe8a, 0xfe8b, 0xfe8c], // ئ
-    0x0627: [0xfe8d, 0xfe8e, 0xfe8d, 0xfe8e], // ا
-    0x0628: [0xfe8f, 0xfe90, 0xfe91, 0xfe92], // ب
-    0x0629: [0xfe93, 0xfe94, 0xfe93, 0xfe94], // ة
-    0x062a: [0xfe95, 0xfe96, 0xfe97, 0xfe98], // ت
-    0x062b: [0xfe99, 0xfe9a, 0xfe9b, 0xfe9c], // ث
-    0x062c: [0xfe9d, 0xfe9e, 0xfe9f, 0xfea0], // ج
-    0x062d: [0xfea1, 0xfea2, 0xfea3, 0xfea4], // ح
-    0x062e: [0xfea5, 0xfea6, 0xfea7, 0xfea8], // خ
-    0x062f: [0xfea9, 0xfeaa, 0xfea9, 0xfeaa], // د
-    0x0630: [0xfeab, 0xfeac, 0xfeab, 0xfeac], // ذ
-    0x0631: [0xfead, 0xfeae, 0xfead, 0xfeae], // ر
-    0x0632: [0xfeaf, 0xfeb0, 0xfeaf, 0xfeb0], // ز
-    0x0633: [0xfeb1, 0xfeb2, 0xfeb3, 0xfeb4], // س
-    0x0634: [0xfeb5, 0xfeb6, 0xfeb7, 0xfeb8], // ش
-    0x0635: [0xfeb9, 0xfeba, 0xfebb, 0xfebc], // ص
-    0x0636: [0xfebd, 0xfebe, 0xfebf, 0xfec0], // ض
-    0x0637: [0xfec1, 0xfec2, 0xfec3, 0xfec4], // ط
-    0x0638: [0xfec5, 0xfec6, 0xfec7, 0xfec8], // ظ
-    0x0639: [0xfec9, 0xfeca, 0xfecb, 0xfecc], // ع
-    0x063a: [0xfecd, 0xfece, 0xfecf, 0xfed0], // غ
-    0x0641: [0xfed1, 0xfed2, 0xfed3, 0xfed4], // ف
-    0x0642: [0xfed5, 0xfed6, 0xfed7, 0xfed8], // ق
-    0x0643: [0xfed9, 0xfeda, 0xfedb, 0xfedc], // ك
-    0x0644: [0xfedd, 0xfede, 0xfedf, 0xfee0], // ل
-    0x0645: [0xfee1, 0xfee2, 0xfee3, 0xfee4], // م
-    0x0646: [0xfee5, 0xfee6, 0xfee7, 0xfee8], // ن
-    0x0647: [0xfee9, 0xfeea, 0xfeeb, 0xfeec], // ه
-    0x0648: [0xfeed, 0xfeee, 0xfeed, 0xfeee], // و
-    0x0649: [0xfeef, 0xfef0, 0xfeef, 0xfef0], // ى
-    0x064a: [0xfef1, 0xfef2, 0xfef3, 0xfef4], // ي
-    0x0671: [0xfb50, 0xfb51, 0xfb50, 0xfb51], // ٱ
-    0x0679: [0xfb66, 0xfb67, 0xfb68, 0xfb69], // ٹ
-    0x067e: [0xfb56, 0xfb57, 0xfb58, 0xfb59], // پ
-    0x0686: [0xfb7a, 0xfb7b, 0xfb7c, 0xfb7d], // چ
-    0x06a4: [0xfb6a, 0xfb6b, 0xfb6c, 0xfb6d], // ڤ
-    0x06a9: [0xfb8e, 0xfb8f, 0xfb90, 0xfb91], // ک
-    0x06af: [0xfb92, 0xfb93, 0xfb94, 0xfb95], // گ
-    0x06cc: [0xfbfc, 0xfbfd, 0xfbfe, 0xfbff], // ی
-  };
-  const rightJoining = <int>{
-    0x0622, 0x0623, 0x0624, 0x0625, 0x0627, 0x0629,
-    0x062f, 0x0630, 0x0631, 0x0632, 0x0648, 0x0649, 0x0671,
-  };
-  final runes = text.runes.toList();
-  final result = <int>[];
-  for (var i = 0; i < runes.length; i++) {
-    final rune = runes[i];
-    final letter = forms[rune];
-    if (letter == null) {
-      result.add(rune);
-      continue;
-    }
-    var joinsPrevious = false;
-    var joinsNext = false;
-    if (!rightJoining.contains(rune)) {
-      for (var previous = i - 1; previous >= 0; previous--) {
-        if (!forms.containsKey(runes[previous])) break;
-        joinsPrevious = !rightJoining.contains(runes[previous]);
-        break;
-      }
-      for (var next = i + 1; next < runes.length; next++) {
-        if (!forms.containsKey(runes[next])) break;
-        joinsNext = true;
-        break;
-      }
-    } else {
-      for (var previous = i - 1; previous >= 0; previous--) {
-        if (!forms.containsKey(runes[previous])) break;
-        joinsPrevious = !rightJoining.contains(runes[previous]);
-        break;
-      }
-    }
-    final formIndex = joinsPrevious ? (joinsNext ? 3 : 1) : (joinsNext ? 2 : 0);
-    result.add(letter[formIndex]);
-  }
-  return String.fromCharCodes(result);
+String _costDetailEntry(CostLineField field, dynamic raw) {
+  if (raw == null) return '';
+  final value = raw is num
+      ? ProjectCosts.formatNumber(raw.toDouble())
+      : cleanArabicPdfText(raw);
+  if (value.isEmpty) return '';
+  final label = cleanArabicPdfText(field.label.replaceAll('*', ''));
+  return '$label: $value';
 }
 
 String _itemName(Map<String, dynamic> item) {
-  final name = (item['itemDefinitionName'] ?? item['name'] ?? '').toString().trim();
+  final name = cleanArabicPdfText(
+    item['itemDefinitionName'] ?? item['name'],
+  );
   return name.isEmpty ? 'بند بدون اسم' : name;
 }
