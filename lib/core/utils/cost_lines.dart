@@ -654,6 +654,69 @@ class CostLineSchema {
     return ProjectCosts.nonNegative(computedCost(line));
   }
 
+  /// هل أُدخلت كمية استهلاك كاملة للسطر؟
+  ///
+  /// كل عوامل الكمية يجب أن تكون موجبة: فسطر العمالة المزروع من جدول التحليل
+  /// يبدأ بعدد ١ ومدة ٠، والمعدة بعدد ١ وكمية ٠؛ وهذه أسعار جاهزة بانتظار
+  /// إدخال المشرف وليست استهلاكاً فعلياً، كما أن إلغاء التعليم يصفّرها كلها.
+  bool hasConsumedQuantity(Map<String, dynamic> line) {
+    if (line[excludedKey] == true) return false;
+    final keys = quantityKeys;
+    if (keys.isEmpty) return false;
+    for (final key in keys) {
+      if (number(line, key) <= 0) return false;
+    }
+    return true;
+  }
+
+  /// سطر سُجّل فعلياً: كمية مستهلكة كاملة أو تكلفة يدوية/مرحّلة موجبة.
+  /// يستبعد أسطر جدول الأسعار المنسوخة بالسعر فقط وكمياتها صفر.
+  bool isRecordedActual(Map<String, dynamic> line) {
+    if (line[excludedKey] == true) return false;
+    return hasConsumedQuantity(line) || costOf(line) > 0;
+  }
+
+  /// وصف الكمية التي سجّلها المشرف مع تنبيه واضح إن لم يُعتمد سعر للسطر.
+  String describeRecordedQuantity(Map<String, dynamic> line) {
+    String n(String key) => ProjectCosts.formatNumber(number(line, key));
+    final price = number(line, priceKey);
+    final consumed = hasConsumedQuantity(line);
+    final isManual = line[manualKey] == true && line[costKey] != null;
+
+    final String formula;
+    switch (kind) {
+      case CostLineKind.rawMaterial:
+      case CostLineKind.nonRawMaterial:
+      case CostLineKind.otherExpense:
+        final unit = text(line, 'unit');
+        final qty = n('quantity') + (unit.isEmpty ? '' : ' $unit');
+        formula = isManual && !consumed
+            ? 'تكلفة مسجّلة مباشرة'
+            : 'الكمية المسجّلة: $qty';
+        break;
+      case CostLineKind.equipment:
+        final unit = text(line, 'unit');
+        final qty = n('quantity') + (unit.isEmpty ? '' : ' $unit');
+        formula = isManual && !consumed
+            ? 'تكلفة مسجّلة مباشرة'
+            : 'العدد: ${n('count')} × الكمية: $qty';
+        break;
+      case CostLineKind.labor:
+      case CostLineKind.driversSupervisors:
+        final basis = text(line, 'wageBasis');
+        formula = isManual && !consumed
+            ? 'تكلفة مسجّلة مباشرة'
+            : 'العدد: ${n('count')} × المدة: ${n('duration')}'
+                '${basis.isEmpty ? '' : ' ($basis)'}';
+        break;
+    }
+
+    if (consumed && price <= 0 && costOf(line) <= 0) {
+      return '$formula — بانتظار اعتماد السعر';
+    }
+    return formula;
+  }
+
   /// الحقل الذي يسمّي السطر.
   String get titleKey {
     for (final field in fields) {
@@ -803,6 +866,18 @@ class CostLines {
     }
 
     return sum;
+  }
+
+  /// يُبقي فقط الأسطر التي سجّل فيها المشرف كمية أو تكلفة فعلية،
+  /// ويستبعد أسطر جدول الأسعار المعبأة مسبقاً بكميات صفرية.
+  CostLines recordedActualOnly() {
+    return CostLines(<CostLineKind, List<Map<String, dynamic>>>{
+      for (final schema in CostLineSchema.ordered)
+        schema.kind: <Map<String, dynamic>>[
+          for (final line in this[schema.kind])
+            if (schema.isRecordedActual(line)) line,
+        ],
+    });
   }
 
   /// كل أخطاء التحقق.
