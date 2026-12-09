@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw';
+import 'package:pdf/widgets.dart' as pw;
 
 /// محارف التحكم والعزل غير المرئية التي لا توجد لها رموز في خطوط PDF.
 ///
