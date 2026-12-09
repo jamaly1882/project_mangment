@@ -10,11 +10,16 @@ import 'package:printing/printing.dart';
 import '../../core/utils/arabic_pdf.dart';
 import '../../core/utils/cost_lines.dart';
 import '../../core/utils/costs.dart';
+import '../../core/utils/supervisor_cost_report.dart';
 import '../admin/daily_reports_page.dart';
 
 /// اختيار المشروع قبل عرض تقرير تكاليف البنود، دون إنشاء تقرير موقع يدوي.
 class DailyCostProjectPage extends StatefulWidget {
-  const DailyCostProjectPage({super.key, this.projectIds = const [], this.supervisorMode = false});
+  const DailyCostProjectPage({
+    super.key,
+    this.projectIds = const [],
+    this.supervisorMode = false,
+  });
 
   final List<String> projectIds;
   final bool supervisorMode;
@@ -34,24 +39,50 @@ class _DailyCostProjectPageState extends State<DailyCostProjectPage> {
 
   Future<List<_Project>> _loadProjects() async {
     final db = FirebaseFirestore.instance;
-    final ids = widget.projectIds.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet();
+    final ids = widget.projectIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
     if (widget.supervisorMode && ids.isEmpty) {
       final uid = FirebaseAuth.instance.currentUser?.uid;
       if (uid == null) throw StateError('يجب تسجيل الدخول أولاً');
-      final assignments = await db.collection('item_supervisors')
-          .where('supervisorId', isEqualTo: uid).get();
-      ids.addAll(assignments.docs.map((d) => d.data())
-          .where((d) => d['active'] != false)
-          .map((d) => (d['projectId'] ?? '').toString().trim())
-          .where((id) => id.isNotEmpty));
+      final assignments = await db
+          .collection('item_supervisors')
+          .where('supervisorId', isEqualTo: uid)
+          .get();
+      ids.addAll(
+        assignments.docs
+            .map((d) => d.data())
+            .where((d) => d['active'] != false)
+            .map((d) => (d['projectId'] ?? '').toString().trim())
+            .where((id) => id.isNotEmpty),
+      );
+      // دعم الحسابات التي أُسندت قديماً عبر سجل السائقين ثم حُوّلت إلى مشرفين.
+      if (ids.isEmpty) {
+        final legacy = await db
+            .collection('item_drivers')
+            .where('driverId', isEqualTo: uid)
+            .get();
+        ids.addAll(
+          legacy.docs
+              .map((d) => d.data())
+              .where((d) => d['active'] != false)
+              .map((d) => (d['projectId'] ?? '').toString().trim())
+              .where((id) => id.isNotEmpty),
+        );
+      }
       if (ids.isEmpty) return [];
     }
     final docs = ids.isEmpty
         ? (await db.collection('projects').get()).docs
-            .map((d) => _Project(d.id, _name(d.data()))).toList()
-        : (await Future.wait(ids.map((id) => db.collection('projects').doc(id).get())))
+            .map((d) => _Project(d.id, _name(d.data())))
+            .toList()
+        : (await Future.wait(
+            ids.map((id) => db.collection('projects').doc(id).get()),
+          ))
             .where((d) => d.exists)
-            .map((d) => _Project(d.id, _name(d.data()!))).toList();
+            .map((d) => _Project(d.id, _name(d.data()!)))
+            .toList();
     docs.sort((a, b) => a.name.compareTo(b.name));
     return docs;
   }
@@ -63,56 +94,91 @@ class _DailyCostProjectPageState extends State<DailyCostProjectPage> {
 
   @override
   Widget build(BuildContext context) => Directionality(
-    textDirection: TextDirection.rtl,
-    child: Scaffold(
-      appBar: AppBar(title: const Text('التقرير اليومي')),
-      body: FutureBuilder<List<_Project>>(
-        future: _projects,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text('تعذر تحميل المشاريع: ${snapshot.error}', textAlign: TextAlign.center),
-              TextButton(onPressed: () => setState(() => _projects = _loadProjects()), child: const Text('إعادة المحاولة')),
-            ]));
-          }
-          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-          final projects = snapshot.data!;
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              const Text('اختر المشروع لعرض تقرير تكاليف بنوده بصيغة PDF.', style: TextStyle(fontSize: 16)),
-              const SizedBox(height: 8),
-              const Text('يعرض التقرير التكاليف الفعلية الحالية وقت إنشائه، وليس حركة يوم محدد.'),
-              const SizedBox(height: 12),
-              if (projects.isEmpty) const Text('لا توجد مشاريع متاحة.'),
-              for (final project in projects)
-                Card(child: ListTile(
-                  leading: const Icon(Icons.picture_as_pdf_outlined),
-                  title: Text(project.name),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () => Navigator.push(context, MaterialPageRoute(
-                    builder: (_) => DailyCostPdfPage(projectId: project.id, projectName: project.name),
-                  )),
-                )),
-              if (!widget.supervisorMode || projects.isNotEmpty) ...[
-              const Divider(),
-              ListTile(
-                leading: const Icon(Icons.article_outlined),
-                title: const Text('تقارير الموقع والخيارات الأخرى'),
-                onTap: () => Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => DailyReportsPage(
-                    projectIds: widget.supervisorMode ? projects.map((p) => p.id).toList() : widget.projectIds,
-                    showSupervisorCosts: widget.supervisorMode,
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          appBar: AppBar(title: const Text('تقرير تكاليف المشرف')),
+          body: FutureBuilder<List<_Project>>(
+            future: _projects,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'تعذر تحميل المشاريع: ${snapshot.error}',
+                        textAlign: TextAlign.center,
+                      ),
+                      TextButton(
+                        onPressed: () =>
+                            setState(() => _projects = _loadProjects()),
+                        child: const Text('إعادة المحاولة'),
+                      ),
+                    ],
                   ),
-                )),
-              ),
-              ],
-            ],
-          );
-        },
-      ),
-    ),
-  );
+                );
+              }
+              if (!snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final projects = snapshot.data!;
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  const Text(
+                    'اختر المشروع لعرض التكاليف الفعلية التي سجّلها مشرف المشروع بصيغة PDF.',
+                    style: TextStyle(fontSize: 16),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'يعتمد التقرير على الكميات التي حفظها المشرف مضروبة في الأسعار المعتمدة، '
+                    'ولا يطبع أسطر جدول الأسعار الجاهزة ذات الكميات الصفرية. '
+                    'يعرض صافي تسجيلات المشرف ليوم التقرير بجانب الرصيد التراكمي الحالي.',
+                  ),
+                  const SizedBox(height: 12),
+                  if (projects.isEmpty) const Text('لا توجد مشاريع متاحة.'),
+                  for (final project in projects)
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.picture_as_pdf_outlined),
+                        title: Text(project.name),
+                        subtitle: const Text('تقرير من واقع تسجيلات مشرف المشروع'),
+                        trailing: const Icon(Icons.chevron_left),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => DailyCostPdfPage(
+                              projectId: project.id,
+                              projectName: project.name,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (!widget.supervisorMode || projects.isNotEmpty) ...[
+                    const Divider(),
+                    ListTile(
+                      leading: const Icon(Icons.article_outlined),
+                      title: const Text('تقارير الموقع والخيارات الأخرى'),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => DailyReportsPage(
+                            projectIds: widget.supervisorMode
+                                ? projects.map((p) => p.id).toList()
+                                : widget.projectIds,
+                            showSupervisorCosts: widget.supervisorMode,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
+        ),
+      );
 }
 
 class _Project {
@@ -122,7 +188,12 @@ class _Project {
 }
 
 class DailyCostPdfPage extends StatefulWidget {
-  const DailyCostPdfPage({super.key, required this.projectId, required this.projectName});
+  const DailyCostPdfPage({
+    super.key,
+    required this.projectId,
+    required this.projectName,
+  });
+
   final String projectId;
   final String projectName;
 
@@ -130,174 +201,773 @@ class DailyCostPdfPage extends StatefulWidget {
   State<DailyCostPdfPage> createState() => _DailyCostPdfPageState();
 }
 
+class _DailyCostReportData {
+  const _DailyCostReportData({
+    required this.items,
+    required this.itemDetails,
+    required this.assignments,
+    required this.changes,
+    required this.userNames,
+    required this.warnings,
+  });
+
+  final List<Map<String, dynamic>> items;
+  final Map<String, Map<String, dynamic>> itemDetails;
+  final Map<String, Map<String, dynamic>> assignments;
+  final List<Map<String, dynamic>> changes;
+  final Map<String, String> userNames;
+  final List<String> warnings;
+}
+
 class _DailyCostPdfPageState extends State<DailyCostPdfPage> {
-  late Future<List<Map<String, dynamic>>> _items;
+  late Future<_DailyCostReportData> _data;
   late DateTime _generatedAt;
+  late DateTime _reportDate;
 
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    _reportDate = DateTime(now.year, now.month, now.day);
     _reload();
   }
 
   void _reload() {
     _generatedAt = DateTime.now();
-    _items = FirebaseFirestore.instance.collection('items')
-        .where('projectId', isEqualTo: widget.projectId).get()
-        .then((snapshot) => snapshot.docs.map((doc) => doc.data()).toList());
+    _data = _loadReportData();
+  }
+
+  Future<_DailyCostReportData> _loadReportData() async {
+    final db = FirebaseFirestore.instance;
+    final snapshot = await db
+        .collection('items')
+        .where('projectId', isEqualTo: widget.projectId)
+        .get();
+    final items = <Map<String, dynamic>>[
+      for (final doc in snapshot.docs)
+        <String, dynamic>{...doc.data(), 'id': doc.id},
+    ];
+    final itemIds = items
+        .map((item) => (item['id'] ?? '').toString().trim())
+        .where((id) => id.isNotEmpty)
+        .toList();
+
+    final warnings = <String>[];
+    final itemDetails = <String, Map<String, dynamic>>{};
+    final assignments = <String, Map<String, dynamic>>{};
+    var changes = <Map<String, dynamic>>[];
+
+    // البيانات المساندة لا تمنع إصدار التقرير من وثائق البنود إن تعذّر جزء منها.
+    try {
+      final detailDocs = await _docsByIds(db, 'item_details', itemIds);
+      for (final doc in detailDocs) {
+        final data = doc.data();
+        final key = (data['itemId'] ?? doc.id).toString().trim();
+        if (key.isNotEmpty) itemDetails[key] = data;
+      }
+    } catch (_) {
+      warnings.add('تعذّرت مطابقة نسخة item_details؛ اعتُمدت وثيقة البند.');
+    }
+
+    try {
+      final standard = await _docsByIds(db, 'item_supervisors', itemIds);
+      for (final doc in standard) {
+        final data = doc.data();
+        final key = (data['itemId'] ?? doc.id).toString().trim();
+        if (key.isNotEmpty) assignments[key] = data;
+      }
+      final byProject = await db
+          .collection('item_supervisors')
+          .where('projectId', isEqualTo: widget.projectId)
+          .get();
+      for (final doc in byProject.docs) {
+        final data = doc.data();
+        final key = (data['itemId'] ?? doc.id).toString().trim();
+        if (key.isNotEmpty && !assignments.containsKey(key)) {
+          assignments[key] = data;
+        }
+      }
+    } catch (_) {
+      warnings.add('تعذّر تحميل إسناد المشرفين لبعض البنود.');
+    }
+
+    try {
+      // التصفية بالمشروع فقط ثم بالتاريخ محلياً تفادياً لطلب فهرس مركّب.
+      final changeDocs = await db
+          .collection('item_cost_changes')
+          .where('projectId', isEqualTo: widget.projectId)
+          .get();
+      changes = changeDocs.docs.map((doc) => doc.data()).toList();
+    } catch (_) {
+      warnings.add('تعذّر تحميل حركة يوم التقرير؛ الرصيد التراكمي متاح.');
+    }
+
+    final uids = <String>{};
+    void collect(dynamic value) {
+      final id = value?.toString().trim() ?? '';
+      if (id.isNotEmpty) uids.add(id);
+    }
+
+    for (final item in items) {
+      collect(item[ProjectCosts.actualByField]);
+      collect(item['supervisorId']);
+      collect(item['driverId']);
+    }
+    for (final details in itemDetails.values) {
+      collect(details[ProjectCosts.actualByField]);
+      collect(details['supervisorId']);
+      collect(details['driverId']);
+    }
+    for (final assignment in assignments.values) {
+      collect(assignment['supervisorId']);
+    }
+    for (final change in changes) {
+      collect(change['createdBy']);
+    }
+
+    final userNames = <String, String>{};
+    if (uids.isNotEmpty) {
+      try {
+        final userDocs = await _docsByIds(db, 'users', uids);
+        for (final doc in userDocs) {
+          final data = doc.data();
+          final name = (data['name'] ?? '').toString().trim();
+          final username = (data['username'] ?? '').toString().trim();
+          final jobNumber = (data['jobNumber'] ?? '').toString().trim();
+          final base = name.isNotEmpty ? name : username;
+          if (base.isEmpty) continue;
+          userNames[doc.id] =
+              jobNumber.isEmpty ? base : '$base - $jobNumber';
+        }
+      } catch (_) {
+        warnings.add('تعذّر جلب أسماء بعض حسابات المشرفين؛ استُخدم الاسم المحفوظ.');
+      }
+    }
+
+    return _DailyCostReportData(
+      items: items,
+      itemDetails: itemDetails,
+      assignments: assignments,
+      changes: changes,
+      userNames: userNames,
+      warnings: warnings,
+    );
+  }
+
+  static Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _docsByIds(
+    FirebaseFirestore db,
+    String collection,
+    Iterable<String> ids,
+  ) async {
+    final unique = ids
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList();
+    final result = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+    for (var start = 0; start < unique.length; start += 10) {
+      final end = start + 10 > unique.length ? unique.length : start + 10;
+      final chunk = unique.sublist(start, end);
+      final snap = await db
+          .collection(collection)
+          .where(FieldPath.documentId, whereIn: chunk)
+          .get();
+      result.addAll(snap.docs);
+    }
+    return result;
+  }
+
+  Future<void> _pickReportDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _reportDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      helpText: 'اختر يوم حركة تسجيلات المشرف',
+      cancelText: 'إلغاء',
+      confirmText: 'اعتماد اليوم',
+      builder: (context, child) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: child!,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _reportDate = DateTime(picked.year, picked.month, picked.day);
+      _generatedAt = DateTime.now();
+    });
+  }
+
+  SupervisorRecordedCosts _buildReport(_DailyCostReportData data) {
+    final start = DateTime(
+      _reportDate.year,
+      _reportDate.month,
+      _reportDate.day,
+    );
+    return SupervisorRecordedCosts.build(
+      items: data.items,
+      itemDetails: data.itemDetails,
+      assignments: data.assignments,
+      changes: data.changes,
+      userNames: data.userNames,
+      projectId: widget.projectId,
+      start: start,
+      endExclusive: DateTime(start.year, start.month, start.day + 1),
+    );
   }
 
   @override
   Widget build(BuildContext context) => Directionality(
-    textDirection: TextDirection.rtl,
-    child: Scaffold(
-      appBar: AppBar(title: Text('تقرير ${widget.projectName}'), actions: [
-        IconButton(tooltip: 'تحديث البيانات', icon: const Icon(Icons.refresh),
-            onPressed: () => setState(_reload)),
-      ]),
-      body: FutureBuilder<List<Map<String, dynamic>>>(
-        future: _items,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) return Center(child: Text('تعذر تحميل تكاليف البنود: ${snapshot.error}'));
-          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-          final items = snapshot.data!;
-          return PdfPreview(
-            key: ValueKey(_generatedAt),
-            initialPageFormat: PdfPageFormat.a4.landscape,
-            canChangePageFormat: false,
-            canChangeOrientation: false,
-            canDebug: false,
-            pdfFileName: 'تقرير تكاليف المشروع.pdf',
-            build: (format) => buildDailyCostPdf(
-              projectName: widget.projectName, items: items,
-              generatedAt: _generatedAt, format: format,
-            ),
-          );
-        },
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text('تكاليف المشرف — ${widget.projectName}'),
+            actions: [
+              IconButton(
+                tooltip: 'تحديث البيانات',
+                icon: const Icon(Icons.refresh),
+                onPressed: () => setState(_reload),
+              ),
+            ],
+          ),
+          body: FutureBuilder<_DailyCostReportData>(
+            future: _data,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'تعذر تحميل تكاليف البنود: ${snapshot.error}',
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 8),
+                        FilledButton.icon(
+                          onPressed: () => setState(_reload),
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('إعادة المحاولة'),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
+              if (!snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final data = snapshot.data!;
+              final report = _buildReport(data);
+              return Column(
+                children: [
+                  Material(
+                    color: Theme.of(context).colorScheme.surface,
+                    elevation: 1,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: _pickReportDate,
+                                icon: const Icon(Icons.event_outlined, size: 18),
+                                label: Text(
+                                  'يوم الحركة: ${formatPdfDate(_reportDate)}',
+                                ),
+                              ),
+                              _summaryChip(
+                                context,
+                                label: 'تسجيلات المشرف لليوم',
+                                value: ProjectCosts.formatMoney(
+                                  report.supervisorChange,
+                                ),
+                              ),
+                              _summaryChip(
+                                context,
+                                label: 'الفعلي المسجَّل (تراكمي)',
+                                value: ProjectCosts.formatMoney(
+                                  report.actualTotal,
+                                ),
+                              ),
+                              _summaryChip(
+                                context,
+                                label: 'البنود المسجَّلة',
+                                value:
+                                    '${report.recorded.length} من ${report.items.length}',
+                              ),
+                              _summaryChip(
+                                context,
+                                label: 'الأسطر المسجَّلة',
+                                value: '${report.recordedLineCount}',
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'المصدر: الكميات التي حفظها مشرف المشروع × الأسعار المعتمدة. '
+                            'لا تُعرض أسطر جدول الأسعار الصفرية كتكاليف مسجَّلة.',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          if (report.unpricedItemCount > 0)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                'تنبيه: ${report.unpricedItemCount} بند فيه كميات سجّلها المشرف بانتظار اعتماد السعر.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.orange.shade800,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          for (final warning in data.warnings)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: Text(
+                                warning,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.orange.shade800,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: PdfPreview(
+                      key: ValueKey('$_generatedAt-$_reportDate'),
+                      initialPageFormat: PdfPageFormat.a4,
+                      canChangePageFormat: false,
+                      canChangeOrientation: false,
+                      canDebug: false,
+                      pdfFileName: 'تقرير تكاليف المشرف - ${widget.projectName}.pdf',
+                      build: (format) => buildDailyCostPdf(
+                        projectName: widget.projectName,
+                        items: data.items,
+                        generatedAt: _generatedAt,
+                        format: format,
+                        reportDate: _reportDate,
+                        itemDetails: data.itemDetails,
+                        assignments: data.assignments,
+                        costChanges: data.changes,
+                        userNames: data.userNames,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+
+  Widget _summaryChip(
+    BuildContext context, {
+    required String label,
+    required String value,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer.withValues(alpha: .45),
+        borderRadius: BorderRadius.circular(8),
       ),
-    ),
-  );
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 11)),
+          Text(
+            value,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-/// لقطة للتكاليف الفعلية الحالية، وليست تقرير حركة بتاريخ سابق.
+/// تقرير من واقع التكاليف الفعلية التي سجّلها مشرف المشروع.
+///
+/// [reportDate] يحدّد يوم حركة التسجيل (`item_cost_changes`)، بينما تفاصيل
+/// الأسطر تعرض الرصيد التراكمي الحالي الذي حفظه المشرف بأسعاره المعتمدة.
 Future<Uint8List> buildDailyCostPdf({
   required String projectName,
   required List<Map<String, dynamic>> items,
   required DateTime generatedAt,
   PdfPageFormat format = PdfPageFormat.a4,
+  DateTime? reportDate,
+  String? projectId,
+  Map<String, Map<String, dynamic>> itemDetails = const {},
+  Map<String, Map<String, dynamic>> assignments = const {},
+  List<Map<String, dynamic>> costChanges = const [],
+  Map<String, String> userNames = const {},
 }) async {
   // نص متجهي مضمّن بخط Amiri على الويب وبقية المنصات؛ لا حاجة لتحويل السطور
   // إلى صور أو لتشكيل الحروف يدوياً لأن pdf/bidi تتولى ذلك مع TextDirection.rtl.
   final fonts = await ArabicPdfFonts.load();
-  final name = cleanArabicPdfText(
-    projectName,
-    placeholder: 'مشروع بدون اسم',
+  final name = cleanArabicPdfText(projectName, placeholder: 'مشروع بدون اسم');
+  final day = reportDate ?? generatedAt;
+  final start = DateTime(day.year, day.month, day.day);
+  final endExclusive = DateTime(day.year, day.month, day.day + 1);
+  final report = SupervisorRecordedCosts.build(
+    items: items,
+    itemDetails: itemDetails,
+    assignments: assignments,
+    changes: costChanges,
+    userNames: userNames,
+    projectId: projectId,
+    start: start,
+    endExclusive: endExclusive,
   );
-  final sorted = [...items]
-    ..sort((a, b) => _itemName(a).compareTo(_itemName(b)));
-  final total = sorted.fold<double>(
-    0,
-    (sum, item) => sum + ProjectCosts.actualTotalOf(item),
-  );
-  const margin = 28.0;
-  final doc = pw.Document(title: 'تقرير تكاليف بنود المشروع');
 
-  doc.addPage(pw.MultiPage(
-    pageFormat: format,
-    textDirection: pw.TextDirection.rtl,
-    theme: fonts.theme,
-    maxPages: 1000,
-    margin: const pw.EdgeInsets.all(margin),
-    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-    footer: fonts.pageFooter,
-    build: (_) => [
-      fonts.text('تقرير تكاليف بنود المشروع', size: 17, isBold: true),
-      pw.SizedBox(height: 4),
-      fonts.text('المشروع: $name', size: 11.5, isBold: true),
-      fonts.text(
-        'تاريخ إنشاء التقرير: ${formatPdfDateTime(generatedAt)}',
-        size: 10,
-      ),
-      fonts.text(
-        'التكاليف الفعلية الحالية وقت إنشاء التقرير، وليست حركة يوم محدد.',
-        size: 9,
-        color: ArabicPdfFonts.mutedColor,
-      ),
-      pw.SizedBox(height: 8),
-      if (sorted.isEmpty)
-        pw.Container(
-          padding: const pw.EdgeInsets.all(12),
-          decoration: pw.BoxDecoration(
-            border: pw.Border.all(color: _costBorderColor, width: .6),
+  const margin = 26.0;
+  final doc = pw.Document(title: 'تقرير تكاليف المشروع من تسجيلات المشرف');
+
+  doc.addPage(
+    pw.MultiPage(
+      pageFormat: format,
+      textDirection: pw.TextDirection.rtl,
+      theme: fonts.theme,
+      maxPages: 1000,
+      margin: const pw.EdgeInsets.all(margin),
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      footer: fonts.pageFooter,
+      build: (_) => [
+        fonts.text(
+          'تقرير تكاليف المشروع من تسجيلات المشرف',
+          size: 16,
+          isBold: true,
+        ),
+        pw.SizedBox(height: 4),
+        fonts.text('المشروع: $name', size: 11.5, isBold: true),
+        fonts.text(
+          'يوم الحركة: ${formatPdfDate(start)}    —    وقت إصدار التقرير: ${formatPdfDateTime(generatedAt)}',
+          size: 9.5,
+        ),
+        pw.SizedBox(height: 4),
+        fonts.text(
+          'المصدر: ما سجّله مشرف المشروع فعلاً (كميات المشرف × الأسعار المعتمدة). '
+          'أسطر جدول الأسعار الجاهزة بكميات صفرية ليست تكاليف مسجَّلة ولا تُطبع ضمن التفاصيل. '
+          'الرصيد التراكمي يعكس الوضع الحالي وقت الإصدار، وصافي اليوم يُحسب من حركة حفظ المشرف.',
+          size: 8.5,
+          color: ArabicPdfFonts.mutedColor,
+        ),
+        pw.SizedBox(height: 8),
+        _buildReportSummaryTable(fonts, report),
+        if (report.unpricedItemCount > 0) ...[
+          pw.SizedBox(height: 4),
+          fonts.text(
+            'تنبيه: ${report.unpricedItemCount} بند يتضمن كميات سجّلها المشرف ولم يُعتمد سعرها بعد؛ '
+            'تظهر أسطرها بوصف «بانتظار اعتماد السعر» ولا تُقدَّر قيمتها من المخطط.',
+            size: 8.5,
+            isBold: true,
+            color: const PdfColor.fromInt(0xff8a4b00),
           ),
-          child: fonts.text(
-            'لا توجد بنود لهذا المشروع.',
+        ],
+        pw.SizedBox(height: 8),
+        ..._buildCategoryComparison(fonts, report),
+        pw.SizedBox(height: 10),
+        fonts.text(
+          'أولاً: تفاصيل التكاليف الفعلية المسجَّلة من المشرف',
+          size: 12,
+          isBold: true,
+        ),
+        pw.SizedBox(height: 5),
+        if (items.isEmpty)
+          _emptyBox(fonts, 'لا توجد بنود لهذا المشروع.')
+        else if (report.recorded.isEmpty)
+          _emptyBox(
+            fonts,
+            'لم يسجّل مشرف المشروع تكاليف فعلية على بنود هذا المشروع حتى وقت الإصدار.\n'
+            'الأسعار المعبأة مسبقاً من جدول التحليل بانتظار إدخال الكميات لا تُعد صرفاً مسجَّلاً.',
+          )
+        else ...[
+          for (final record in report.recorded) ...[
+            _buildRecordedItemSection(fonts, record),
+            pw.SizedBox(height: 9),
+          ],
+          pw.Container(
+            color: const PdfColor.fromInt(0xffe3ebf8),
+            padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: fonts.text(
+              'الإجمالي العام للتكاليف الفعلية المسجَّلة: '
+              '${ProjectCosts.formatMoney(report.actualTotal)}',
+              size: 11.5,
+              isBold: true,
+            ),
+          ),
+        ],
+        if (report.pending.isNotEmpty) ...[
+          pw.SizedBox(height: 12),
+          fonts.text(
+            'ثانياً: بنود لم تُسجَّل لها تكاليف فعلية بعد (${report.pending.length})',
             size: 11,
-            align: pw.TextAlign.center,
-          ),
-        ),
-      for (final item in sorted) ...[
-        pw.SizedBox(height: 4),
-        fonts.text(_itemName(item), size: 13, isBold: true),
-        pw.SizedBox(height: 4),
-        _buildItemCostTable(fonts, item),
-        pw.Padding(
-          padding: const pw.EdgeInsets.only(top: 4),
-          child: fonts.text(
-            'إجمالي البند: '
-            '${ProjectCosts.formatMoney(ProjectCosts.actualTotalOf(item))}',
-            size: 10.5,
             isBold: true,
           ),
-        ),
-        pw.SizedBox(height: 4),
-        pw.Divider(color: _costBorderColor, thickness: .6),
+          pw.SizedBox(height: 4),
+          _buildPendingItemsTable(fonts, report.pending),
+        ],
       ],
-      if (sorted.isNotEmpty) ...[
-        pw.SizedBox(height: 4),
-        pw.Container(
-          color: const PdfColor.fromInt(0xffedf1f7),
-          padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: fonts.text(
-            'إجمالي تكاليف البنود الفعلية: ${ProjectCosts.formatMoney(total)}',
-            size: 12,
-            isBold: true,
-          ),
-        ),
-      ],
-    ],
-  ));
+    ),
+  );
   return doc.save();
 }
 
 const _costBorderColor = PdfColor.fromInt(0xff87919e);
 const _costHeaderColor = PdfColor.fromInt(0xffdbe3f3);
 const _costSummaryColor = PdfColor.fromInt(0xfff2f4f8);
+const _costNoteColor = PdfColor.fromInt(0xfffdf4e7);
 
-pw.Widget _buildItemCostTable(
+pw.Widget _emptyBox(ArabicPdfFonts fonts, String message) => pw.Container(
+      padding: const pw.EdgeInsets.all(12),
+      decoration: pw.BoxDecoration(
+        border: pw.Border.all(color: _costBorderColor, width: .6),
+      ),
+      child: fonts.text(message, size: 10, align: pw.TextAlign.center),
+    );
+
+pw.Widget _summaryCell(
   ArabicPdfFonts fonts,
-  Map<String, dynamic> item,
+  String value, {
+  bool isLabel = false,
+  bool highlight = false,
+}) {
+  return pw.Container(
+    color: isLabel
+        ? _costSummaryColor
+        : (highlight ? const PdfColor.fromInt(0xffe3ebf8) : null),
+    padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+    child: fonts.text(value, size: 8.8, isBold: isLabel || highlight),
+  );
+}
+
+pw.Widget _buildReportSummaryTable(
+  ArabicPdfFonts fonts,
+  SupervisorRecordedCosts report,
 ) {
-  final breakdown = ProjectCosts.actualBreakdownOf(item);
-  final actualLines = CostLines.fromData(item, actual: true);
+  pw.TableRow pair(
+    String label1,
+    String value1,
+    String label2,
+    String value2, {
+    bool highlight = false,
+  }) =>
+      pw.TableRow(
+        children: rtlTableColumns(<pw.Widget>[
+          _summaryCell(fonts, label1, isLabel: true),
+          _summaryCell(fonts, value1, highlight: highlight),
+          _summaryCell(fonts, label2, isLabel: true),
+          _summaryCell(fonts, value2, highlight: highlight),
+        ]),
+      );
+
+  final rows = <pw.TableRow>[
+    pair(
+      'صافي تسجيلات المشرف في يوم التقرير',
+      ProjectCosts.formatMoney(report.supervisorChange),
+      'أثر تحديث الأسعار في اليوم (منفصل)',
+      ProjectCosts.formatMoney(report.priceChange),
+      highlight: true,
+    ),
+    pair(
+      'إجمالي الفعلي المسجَّل (تراكمي)',
+      ProjectCosts.formatMoney(report.actualTotal),
+      'إجمالي المخطط للبنود (للمقارنة)',
+      ProjectCosts.formatMoney(report.plannedTotal),
+      highlight: true,
+    ),
+    pair(
+      'الفرق عن المخطط (فعلي ناقص مخطط)',
+      ProjectCosts.formatMoney(report.variance),
+      'البنود المسجَّلة / إجمالي البنود',
+      '${report.recorded.length} / ${report.items.length}',
+    ),
+    pair(
+      'عدد الأسطر المسجَّلة',
+      '${report.recordedLineCount}',
+      'بنود بانتظار تسجيل المشرف',
+      '${report.pending.length}',
+    ),
+  ];
+
+  return pw.Table(
+    border: pw.TableBorder.all(color: _costBorderColor, width: .55),
+    columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
+      pw.FlexColumnWidth(31),
+      pw.FlexColumnWidth(19),
+      pw.FlexColumnWidth(31),
+      pw.FlexColumnWidth(19),
+    ]),
+    defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+    children: rows,
+  );
+}
+
+List<pw.Widget> _buildCategoryComparison(
+  ArabicPdfFonts fonts,
+  SupervisorRecordedCosts report,
+) {
+  final actual = report.actualByCategory;
+  final planned = report.plannedByCategory;
+  final categories = ProjectCosts.categories
+      .where(
+        (c) => (actual[c.key] ?? 0).abs() > 0.005 || (planned[c.key] ?? 0) > 0.005,
+      )
+      .toList();
+  if (categories.isEmpty) return const <pw.Widget>[];
+
+  pw.Widget cell(String text, {bool bold = false, bool shade = false}) =>
+      pw.Container(
+        color: shade ? _costSummaryColor : null,
+        padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 3.5),
+        child: fonts.text(text, size: 8.8, isBold: bold),
+      );
+
+  return <pw.Widget>[
+    fonts.text('ملخص الأقسام: الفعلي المسجَّل مقابل المخطط', size: 11, isBold: true),
+    pw.SizedBox(height: 4),
+    pw.Table(
+      border: pw.TableBorder.all(color: _costBorderColor, width: .55),
+      columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
+        pw.FlexColumnWidth(34),
+        pw.FlexColumnWidth(22),
+        pw.FlexColumnWidth(22),
+        pw.FlexColumnWidth(22),
+      ]),
+      defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+      children: [
+        pw.TableRow(
+          decoration: const pw.BoxDecoration(color: _costHeaderColor),
+          children: rtlTableColumns(<pw.Widget>[
+            cell('القسم', bold: true),
+            cell('الفعلي المسجَّل', bold: true),
+            cell('المخطط', bold: true),
+            cell('الفرق', bold: true),
+          ]),
+        ),
+        for (final category in categories)
+          pw.TableRow(
+            children: rtlTableColumns(<pw.Widget>[
+              cell(category.shortLabel),
+              cell(ProjectCosts.formatMoney(actual[category.key] ?? 0)),
+              cell(ProjectCosts.formatMoney(planned[category.key] ?? 0)),
+              cell(
+                ProjectCosts.formatMoney(
+                  (actual[category.key] ?? 0) - (planned[category.key] ?? 0),
+                ),
+              ),
+            ]),
+          ),
+        pw.TableRow(
+          children: rtlTableColumns(<pw.Widget>[
+            cell('الإجمالي', bold: true, shade: true),
+            cell(
+              ProjectCosts.formatMoney(report.actualTotal),
+              bold: true,
+              shade: true,
+            ),
+            cell(
+              ProjectCosts.formatMoney(report.plannedTotal),
+              bold: true,
+              shade: true,
+            ),
+            cell(
+              ProjectCosts.formatMoney(report.variance),
+              bold: true,
+              shade: true,
+            ),
+          ]),
+        ),
+      ],
+    ),
+  ];
+}
+
+pw.Widget _buildRecordedItemSection(
+  ArabicPdfFonts fonts,
+  SupervisorItemCostRecord record,
+) {
+  final title = record.code.isEmpty
+      ? record.name
+      : '${record.name} (${record.code})';
+  final savedLabel = record.recordedAt != null
+      ? formatPdfDateTime(record.recordedAt!)
+      : (record.hasSupervisorStamp
+          ? 'محفوظ من شاشة المشرف'
+          : 'رصيد فعلي محفوظ قبل تفعيل ختم وقت الحفظ');
+  final quantityLabel =
+      'الكمية المنفذة: ${ProjectCosts.formatNumber(record.executedQuantity)} من '
+      '${ProjectCosts.formatNumber(record.contractQuantity)}'
+      '${record.unit.isEmpty ? '' : ' ${record.unit}'}';
+
+  final header = pw.Container(
+    color: _costSummaryColor,
+    padding: const pw.EdgeInsets.fromLTRB(7, 5, 7, 5),
+    child: pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        fonts.text('البند: $title', size: 11, isBold: true),
+        if (record.typeName.isNotEmpty)
+          fonts.text('نوع البند: ${record.typeName}', size: 8.5),
+        pw.SizedBox(height: 2),
+        fonts.text(
+          'سجّل التكلفة: ${record.supervisorName}    —    آخر حفظ: $savedLabel',
+          size: 8.5,
+        ),
+        fonts.text(
+          '$quantityLabel    —    المخطط: ${ProjectCosts.formatMoney(record.plannedTotal)}'
+          '    —    الفعلي المسجَّل: ${ProjectCosts.formatMoney(record.actualTotal)}',
+          size: 8.5,
+        ),
+        if (record.dayChange.abs() > 0.005)
+          fonts.text(
+            'صافي ما سجّله المشرف على هذا البند في يوم التقرير: '
+            '${ProjectCosts.formatMoney(record.dayChange)}',
+            size: 8.5,
+            isBold: true,
+          ),
+        if (!record.hasSupervisorStamp && record.recordedLineCount > 0)
+          fonts.text(
+            'ملاحظة: هذا الرصيد سبق تفعيل ختم المشرف؛ اسم المشرف المعروض هو المشرف المسند للبند.',
+            size: 8,
+            color: ArabicPdfFonts.mutedColor,
+          ),
+      ],
+    ),
+  );
 
   pw.Widget cell(
     String value, {
-    double size = 9,
+    double size = 8.6,
     bool isBold = false,
+    PdfColor? fill,
+    PdfColor? color,
   }) =>
-      pw.Padding(
+      pw.Container(
+        color: fill,
         padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 3.5),
-        child: fonts.text(value, size: size, isBold: isBold),
+        child: fonts.text(value, size: size, isBold: isBold, color: color),
       );
 
-  final tableRows = <pw.TableRow>[
+  final rows = <pw.TableRow>[
     pw.TableRow(
       decoration: const pw.BoxDecoration(color: _costHeaderColor),
       children: rtlTableColumns(<pw.Widget>[
-        cell('التصنيف', size: 9.5, isBold: true),
-        cell('البيان والتفاصيل', size: 9.5, isBold: true),
-        cell('التكلفة', size: 9.5, isBold: true),
+        cell('التصنيف', size: 9, isBold: true),
+        cell('البيان والكمية المسجَّلة', size: 9, isBold: true),
+        cell('السعر المعتمد', size: 9, isBold: true),
+        cell('التكلفة', size: 9, isBold: true),
       ]),
     ),
   ];
@@ -306,65 +976,161 @@ pw.Widget _buildItemCostTable(
     final category = ProjectCosts.categories.firstWhere(
       (entry) => entry.key == schema.kind.categoryKey,
     );
-    tableRows.add(pw.TableRow(
-      decoration: const pw.BoxDecoration(color: _costSummaryColor),
-      children: rtlTableColumns(<pw.Widget>[
-        cell(category.shortLabel, size: 9, isBold: true),
-        cell('إجمالي التصنيف', size: 9, isBold: true),
-        cell(
-          ProjectCosts.formatMoney(breakdown[category.key] ?? 0),
-          size: 9,
-          isBold: true,
+    for (final line in record.recordedLines[schema.kind]) {
+      final consumed = schema.hasConsumedQuantity(line);
+      final price = CostLineSchema.number(line, schema.priceKey);
+      final unpriced = consumed && price <= 0 && schema.costOf(line) <= 0;
+      final priceText = !consumed
+          ? '—'
+          : (price > 0 ? ProjectCosts.formatMoney(price) : 'بلا سعر');
+      final description = <String>[
+        schema.describe(line),
+        schema.describeRecordedQuantity(line),
+      ].join('\n');
+      rows.add(
+        pw.TableRow(
+          children: rtlTableColumns(<pw.Widget>[
+            cell(
+              category.shortLabel,
+              fill: unpriced ? _costNoteColor : null,
+            ),
+            cell(
+              description,
+              fill: unpriced ? _costNoteColor : null,
+            ),
+            cell(
+              priceText,
+              fill: unpriced ? _costNoteColor : null,
+              color: unpriced ? const PdfColor.fromInt(0xff8a4b00) : null,
+            ),
+            cell(
+              ProjectCosts.formatMoney(schema.costOf(line)),
+              isBold: true,
+              fill: unpriced ? _costNoteColor : null,
+            ),
+          ]),
         ),
-      ]),
-    ));
-
-    for (final line in actualLines[schema.kind]) {
-      if (line[CostLineSchema.excludedKey] == true) continue;
-      final details = schema.fields
-          .where((field) => field.key != schema.titleKey)
-          .map((field) => _costDetailEntry(field, line[field.key]))
-          .where((entry) => entry.isNotEmpty)
-          .join('، ');
-      final description = cleanArabicPdfText(
-        [schema.describe(line), if (details.isNotEmpty) details].join(' — '),
       );
-      tableRows.add(pw.TableRow(
-        children: rtlTableColumns(<pw.Widget>[
-          cell(category.shortLabel, size: 8.5),
-          cell(description, size: 8.5),
-          cell(ProjectCosts.formatMoney(schema.costOf(line)), size: 8.5),
-        ]),
-      ));
+    }
+
+    final remainder = record.unitemizedOf(schema.kind);
+    if (remainder > 0.01) {
+      rows.add(
+        pw.TableRow(
+          children: rtlTableColumns(<pw.Widget>[
+            cell(category.shortLabel, fill: _costSummaryColor),
+            cell(
+              'رصيد فعلي محفوظ للقسم بلا أسطر كميات مفصلة',
+              fill: _costSummaryColor,
+            ),
+            cell('—', fill: _costSummaryColor),
+            cell(
+              ProjectCosts.formatMoney(remainder),
+              isBold: true,
+              fill: _costSummaryColor,
+            ),
+          ]),
+        ),
+      );
     }
   }
 
-  return pw.Table(
+  rows.add(
+    pw.TableRow(
+      children: rtlTableColumns(<pw.Widget>[
+        cell('إجمالي البند', size: 9, isBold: true, fill: _costSummaryColor),
+        cell(
+          'عدد الأسطر المسجَّلة: ${record.recordedLineCount}',
+          size: 8.8,
+          isBold: true,
+          fill: _costSummaryColor,
+        ),
+        cell('', fill: _costSummaryColor),
+        cell(
+          ProjectCosts.formatMoney(record.actualTotal),
+          size: 9,
+          isBold: true,
+          fill: _costSummaryColor,
+        ),
+      ]),
+    ),
+  );
+
+  final table = pw.Table(
     border: pw.TableBorder.all(color: _costBorderColor, width: .55),
     // pw.Table يرسم الفهرس 0 يساراً؛ rtlTableColumns يجعل «التصنيف» في اليمين.
     columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
+      pw.FlexColumnWidth(18),
+      pw.FlexColumnWidth(44),
+      pw.FlexColumnWidth(18),
       pw.FlexColumnWidth(20),
-      pw.FlexColumnWidth(56),
-      pw.FlexColumnWidth(24),
     ]),
     defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
-    children: tableRows,
+    children: rows,
+  );
+
+  return pw.Container(
+    decoration: pw.BoxDecoration(
+      border: pw.Border.all(color: _costBorderColor, width: .6),
+    ),
+    child: pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [header, table],
+    ),
   );
 }
 
-String _costDetailEntry(CostLineField field, dynamic raw) {
-  if (raw == null) return '';
-  final value = raw is num
-      ? ProjectCosts.formatNumber(raw.toDouble())
-      : cleanArabicPdfText(raw);
-  if (value.isEmpty) return '';
-  final label = cleanArabicPdfText(field.label.replaceAll('*', ''));
-  return '$label: $value';
-}
+pw.Widget _buildPendingItemsTable(
+  ArabicPdfFonts fonts,
+  List<SupervisorItemCostRecord> pending,
+) {
+  pw.Widget cell(String value, {bool bold = false, PdfColor? fill}) =>
+      pw.Container(
+        color: fill,
+        padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+        child: fonts.text(value, size: 8.4, isBold: bold),
+      );
 
-String _itemName(Map<String, dynamic> item) {
-  final name = cleanArabicPdfText(
-    item['itemDefinitionName'] ?? item['name'],
+  return pw.Table(
+    border: pw.TableBorder.all(color: _costBorderColor, width: .5),
+    columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
+      pw.FlexColumnWidth(36),
+      pw.FlexColumnWidth(24),
+      pw.FlexColumnWidth(20),
+      pw.FlexColumnWidth(20),
+    ]),
+    defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+    children: [
+      pw.TableRow(
+        decoration: const pw.BoxDecoration(color: _costHeaderColor),
+        children: rtlTableColumns(<pw.Widget>[
+          cell('البند', bold: true),
+          cell('المشرف المسند', bold: true),
+          cell('المنفذ / التعاقدي', bold: true),
+          cell('الحالة', bold: true),
+        ]),
+      ),
+      for (final record in pending)
+        pw.TableRow(
+          children: rtlTableColumns(<pw.Widget>[
+            cell(
+              record.code.isEmpty
+                  ? record.name
+                  : '${record.name} (${record.code})',
+            ),
+            cell(record.assignedSupervisorName),
+            cell(
+              '${ProjectCosts.formatNumber(record.executedQuantity)} / '
+              '${ProjectCosts.formatNumber(record.contractQuantity)}'
+              '${record.unit.isEmpty ? '' : ' ${record.unit}'}',
+            ),
+            cell(
+              record.hasExecutionWithoutCost
+                  ? 'كمية منفذة بلا تكاليف مسجَّلة'
+                  : 'لم يسجّل تكاليف بعد',
+            ),
+          ]),
+        ),
+    ],
   );
-  return name.isEmpty ? 'بند بدون اسم' : name;
 }
