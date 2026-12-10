@@ -32,10 +32,17 @@ import 'items_page.dart';
 class ProjectManagerDashboardPage extends StatelessWidget {
   final String projectId;
 
-  const ProjectManagerDashboardPage({
+  ProjectManagerDashboardPage({
     super.key,
     required this.projectId,
   });
+
+  // احتفظ بالطلبات على مستوى الصفحة حتى لا يبدأ كل rebuild قراءة جديدة.
+  late final Future<DocumentSnapshot<Map<String, dynamic>>> _projectFuture =
+      getProject();
+  late final Future<int> _itemCountFuture = countItems();
+  late final Future<ProjectCostTotals> _costTotalsFuture =
+      ProjectCostSync.totalsFor(projectId);
 
   FirebaseFirestore get firestore => FirebaseFirestore.instance;
 
@@ -57,13 +64,8 @@ class ProjectManagerDashboardPage extends StatelessWidget {
           isEqualTo: projectId,
         );
 
-    try {
-      final aggregate = await query.count().get();
-      return aggregate.count ?? 0;
-    } catch (_) {
-      final snapshot = await query.get();
-      return snapshot.size;
-    }
+    final aggregate = await query.count().get();
+    return aggregate.count ?? 0;
   }
 
   // =============================================================
@@ -357,7 +359,7 @@ class ProjectManagerDashboardPage extends StatelessWidget {
 
   Widget _buildCostsSection(Map<String, dynamic> project) {
     return FutureBuilder<ProjectCostTotals>(
-      future: ProjectCostSync.totalsFor(projectId),
+      future: _costTotalsFuture,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return AppError(
@@ -521,7 +523,7 @@ class ProjectManagerDashboardPage extends StatelessWidget {
     BuildContext context,
   ) {
     return FutureBuilder<int>(
-      future: countItems(),
+      future: _itemCountFuture,
       builder: (
         context,
         snapshot,
@@ -555,7 +557,7 @@ class ProjectManagerDashboardPage extends StatelessWidget {
       drawer: _buildDrawer(context),
       child: FutureBuilder<
           DocumentSnapshot<Map<String, dynamic>>>(
-        future: getProject(),
+        future: _projectFuture,
         builder: (
           context,
           projectSnapshot,

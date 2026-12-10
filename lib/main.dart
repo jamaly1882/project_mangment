@@ -9,26 +9,27 @@ import 'firebase_options.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // نبدأ تهيئة Firebase في الخلفية فوراً ونعرض واجهة التطبيق مباشرة
-  // دون انتظار حتى تظهر الصفحة الأولى بأقصى سرعة.
-  unawaited(
-    ensureFirebaseInitialized().catchError((Object e, StackTrace stackTrace) {
-      debugPrint('================================');
-      debugPrint('FIREBASE INITIALIZATION ERROR');
-      debugPrint('$e');
-      debugPrint('$stackTrace');
-      debugPrint('================================');
-    }),
-  );
-
-  // تهيئة Supabase لتخزين الملفات والصور (بديل Firebase Storage).
-  unawaited(
-    SupabaseStorageService.initialize().catchError((Object e) {
-      debugPrint('SUPABASE INITIALIZATION ERROR: $e');
-    }),
-  );
-
+  // ارسم الواجهة أولاً؛ بدء الخدمات بعد الإطار الأول يقلل العمل المتزامن
+  // أثناء فتح الصفحة الأولى. تسجيل الدخول يهيئ Firebase عند الحاجة أيضاً.
   runApp(const MyApp());
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(
+      ensureFirebaseInitialized().catchError((Object e, StackTrace stackTrace) {
+        debugPrint('================================');
+        debugPrint('FIREBASE INITIALIZATION ERROR');
+        debugPrint('$e');
+        debugPrint('$stackTrace');
+        debugPrint('================================');
+      }),
+    );
+
+    // تخزين الصور لا يلزم لعرض واجهة الدخول؛ ابدأ تهيئته بعد الرسم.
+    unawaited(
+      SupabaseStorageService.initialize().catchError((Object e) {
+        debugPrint('SUPABASE INITIALIZATION ERROR: $e');
+      }),
+    );
+  });
 }
 
 class MyApp extends StatelessWidget {
