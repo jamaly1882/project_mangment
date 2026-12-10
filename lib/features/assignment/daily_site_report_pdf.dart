@@ -404,7 +404,7 @@ class _TemplatePdf {
   // ----------------------------------------------------------
 
   pw.Widget coverPage() {
-    pw.Widget coverInfoRow(String label, String value) => pw.TableRow(
+    pw.TableRow coverInfoRow(String label, String value) => pw.TableRow(
           children: rtlTableColumns(<pw.Widget>[
             cell(label, isBold: true, size: 9, background: _labelBg),
             cell(value, size: 9),
