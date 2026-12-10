@@ -81,6 +81,7 @@ void main() {
       expect(pdf, contains('/FontFile2'));
       expect(pdf, contains('/Amiri-Regular'));
       expect(pdf, contains('/Amiri-Bold'));
+      expect(pdf, contains('/XObject')); // شعار الهيئة مضمّن كصورة
     });
 
     test('ينشئ التقرير عند خلو الجداول والصفوف', () async {

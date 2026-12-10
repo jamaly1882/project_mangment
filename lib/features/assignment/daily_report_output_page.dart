@@ -170,6 +170,8 @@ class _TemplatePreview extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                _coverBlock(),
+                const SizedBox(height: 12),
                 _paper(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -322,13 +324,86 @@ class _TemplatePreview extends StatelessWidget {
         ),
       );
 
-  Widget _stateBlock() => Column(
+  Widget _logoImage({double width = 56, double height = 40}) => Image.asset(
+        'assets/icon/roads_authority_logo.png',
+        width: width,
+        height: height,
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      );
+
+  Widget _stateBlock() => Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('الجمهورية اليمنية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xff173b68))),
-          Text('محافظة ${data.governorate}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xff173b68))),
-          const Text('الوحدة التنفيذية لصيانة الطرق والأماكن العامة', style: TextStyle(fontSize: 11, color: Color(0xff173b68))),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('الجمهورية اليمنية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xff173b68))),
+                Text('محافظة ${data.governorate}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xff173b68))),
+                const Text('الوحدة التنفيذية لصيانة الطرق والأماكن العامة', style: TextStyle(fontSize: 11, color: Color(0xff173b68))),
+              ],
+            ),
+          ),
+          _logoImage(),
         ],
+      );
+
+  /// صفحة الغلاف كما في النموذج: اسم المشروع والتقرير اليومي والشعار.
+  Widget _coverBlock() => _paper(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _stateBlock(),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              decoration: BoxDecoration(
+                border: Border.all(color: const Color(0xff173b68), width: 1.4),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Column(children: [
+                Text(
+                  data.projectName,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xff173b68), height: 1.5),
+                ),
+                if (data.district.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'مديرية ${data.district}',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Color(0xff173b68)),
+                  ),
+                ],
+              ]),
+            ),
+            const SizedBox(height: 16),
+            Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 7),
+                decoration: BoxDecoration(
+                  color: const Color(0xff173b68),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: const Text('التقرير اليومي', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.white)),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Center(child: _logoImage(width: 150, height: 104)),
+            const SizedBox(height: 12),
+            const Text(
+              'الوحدة التنفيذية لصيانة الطرق والأماكن العامة',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xff173b68)),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'محافظة ${data.governorate}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xffe8871e)),
+            ),
+          ],
+        ),
       );
 
   Widget _cell(String value, {bool bold = false, Color? background, double size = 10}) =>

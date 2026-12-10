@@ -26,7 +26,8 @@ const PdfColor _orange = PdfColor.fromInt(0xffe8871e);
 /// 4. صور فوتوغرافية توضح الأعمال المنفذة في الموقع.
 Future<Uint8List> buildDailySiteReportPdf(DailyReportTemplateData data) async {
   final fonts = await ArabicPdfFonts.load();
-  final builder = _TemplatePdf(fonts, data);
+  final logo = await _loadLogo();
+  final builder = _TemplatePdf(fonts, data, logo);
   final photos = await _loadPhotos(data.photoUrls);
 
   final doc = pw.Document(
@@ -141,10 +142,13 @@ Future<Uint8List> buildDailySiteReportPdf(DailyReportTemplateData data) async {
 // ============================================================
 
 class _TemplatePdf {
-  _TemplatePdf(this.fonts, this.data);
+  _TemplatePdf(this.fonts, this.data, this.logo);
 
   final ArabicPdfFonts fonts;
   final DailyReportTemplateData data;
+
+  /// شعار الهيئة (الترس والطريق) كما في صفحة غلاف النموذج.
+  final pw.MemoryImage? logo;
 
   // ----------------------------------------------------------
   // عناصر عامة
@@ -341,7 +345,20 @@ class _TemplatePdf {
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Expanded(flex: 7, child: stateBlock()),
-                pw.Expanded(flex: 3, child: pw.SizedBox()),
+                pw.Expanded(
+                  flex: 3,
+                  child: pw.Align(
+                    alignment: pw.Alignment.centerLeft,
+                    child: logo == null
+                        ? pw.SizedBox()
+                        : pw.Image(
+                            logo!,
+                            width: 52,
+                            height: 38,
+                            fit: pw.BoxFit.contain,
+                          ),
+                  ),
+                ),
               ],
             ),
             pw.SizedBox(height: 3),
@@ -511,7 +528,20 @@ class _TemplatePdf {
             ),
           ),
         ),
-        pw.SizedBox(height: 46),
+        pw.SizedBox(height: 18),
+
+        // شعار الهيئة (الترس والطريق).
+        if (logo != null) ...[
+          pw.Center(
+            child: pw.Image(
+              logo!,
+              width: 158,
+              height: 110,
+              fit: pw.BoxFit.contain,
+            ),
+          ),
+          pw.SizedBox(height: 14),
+        ],
 
         // اسم الوحدة والمحافظة.
         fonts.text(
@@ -897,6 +927,18 @@ class _TemplatePdf {
           ),
       ],
     );
+  }
+}
+
+/// يحمّل شعار الهيئة من الأصول؛ غيابه لا يمنع إصدار التقرير.
+Future<pw.MemoryImage?> _loadLogo() async {
+  try {
+    final data = await rootBundle.load('assets/icon/roads_authority_logo.png');
+    final bytes =
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    return bytes.isEmpty ? null : pw.MemoryImage(bytes);
+  } catch (_) {
+    return null;
   }
 }
 
