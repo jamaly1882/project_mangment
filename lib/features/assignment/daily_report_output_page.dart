@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/costs.dart';
 import 'daily_site_report_pdf.dart';
 import '../../core/widgets/supervisor_cost_report_card.dart';
 
@@ -125,6 +126,28 @@ class DailyReportOutputPage extends StatelessWidget {
             final equipment = _rows(data['equipment']);
             final materials = _rows(data['materials']);
             final photos = (data['photoUrls'] as List<dynamic>? ?? const []).map((value) => value.toString()).toList();
+            final supervisorCostItems = _rows(data['supervisorCostItems']);
+            final costSummary = data['supervisorCostSummary'] is Map
+                ? Map<String, dynamic>.from(data['supervisorCostSummary'] as Map)
+                : <String, dynamic>{};
+            final dailyCostChanges = _rows(data['supervisorCostChanges']);
+            final dailyChangeRows = <List<String>>[
+              for (final change in dailyCostChanges)
+                [
+                  _text(change['itemName']),
+                  ProjectCosts.formatMoney(ProjectCosts.toDouble(change['amount'])),
+                ],
+            ];
+            final costRows = <List<String>>[
+              for (final item in supervisorCostItems)
+                for (final line in _rows(item['lines']))
+                  [
+                    _text(item['itemName']),
+                    _text(line['category']),
+                    '${_text(line['description'])} • ${_text(line['quantityDescription'])}',
+                    ProjectCosts.formatMoney(ProjectCosts.toDouble(line['cost'])),
+                  ],
+            ];
             return ListView(
               padding: const EdgeInsets.fromLTRB(10, 12, 10, 24),
               children: [
@@ -142,6 +165,43 @@ class DailyReportOutputPage extends StatelessWidget {
                           periodLabel: 'يوم التقرير',
                         ),
                         const SizedBox(height: 12),
+                      ],
+                      if (data.containsKey('supervisorCostSummary')) ...[
+                        _paperSection(
+                        title: 'حركة تكاليف مشرف المشروع خلال يوم التقرير',
+                        color: const Color(0xffdbe3f3),
+                        child: Column(children: [
+                          Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Text('إجمالي صافي التسجيل اليومي: ${ProjectCosts.formatMoney(ProjectCosts.toDouble(costSummary['dailyChange']))}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                          _dataTable(
+                            headers: const ['البند', 'صافي التغيير اليومي'],
+                            rows: dailyChangeRows,
+                            emptyText: 'لا توجد حركة تكلفة مسجلة في هذا اليوم',
+                          ),
+                        ]),
+                      ),
+                      const SizedBox(height: 10),
+                      _paperSection(
+                        title: 'تفاصيل التكاليف التي سجلها المشرف في يوم التقرير',
+                        color: const Color(0xffc8dda8),
+                        child: Column(children: [
+                          Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Row(children: [
+                              Expanded(child: Text('بنود التكاليف المسجلة: ${costSummary['dailyRecordedCount'] ?? 0}', style: const TextStyle(fontWeight: FontWeight.bold))),
+                              Expanded(child: Text('الإجمالي التراكمي: ${ProjectCosts.formatMoney(ProjectCosts.toDouble(costSummary['actualTotal']))}', textAlign: TextAlign.left)),
+                            ]),
+                          ),
+                          _dataTable(
+                            headers: const ['البند', 'قسم التكلفة', 'التفاصيل والكمية', 'التكلفة'],
+                            rows: costRows,
+                            emptyText: 'لا توجد تكاليف فعلية مسجلة من مشرف المشروع',
+                          ),
+                        ]),
+                      ),
+                      const SizedBox(height: 10),
                       ],
                       _paperSection(
                         title: 'ملخص الأعمال المنفذة في الموقع',

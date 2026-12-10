@@ -55,7 +55,7 @@ class DailyReportsPage extends StatelessWidget {
               _ReportChoiceCard(
                 title: 'إنشاء تقرير الموقع اليومي',
                 subtitle:
-                    'نموذج ميداني يشمل بيانات المشروع، الأعمال، العمالة، المعدات، المواد، والصور التوثيقية',
+                    'نموذج ميداني يضم صور المشروع اليومية، وملخص تكاليف البنود التي سجلها مشرف المشروع، مع بيانات الأعمال والعمالة والمعدات والمواد',
                 icon: Icons.post_add_outlined,
                 color: AppColors.primary,
                 onTap: () => Navigator.push(
