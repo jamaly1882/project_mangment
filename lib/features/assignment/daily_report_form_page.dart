@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/services/supabase_storage_service.dart';
+import '../../core/utils/supervisor_daily_report.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_widgets.dart';
 import 'daily_report_output_page.dart';
@@ -137,6 +138,74 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
 
   Map<String, dynamic> _rowData(_ReportRowControllers row) => row.toMap();
 
+  Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _docsByIds(
+    String collection,
+    Iterable<String> ids,
+  ) async {
+    final unique = ids.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet().toList();
+    final result = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+    for (var start = 0; start < unique.length; start += 10) {
+      final end = start + 10 > unique.length ? unique.length : start + 10;
+      final snapshot = await _firestore.collection(collection)
+          .where(FieldPath.documentId, whereIn: unique.sublist(start, end))
+          .get();
+      result.addAll(snapshot.docs);
+    }
+    return result;
+  }
+
+  Future<Map<String, dynamic>> _loadSupervisorCosts() async {
+    final itemDocs = await _firestore.collection('items')
+        .where('projectId', isEqualTo: _projectId).get();
+    final items = <Map<String, dynamic>>[
+      for (final doc in itemDocs.docs) <String, dynamic>{...doc.data(), 'id': doc.id},
+    ];
+    final itemIds = itemDocs.docs.map((doc) => doc.id).toList();
+    final details = <String, Map<String, dynamic>>{};
+    for (final doc in await _docsByIds('item_details', itemIds)) {
+      final data = doc.data();
+      final id = (data['itemId'] ?? doc.id).toString().trim();
+      if (id.isNotEmpty) details[id] = data;
+    }
+    final assignments = <String, Map<String, dynamic>>{};
+    for (final doc in await _docsByIds('item_supervisors', itemIds)) {
+      final data = doc.data();
+      final id = (data['itemId'] ?? doc.id).toString().trim();
+      if (id.isNotEmpty) assignments[id] = data;
+    }
+    final assignmentDocs = await _firestore.collection('item_supervisors')
+        .where('projectId', isEqualTo: _projectId).get();
+    for (final doc in assignmentDocs.docs) {
+      final data = doc.data();
+      final id = (data['itemId'] ?? doc.id).toString().trim();
+      if (id.isNotEmpty) assignments.putIfAbsent(id, () => data);
+    }
+    final changesSnapshot = await _firestore.collection('item_cost_changes')
+        .where('projectId', isEqualTo: _projectId).get();
+    final changes = changesSnapshot.docs.map((doc) => doc.data()).toList();
+    return buildSupervisorDailyReportSnapshot(
+      items: items,
+      itemDetails: details,
+      assignments: assignments,
+      changes: changes,
+      projectId: _projectId,
+      reportDate: _date,
+    );
+  }
+
+  Future<List<String>> _loadProjectPhotos() async {
+    final snapshot = await _firestore.collection('daily_project_photos')
+        .where('projectId', isEqualTo: _projectId).get();
+    final start = DateTime(_date.year, _date.month, _date.day);
+    final end = start.add(const Duration(days: 1));
+    return snapshot.docs.map((doc) => doc.data()).where((data) {
+      final raw = data['reportDate'];
+      final date = raw is Timestamp ? raw.toDate() : raw is DateTime ? raw : null;
+      return date != null && !date.isBefore(start) && date.isBefore(end);
+    }).map((data) => (data['photoUrl'] ?? '').toString().trim())
+        .where((url) => url.isNotEmpty).toList();
+  }
+
   Future<void> _save() async {
     if (_projectId == null) {
       _toast('اختر المشروع أولاً.', error: true);
@@ -158,7 +227,11 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
     setState(() => _saving = true);
     try {
       final project = _projects.firstWhere((p) => p.id == _projectId);
+      final supervisorSnapshot = await _loadSupervisorCosts();
+      final galleryPhotos = await _loadProjectPhotos();
+      final reportPhotos = <String>{..._photoUrls, ...galleryPhotos}.toList();
       final report = await _firestore.collection('daily_site_reports').add({
+        ...supervisorSnapshot,
         'projectId': _projectId,
         'projectName': _projectName(project.data()),
         'reportDate': Timestamp.fromDate(DateTime(_date.year, _date.month, _date.day)),
@@ -167,7 +240,7 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
         'equipment': _equipment.map(_rowData).where((r) => r['name'].toString().trim().isNotEmpty).toList(),
         'materials': _materials.map(_rowData).where((r) => r['name'].toString().trim().isNotEmpty).toList(),
         'notes': _notesController.text.trim(),
-        'photoUrls': _photoUrls,
+        'photoUrls': reportPhotos,
         'createdBy': user.uid,
         'createdAt': FieldValue.serverTimestamp(),
       });
@@ -255,7 +328,7 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                       _rowsSection('المواد الواردة والمستخدمة', Icons.inventory_2_outlined, _materials, 'material'),
                       const SizedBox(height: 12),
                       _section('صور توثيق الأعمال', Icons.photo_library_outlined, [
-                        Text('أرفق صوراً من الموقع لتوثيق الأعمال المنفذة.', style: TextStyle(color: Colors.grey.shade700, fontSize: 13)),
+                        Text('أرفق صوراً مباشرة، وسيُضم التقرير أيضاً صور المشروع المضافة في اليوم نفسه للمشروع المحدد.', style: TextStyle(color: Colors.grey.shade700, fontSize: 13)),
                         const SizedBox(height: 10),
                         Wrap(spacing: 8, runSpacing: 8, children: [
                           ..._photoUrls.asMap().entries.map((entry) => Stack(

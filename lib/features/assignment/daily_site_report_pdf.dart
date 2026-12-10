@@ -6,6 +6,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../core/utils/arabic_pdf.dart';
+import '../../core/utils/costs.dart';
 
 const _borderColor = PdfColor.fromInt(0xff596579);
 const _gridColor = PdfColor.fromInt(0xff87919e);
@@ -25,6 +26,28 @@ Future<Uint8List> buildDailySiteReportPdf(
   final equipment = _rows(data['equipment']);
   final materials = _rows(data['materials']);
   final photos = await _loadPhotos(data['photoUrls']);
+  final supervisorCostItems = _rows(data['supervisorCostItems']);
+  final costSummary = data['supervisorCostSummary'] is Map
+      ? Map<String, dynamic>.from(data['supervisorCostSummary'] as Map)
+      : <String, dynamic>{};
+  final dailyCostChanges = _rows(data['supervisorCostChanges']);
+  final dailyChangeRows = <List<String>>[
+    for (final change in dailyCostChanges)
+      <String>[
+        _text(change['itemName']),
+        ProjectCosts.formatMoney(ProjectCosts.toDouble(change['amount'])),
+      ],
+  ];
+  final supervisorCostRows = <List<String>>[
+    for (final item in supervisorCostItems)
+      for (final line in _rows(item['lines']))
+        <String>[
+          _text(item['itemName']),
+          _text(line['category']),
+          '${_text(line['description'])} • ${_text(line['quantityDescription'])}',
+          ProjectCosts.formatMoney(ProjectCosts.toDouble(line['cost'])),
+        ],
+  ];
   final shortId = cleanArabicPdfText(
     reportId.length > 8 ? reportId.substring(0, 8) : reportId,
     placeholder: '—',
@@ -211,6 +234,42 @@ Future<Uint8List> buildDailySiteReportPdf(
         ),
       ),
       pw.SizedBox(height: 8),
+      if (data.containsKey('supervisorCostSummary')) ...[
+      pw.Container(
+        color: _blue,
+        padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+        child: fonts.text(
+          'التكاليف الفعلية التي سجلها مشرف المشروع — صافي تسجيلات اليوم: '
+          '${ProjectCosts.formatMoney(ProjectCosts.toDouble(costSummary['dailyChange']))} — '
+          'الإجمالي التراكمي المسجل: '
+          '${ProjectCosts.formatMoney(ProjectCosts.toDouble(costSummary['actualTotal']))}',
+          size: 9.5,
+          isBold: true,
+        ),
+      ),
+      section(
+        'حركة تكاليف مشرف المشروع خلال يوم التقرير',
+        const ['البند', 'صافي التغيير اليومي'],
+        dailyChangeRows,
+        _blue,
+        widths: const <pw.TableColumnWidth>[
+          pw.FlexColumnWidth(72),
+          pw.FlexColumnWidth(28),
+        ],
+      ),
+      section(
+        'تفاصيل التكاليف التي سجلها المشرف في يوم التقرير',
+        const ['البند', 'قسم التكلفة', 'التفاصيل والكمية', 'التكلفة'],
+        supervisorCostRows,
+        _green,
+        widths: const <pw.TableColumnWidth>[
+          pw.FlexColumnWidth(28),
+          pw.FlexColumnWidth(24),
+          pw.FlexColumnWidth(34),
+          pw.FlexColumnWidth(14),
+        ],
+      ),
+      ],
       section(
         'بيان العمالة وساعات العمل في الموقع',
         const ['م', 'اسم العامل', 'المهنة / الصفة', 'ساعات العمل', 'الحضور'],
