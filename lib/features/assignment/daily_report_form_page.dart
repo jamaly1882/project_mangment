@@ -23,10 +23,13 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
   final _firestore = FirebaseFirestore.instance;
   final _workController = TextEditingController();
   final _notesController = TextEditingController();
+  final _engineerController = TextEditingController();
+  final _sectorOfficerController = TextEditingController();
   final _imagePicker = ImagePicker();
   final List<_ReportRowControllers> _workers = [_ReportRowControllers.worker()];
   final List<_ReportRowControllers> _equipment = [_ReportRowControllers.equipment()];
   final List<_ReportRowControllers> _materials = [_ReportRowControllers.material()];
+  final List<_FuelRowControllers> _fuel = [_FuelRowControllers()];
   final List<String> _photoUrls = [];
 
   DateTime _date = DateTime.now();
@@ -46,7 +49,12 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
   void dispose() {
     _workController.dispose();
     _notesController.dispose();
+    _engineerController.dispose();
+    _sectorOfficerController.dispose();
     for (final row in [..._workers, ..._equipment, ..._materials]) {
+      row.dispose();
+    }
+    for (final row in _fuel) {
       row.dispose();
     }
     super.dispose();
@@ -206,6 +214,26 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
         .where((url) => url.isNotEmpty).toList();
   }
 
+  /// العدد: تسلسل التقرير ضمن تقارير المشروع حتى يوم التقرير.
+  Future<int> _nextReportNumber() async {
+    try {
+      final snapshot = await _firestore
+          .collection('daily_site_reports')
+          .where('projectId', isEqualTo: _projectId)
+          .get();
+      final dayStart = DateTime(_date.year, _date.month, _date.day);
+      var number = 1;
+      for (final doc in snapshot.docs) {
+        final raw = doc.data()['reportDate'];
+        final date = raw is Timestamp ? raw.toDate() : raw is DateTime ? raw : null;
+        if (date == null || date.isBefore(dayStart)) number++;
+      }
+      return number;
+    } catch (_) {
+      return 1;
+    }
+  }
+
   Future<void> _save() async {
     if (_projectId == null) {
       _toast('اختر المشروع أولاً.', error: true);
@@ -230,15 +258,20 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
       final supervisorSnapshot = await _loadSupervisorCosts();
       final galleryPhotos = await _loadProjectPhotos();
       final reportPhotos = <String>{..._photoUrls, ...galleryPhotos}.toList();
+      final reportNumber = await _nextReportNumber();
       final report = await _firestore.collection('daily_site_reports').add({
         ...supervisorSnapshot,
         'projectId': _projectId,
         'projectName': _projectName(project.data()),
         'reportDate': Timestamp.fromDate(DateTime(_date.year, _date.month, _date.day)),
+        'reportNumber': reportNumber,
         'workDescription': _workController.text.trim(),
         'workers': _workers.map(_rowData).where((r) => r['name'].toString().trim().isNotEmpty).toList(),
         'equipment': _equipment.map(_rowData).where((r) => r['name'].toString().trim().isNotEmpty).toList(),
         'materials': _materials.map(_rowData).where((r) => r['name'].toString().trim().isNotEmpty).toList(),
+        'fuel': _fuel.map((row) => row.toMap()).where((r) => r['name'].toString().trim().isNotEmpty).toList(),
+        'engineerName': _engineerController.text.trim(),
+        'sectorOfficer': _sectorOfficerController.text.trim(),
         'notes': _notesController.text.trim(),
         'photoUrls': reportPhotos,
         'createdBy': user.uid,
@@ -313,6 +346,29 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                           ),
                         ),
                         const SizedBox(height: 10),
+                        LayoutBuilder(builder: (context, constraints) {
+                          final engineerField = TextField(
+                            controller: _engineerController,
+                            decoration: const InputDecoration(labelText: 'المهندس المنفذ', hintText: 'م/ الاسم', isDense: true, border: OutlineInputBorder()),
+                          );
+                          final sectorField = TextField(
+                            controller: _sectorOfficerController,
+                            decoration: const InputDecoration(labelText: 'ضابط القطاع', hintText: 'م/ الاسم', isDense: true, border: OutlineInputBorder()),
+                          );
+                          if (constraints.maxWidth < 420) {
+                            return Column(children: [
+                              engineerField,
+                              const SizedBox(height: 8),
+                              sectorField,
+                            ]);
+                          }
+                          return Row(children: [
+                            Expanded(child: engineerField),
+                            const SizedBox(width: 8),
+                            Expanded(child: sectorField),
+                          ]);
+                        }),
+                        const SizedBox(height: 10),
                         TextField(
                           controller: _workController,
                           minLines: 3,
@@ -326,6 +382,8 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                       _rowsSection('الآليات والمعدات', Icons.construction_outlined, _equipment, 'equipment'),
                       const SizedBox(height: 12),
                       _rowsSection('المواد الواردة والمستخدمة', Icons.inventory_2_outlined, _materials, 'material'),
+                      const SizedBox(height: 12),
+                      _fuelSection(),
                       const SizedBox(height: 12),
                       _section('صور توثيق الأعمال', Icons.photo_library_outlined, [
                         Text('أرفق صوراً مباشرة، وسيُضم التقرير أيضاً صور المشروع المضافة في اليوم نفسه للمشروع المحدد.', style: TextStyle(color: Colors.grey.shade700, fontSize: 13)),
@@ -348,7 +406,7 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                       _section('ملاحظات واعتمادات', Icons.fact_check_outlined, [
                         TextField(controller: _notesController, minLines: 2, maxLines: 5, decoration: const InputDecoration(labelText: 'ملاحظات / معوقات', hintText: 'أي ملاحظات أو معوقات واجهت سير العمل...', alignLabelWithHint: true)),
                         const SizedBox(height: 14),
-                        const Row(children: [Expanded(child: _SignLine(title: 'إعداد مشرف الموقع')), SizedBox(width: 10), Expanded(child: _SignLine(title: 'اعتماد مدير المشروع'))]),
+                        const Row(children: [Expanded(child: _SignLine(title: 'المهندس المنفذ')), SizedBox(width: 10), Expanded(child: _SignLine(title: 'ضابط القطاع'))]),
                       ]),
                       const SizedBox(height: 18),
                       SizedBox(height: 52, child: FilledButton.icon(onPressed: _saving ? null : _save, icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.save_outlined), label: Text(_saving ? 'جارٍ حفظ التقرير...' : 'حفظ التقرير اليومي'))),
@@ -392,7 +450,11 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
   Widget _rowsSection(String title, IconData icon, List<_ReportRowControllers> rows, String type) {
     final isWorker = type == 'worker';
     final isEquipment = type == 'equipment';
-    final headers = isWorker ? const ['اسم العامل', 'المهنة', 'ساعات العمل'] : isEquipment ? const ['اسم المعدة', 'العدد', 'ساعات التشغيل'] : const ['اسم المادة', 'الوحدة', 'الكمية'];
+    final headers = isWorker
+        ? const ['اسم العامل', 'المهنة', 'ساعات العمل']
+        : isEquipment
+            ? const ['اسم المعدة', 'الوصف / العدد', 'ساعات التشغيل']
+            : const ['اسم المادة', 'الوحدة', 'كمية اليوم'];
     return _section(title, icon, [
       ...rows.asMap().entries.map((entry) {
         final index = entry.key;
@@ -417,12 +479,59 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                 }
                 return Row(children: [Expanded(flex: 5, child: nameField), const SizedBox(width: 8), Expanded(flex: 3, child: detailField), const SizedBox(width: 8), Expanded(flex: 3, child: amountField)]);
               }),
+              if (isWorker) ...[
+                const SizedBox(height: 8),
+                _rowField(row.equipment, 'المعدة المسندة'),
+              ],
+              if (!isWorker && !isEquipment) ...[
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  SizedBox(width: 160, child: _rowField(row.supplied, 'كميات موردة مخزنياً', numeric: true)),
+                  SizedBox(width: 160, child: _rowField(row.previousExpense, 'مصروفات سابقة', numeric: true)),
+                  SizedBox(width: 160, child: _rowField(row.cumulativeExpense, 'مصروفات تراكمية', numeric: true)),
+                  SizedBox(width: 160, child: _rowField(row.remaining, 'المتبقي بالمخزن', numeric: true)),
+                ]),
+              ],
               if (isWorker) Align(alignment: Alignment.centerRight, child: Row(mainAxisSize: MainAxisSize.min, children: [Checkbox(value: row.present, onChanged: (v) => setState(() => row.present = v ?? true), visualDensity: VisualDensity.compact), const Text('حاضر', style: TextStyle(fontSize: 12))])),
             ]),
           ),
         );
       }),
       Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => _addRow(rows, type), icon: const Icon(Icons.add, size: 18), label: Text('إضافة ${isWorker ? 'عامل' : isEquipment ? 'معدة' : 'مادة'}'))),
+    ]);
+  }
+
+  /// بيان كميات المحروقات (الديزل – لتر): السابقة والحالية لكل معدة.
+  Widget _fuelSection() {
+    return _section('المحروقات (الديزل – لتر)', Icons.local_gas_station_outlined, [
+      ..._fuel.asMap().entries.map((entry) {
+        final index = entry.key;
+        final row = entry.value;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: const Color(0xfffafbfd), borderRadius: BorderRadius.circular(11), border: Border.all(color: const Color(0xffe7ebf0))),
+            child: Column(children: [
+              Row(children: [Expanded(child: Text('السطر ${index + 1}', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: AppColors.textSecondary))), if (_fuel.length > 1) IconButton(visualDensity: VisualDensity.compact, tooltip: 'حذف السطر', onPressed: () { setState(() => _fuel.removeAt(index)); row.dispose(); }, icon: const Icon(Icons.delete_outline, size: 19, color: AppColors.danger))]),
+              LayoutBuilder(builder: (context, constraints) {
+                final nameField = _rowField(row.name, 'اسم المعدة');
+                final previousField = _rowField(row.previous, 'السابقة (لتر)', numeric: true);
+                final currentField = _rowField(row.current, 'الحالية (لتر)', numeric: true);
+                if (constraints.maxWidth < 420) {
+                  return Column(children: [
+                    nameField,
+                    const SizedBox(height: 8),
+                    Row(children: [Expanded(child: previousField), const SizedBox(width: 8), Expanded(child: currentField)]),
+                  ]);
+                }
+                return Row(children: [Expanded(flex: 5, child: nameField), const SizedBox(width: 8), Expanded(flex: 3, child: previousField), const SizedBox(width: 8), Expanded(flex: 3, child: currentField)]);
+              }),
+            ]),
+          ),
+        );
+      }),
+      Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => setState(() => _fuel.add(_FuelRowControllers())), icon: const Icon(Icons.add, size: 18), label: const Text('إضافة معدة'))),
     ]);
   }
 
@@ -436,18 +545,86 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
 }
 
 class _ReportRowControllers {
-  _ReportRowControllers.worker() : name = TextEditingController(), detail = TextEditingController(), amount = TextEditingController(), present = true;
-  _ReportRowControllers.equipment() : name = TextEditingController(), detail = TextEditingController(), amount = TextEditingController(), present = true;
-  _ReportRowControllers.material() : name = TextEditingController(), detail = TextEditingController(), amount = TextEditingController(), present = true;
-  _ReportRowControllers.forType(String _) : name = TextEditingController(), detail = TextEditingController(), amount = TextEditingController(), present = true;
+  _ReportRowControllers.worker() : this._();
+  _ReportRowControllers.equipment() : this._();
+  _ReportRowControllers.material() : this._();
+  _ReportRowControllers.forType(String _) : this._();
+
+  _ReportRowControllers._()
+      : name = TextEditingController(),
+        detail = TextEditingController(),
+        amount = TextEditingController(),
+        equipment = TextEditingController(),
+        supplied = TextEditingController(),
+        previousExpense = TextEditingController(),
+        cumulativeExpense = TextEditingController(),
+        remaining = TextEditingController(),
+        present = true;
 
   final TextEditingController name;
   final TextEditingController detail;
   final TextEditingController amount;
+
+  /// المعدة المسندة (صفوف العمالة).
+  final TextEditingController equipment;
+
+  // أعمدة المواد: موردة مخزنياً / سابقة / تراكمية / متبقي
+  // (الكمية اليومية في [amount]).
+  final TextEditingController supplied;
+  final TextEditingController previousExpense;
+  final TextEditingController cumulativeExpense;
+  final TextEditingController remaining;
+
   bool present;
 
-  Map<String, dynamic> toMap() => {'name': name.text.trim(), 'detail': detail.text.trim(), 'amount': amount.text.trim(), 'present': present};
-  void dispose() { name.dispose(); detail.dispose(); amount.dispose(); }
+  Map<String, dynamic> toMap() => {
+        'name': name.text.trim(),
+        'detail': detail.text.trim(),
+        'amount': amount.text.trim(),
+        'present': present,
+        'equipment': equipment.text.trim(),
+        if (supplied.text.trim().isNotEmpty) 'supplied': supplied.text.trim(),
+        if (previousExpense.text.trim().isNotEmpty)
+          'previousExpense': previousExpense.text.trim(),
+        if (cumulativeExpense.text.trim().isNotEmpty)
+          'cumulativeExpense': cumulativeExpense.text.trim(),
+        if (remaining.text.trim().isNotEmpty) 'remaining': remaining.text.trim(),
+      };
+
+  void dispose() {
+    name.dispose();
+    detail.dispose();
+    amount.dispose();
+    equipment.dispose();
+    supplied.dispose();
+    previousExpense.dispose();
+    cumulativeExpense.dispose();
+    remaining.dispose();
+  }
+}
+
+/// سطر «بيان كميات المحروقات»: المعدة والكمية السابقة والحالية باللتر.
+class _FuelRowControllers {
+  _FuelRowControllers()
+      : name = TextEditingController(),
+        previous = TextEditingController(),
+        current = TextEditingController();
+
+  final TextEditingController name;
+  final TextEditingController previous;
+  final TextEditingController current;
+
+  Map<String, dynamic> toMap() => {
+        'name': name.text.trim(),
+        'previous': previous.text.trim(),
+        'current': current.text.trim(),
+      };
+
+  void dispose() {
+    name.dispose();
+    previous.dispose();
+    current.dispose();
+  }
 }
 
 class _SignLine extends StatelessWidget {

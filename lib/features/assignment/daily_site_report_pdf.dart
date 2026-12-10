@@ -1,169 +1,382 @@
 import 'dart:typed_data';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../core/utils/arabic_pdf.dart';
-import '../../core/utils/costs.dart';
+import 'daily_report_template_data.dart';
 
-const _borderColor = PdfColor.fromInt(0xff596579);
-const _gridColor = PdfColor.fromInt(0xff87919e);
-const _blue = PdfColor.fromInt(0xffdbe3f3);
-const _green = PdfColor.fromInt(0xffc8dda8);
-const _beige = PdfColor.fromInt(0xfffff2cc);
+const PdfColor _navy = PdfColor.fromInt(0xff173b68);
+const PdfColor _borderColor = PdfColor.fromInt(0xff596579);
+const PdfColor _gridColor = PdfColor.fromInt(0xff87919e);
+const PdfColor _bannerBlue = PdfColor.fromInt(0xffd9e2f3);
+const PdfColor _yellowBar = PdfColor.fromInt(0xfff8ecc2);
+const PdfColor _beigeBar = PdfColor.fromInt(0xffefe9da);
+const PdfColor _greenBar = PdfColor.fromInt(0xffddebd2);
+const PdfColor _labelBg = PdfColor.fromInt(0xffe7edf8);
+const PdfColor _orange = PdfColor.fromInt(0xffe8871e);
 
-/// Builds a printable, landscape daily-site report with Arabic RTL tables.
-Future<Uint8List> buildDailySiteReportPdf(
-  Map<String, dynamic> data,
-  String reportId,
-) async {
+/// يبني ملف PDF لـ«نموذج التقرير الفني اليومي» ببنية النموذج المرجعي:
+///
+/// 1. صفحة غلاف (اليوم/التاريخ/الموافق/العدد واسم المشروع والتوقيعات).
+/// 2. التقرير الفني اليومي: ملخص كميات الأعمال المنفذة ونسب الإنجاز،
+///    ثم ملخص الأعمال التفصيلية المنفذة وإجمالي قيمة الأعمال المنجزة.
+/// 3. بيان العمالة والمعدات والمواد الموردة والمحروقات وأنشطة التنفيذ اليومية.
+/// 4. صور فوتوغرافية توضح الأعمال المنفذة في الموقع.
+Future<Uint8List> buildDailySiteReportPdf(DailyReportTemplateData data) async {
   final fonts = await ArabicPdfFonts.load();
-  final doc = pw.Document(title: 'نموذج تقرير الموقع اليومي');
-  final date = _dateText(data['reportDate']);
-  final workers = _rows(data['workers']);
-  final equipment = _rows(data['equipment']);
-  final materials = _rows(data['materials']);
-  final photos = await _loadPhotos(data['photoUrls']);
-  final supervisorCostItems = _rows(data['supervisorCostItems']);
-  final costSummary = data['supervisorCostSummary'] is Map
-      ? Map<String, dynamic>.from(data['supervisorCostSummary'] as Map)
-      : <String, dynamic>{};
-  final dailyCostChanges = _rows(data['supervisorCostChanges']);
-  final dailyChangeRows = <List<String>>[
-    for (final change in dailyCostChanges)
-      <String>[
-        _text(change['itemName']),
-        ProjectCosts.formatMoney(ProjectCosts.toDouble(change['amount'])),
-      ],
-  ];
-  final supervisorCostRows = <List<String>>[
-    for (final item in supervisorCostItems)
-      for (final line in _rows(item['lines']))
-        <String>[
-          _text(item['itemName']),
-          _text(line['category']),
-          '${_text(line['description'])} • ${_text(line['quantityDescription'])}',
-          ProjectCosts.formatMoney(ProjectCosts.toDouble(line['cost'])),
-        ],
-  ];
-  final shortId = cleanArabicPdfText(
-    reportId.length > 8 ? reportId.substring(0, 8) : reportId,
-    placeholder: '—',
+  final builder = _TemplatePdf(fonts, data);
+  final photos = await _loadPhotos(data.photoUrls);
+
+  final doc = pw.Document(
+    title: 'التقرير الفني اليومي — ${data.projectName}',
   );
+
+  // ------------------------------------------------------------
+  // 1) صفحة الغلاف
+  // ------------------------------------------------------------
+  doc.addPage(pw.Page(
+    pageFormat: PdfPageFormat.a4,
+    textDirection: pw.TextDirection.rtl,
+    theme: fonts.theme,
+    margin: const pw.EdgeInsets.all(28),
+    build: (context) => builder.coverPage(),
+  ));
+
+  // ------------------------------------------------------------
+  // 2) التقرير الفني اليومي (البنود ونسب الإنجاز والأعمال التفصيلية)
+  // ------------------------------------------------------------
+  doc.addPage(pw.MultiPage(
+    pageFormat: PdfPageFormat.a4,
+    textDirection: pw.TextDirection.rtl,
+    theme: fonts.theme,
+    margin: const pw.EdgeInsets.fromLTRB(12, 10, 12, 10),
+    maxPages: 60,
+    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+    header: (_) => builder.pageHeader(
+      'التقرير الفني اليومي و بيان العمالة والمعدات والمواد '
+      'والتقييم العام للأعمال المنجزة والأنشطة المرافقة لسير تنفيذ المشروع',
+    ),
+    footer: builder.pageFooter,
+    build: (_) => [
+      builder.sectionBar(
+        'أولاً : ملخص بكميات الأعمال المنفذة ونسب الإنجاز لبنود المشروع :',
+        _yellowBar,
+      ),
+      builder.boqTable(),
+      builder.boqTotals(),
+      pw.SizedBox(height: 6),
+      builder.sectionBar(
+        'ثانياً : ملخص بالأعمال التفصيلية المنفذة لبنود المشروع :',
+        _yellowBar,
+      ),
+      builder.worksTable(),
+      if (data.notes.isNotEmpty) ...[
+        pw.SizedBox(height: 6),
+        builder.sectionBar('ملاحظات التقرير', _beigeBar),
+        builder.textBox(data.notes),
+      ],
+    ],
+  ));
+
+  // ------------------------------------------------------------
+  // 3) العمالة والمعدات والمواد والمحروقات
+  // ------------------------------------------------------------
+  doc.addPage(pw.MultiPage(
+    pageFormat: PdfPageFormat.a4,
+    textDirection: pw.TextDirection.rtl,
+    theme: fonts.theme,
+    margin: const pw.EdgeInsets.fromLTRB(12, 10, 12, 10),
+    maxPages: 60,
+    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+    header: (_) => builder.pageHeader(
+      'بيان العمالة والمعدات والمواد الموردة والمحروقات وأنشطة التنفيذ اليومية',
+    ),
+    footer: builder.pageFooter,
+    build: (_) => [
+      builder.sectionBar('العماله والمعدات', _beigeBar),
+      builder.laborStatsTable(),
+      builder.equipmentTable(),
+      pw.SizedBox(height: 6),
+      builder.sectionBar(
+        'المواد الموردة مخزنياً ومصروفاتها (يومية - سابقة - تراكمية) والمتبقي',
+        _yellowBar,
+      ),
+      builder.materialsTable(),
+      pw.SizedBox(height: 6),
+      builder.sectionBar(
+        'بيان كميات المحروقات (الديزل - لتر): السابقة والحالية والتراكمية لجميع المعدات',
+        _yellowBar,
+      ),
+      builder.fuelTable(),
+      pw.SizedBox(height: 6),
+      builder.sectionBar('اسماء العمالين في الموقع وساعات العمل', _greenBar),
+      builder.workersTable(),
+    ],
+  ));
+
+  // ------------------------------------------------------------
+  // 4) الصور الفوتوغرافية
+  // ------------------------------------------------------------
+  doc.addPage(pw.MultiPage(
+    pageFormat: PdfPageFormat.a4,
+    textDirection: pw.TextDirection.rtl,
+    theme: fonts.theme,
+    margin: const pw.EdgeInsets.fromLTRB(12, 10, 12, 10),
+    maxPages: 60,
+    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+    header: (_) => builder.pageHeader(
+      'صور فوتوغرافية توضح الأعمال المنفذة في الموقع',
+    ),
+    footer: builder.pageFooter,
+    build: (_) => [builder.photosPage(photos)],
+  ));
+
+  return doc.save();
+}
+
+// ============================================================
+// بناء أجزاء النموذج
+// ============================================================
+
+class _TemplatePdf {
+  _TemplatePdf(this.fonts, this.data);
+
+  final ArabicPdfFonts fonts;
+  final DailyReportTemplateData data;
+
+  // ----------------------------------------------------------
+  // عناصر عامة
+  // ----------------------------------------------------------
 
   pw.Widget cell(
     dynamic value, {
     bool isBold = false,
-    double size = 9,
+    double size = 8,
     pw.TextAlign align = pw.TextAlign.center,
+    PdfColor? background,
   }) =>
-      pw.Padding(
-        padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      pw.Container(
+        color: background,
+        padding: const pw.EdgeInsets.symmetric(horizontal: 2, vertical: 3),
         child: fonts.text(
           value,
           size: size,
           isBold: isBold,
           align: align,
           placeholder: '—',
-        ),
-      );
-
-  pw.Widget infoLabel(String value) => pw.Container(
-        color: _blue,
-        padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-        child: fonts.text(
-          value,
-          size: 9,
-          isBold: true,
-          align: pw.TextAlign.center,
+          lineSpacing: 1.15,
         ),
       );
 
   pw.Widget sectionBar(String title, PdfColor color) => pw.Container(
-        width: double.infinity,
         color: color,
-        padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 5),
-        child: fonts.text(title, size: 10, isBold: true),
+        padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: fonts.text(title, size: 9.5, isBold: true),
       );
 
-  pw.Widget textBox(dynamic value, {String placeholder = '—'}) => pw.Container(
+  pw.Widget textBox(String value) => pw.Container(
         width: double.infinity,
-        constraints: const pw.BoxConstraints(minHeight: 32),
-        padding: const pw.EdgeInsets.all(7),
+        padding: const pw.EdgeInsets.all(6),
         decoration: pw.BoxDecoration(
           border: pw.Border.all(color: _gridColor, width: .6),
         ),
-        child: fonts.text(value, size: 9.5, placeholder: placeholder),
+        child: fonts.text(value, size: 9, lineSpacing: 1.35),
       );
 
-  pw.Widget section(
-    String title,
+  /// جدول بسيط بترتيب RTL: الأعمدة تُمرَّر من اليمين إلى اليسار.
+  pw.Widget table(
     List<String> headers,
     List<List<String>> rows,
-    PdfColor color, {
-    required List<pw.TableColumnWidth> widths,
+    List<pw.TableColumnWidth> widths, {
+    PdfColor headerColor = _labelBg,
+    bool boldRows = false,
+    String emptyText = 'لا توجد بيانات مسجلة',
   }) {
     final effectiveRows = rows.isEmpty
         ? <List<String>>[
-            <String>[
-              '—',
-              'لا توجد بيانات مسجلة',
-              ...List<String>.filled(headers.length - 2, '—'),
-            ],
+            <String>[emptyText, ...List<String>.filled(headers.length - 1, '—')],
           ]
         : rows;
-    return pw.Column(
-      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+    return pw.Table(
+      border: pw.TableBorder.all(color: _gridColor, width: .55),
+      columnWidths: rtlTableColumnWidths(widths),
+      defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
       children: [
-        sectionBar(title, color),
-        pw.Table(
-          border: pw.TableBorder.all(color: _gridColor, width: .6),
-          // pw.Table يبدأ من اليسار؛ العكس يجعل «م» والأسماء في الجهة اليمنى.
-          columnWidths: rtlTableColumnWidths(widths),
-          defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
-          children: [
-            pw.TableRow(
-              decoration: const pw.BoxDecoration(color: _blue),
-              children: rtlTableColumns(<pw.Widget>[
-                for (final header in headers)
-                  cell(header, isBold: true, size: 9),
-              ]),
-            ),
-            for (final row in effectiveRows)
-              pw.TableRow(
-                children: rtlTableColumns(<pw.Widget>[
-                  for (var column = 0; column < headers.length; column++)
-                    cell(
-                      column < row.length ? row[column] : '—',
-                      align: column == 1
-                          ? pw.TextAlign.right
-                          : pw.TextAlign.center,
-                    ),
-                ]),
-              ),
-          ],
+        pw.TableRow(
+          decoration: pw.BoxDecoration(color: headerColor),
+          children: rtlTableColumns(<pw.Widget>[
+            for (final header in headers)
+              cell(header, isBold: true, size: 8),
+          ]),
         ),
-        pw.SizedBox(height: 8),
+        for (final row in effectiveRows)
+          pw.TableRow(
+            children: rtlTableColumns(<pw.Widget>[
+              for (var i = 0; i < headers.length; i++)
+                cell(
+                  i < row.length ? row[i] : '—',
+                  isBold: boldRows,
+                  align: i == 1
+                      ? pw.TextAlign.right
+                      : pw.TextAlign.center,
+                ),
+            ]),
+          ),
       ],
     );
   }
 
-  pw.Widget signatureBox(String title) => pw.Container(
-        height: 52,
-        padding: const pw.EdgeInsets.all(7),
-        decoration: pw.BoxDecoration(
-          border: pw.Border.all(color: _gridColor, width: .6),
-        ),
-        child: pw.Column(
-          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+  // ----------------------------------------------------------
+  // الترويسة والتذييل
+  // ----------------------------------------------------------
+
+  /// كتلة الجمهورية اليمنية في أعلى كل صفحة.
+  pw.Widget stateBlock() => pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.end,
+        children: [
+          fonts.text('الجمهورية اليمنية', size: 11, isBold: true, lineSpacing: 1.1),
+          fonts.text('محافظة ${data.governorate}', size: 9.5, isBold: true, lineSpacing: 1.1),
+          fonts.text(
+            'الوحدة التنفيذية لصيانة الطرق والأماكن العامة',
+            size: 8.5,
+            lineSpacing: 1.1,
+          ),
+        ],
+      );
+
+  /// شريط المعلومات: اليوم والتاريخ والموافق والعدد واسم المشروع والمديرية وقيمة العقد.
+  pw.Widget infoTable() {
+    pw.Widget infoLabel(String value) =>
+        cell(value, isBold: true, size: 7.5, background: _labelBg);
+    return pw.Column(
+      children: [
+        pw.Table(
+          border: pw.TableBorder.all(color: _gridColor, width: .55),
+          columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
+            pw.FlexColumnWidth(6),
+            pw.FlexColumnWidth(11),
+            pw.FlexColumnWidth(7),
+            pw.FlexColumnWidth(12),
+            pw.FlexColumnWidth(8),
+            pw.FlexColumnWidth(12),
+            pw.FlexColumnWidth(6),
+            pw.FlexColumnWidth(10),
+          ]),
+          defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
           children: [
-            fonts.text(title, size: 9, isBold: true, align: pw.TextAlign.center),
-            pw.Divider(height: 1, thickness: .5, color: _gridColor),
+            pw.TableRow(children: rtlTableColumns(<pw.Widget>[
+              infoLabel('اليوم :'),
+              cell(data.weekday, size: 7.5),
+              infoLabel('التاريخ :'),
+              cell(data.dateText, size: 7.5),
+              infoLabel('الموافق :'),
+              cell(data.hijriText, size: 7.5),
+              infoLabel('العدد :'),
+              cell('( ${data.reportNumber} )', size: 7.5),
+            ])),
+          ],
+        ),
+        pw.Table(
+          border: pw.TableBorder.all(color: _gridColor, width: .55),
+          columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
+            pw.FlexColumnWidth(12),
+            pw.FlexColumnWidth(130),
+          ]),
+          defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+          children: [
+            pw.TableRow(children: rtlTableColumns(<pw.Widget>[
+              infoLabel('اسم المشروع'),
+              cell(data.projectName, size: 7.5, align: pw.TextAlign.right),
+            ])),
+          ],
+        ),
+        pw.Table(
+          border: pw.TableBorder.all(color: _gridColor, width: .55),
+          columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
+            pw.FlexColumnWidth(9),
+            pw.FlexColumnWidth(26),
+            pw.FlexColumnWidth(9),
+            pw.FlexColumnWidth(22),
+            pw.FlexColumnWidth(9),
+            pw.FlexColumnWidth(13),
+          ]),
+          defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+          children: [
+            pw.TableRow(children: rtlTableColumns(<pw.Widget>[
+              infoLabel('المديرية :'),
+              cell(data.district.isEmpty ? '—' : data.district, size: 7.5),
+              infoLabel('قيمة العقد'),
+              cell(
+                data.contractValue > 0
+                    ? '${templateMoney(data.contractValue)} ريال'
+                    : '—',
+                size: 7.5,
+              ),
+              infoLabel('مدة العقد'),
+              cell(
+                data.contractDuration > 0
+                    ? '${data.contractDuration.round()} يوم'
+                    : '—',
+                size: 7.5,
+              ),
+            ])),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// ترويسة صفحات المحتوى: كتلة الدولة + الشريط الأزرق + معلومات التقرير.
+  pw.Widget pageHeader(String banner) => pw.Container(
+        decoration: pw.BoxDecoration(
+          border: pw.Border.all(color: _borderColor, width: .8),
+        ),
+        padding: const pw.EdgeInsets.all(5),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Expanded(flex: 7, child: stateBlock()),
+                pw.Expanded(flex: 3, child: pw.SizedBox()),
+              ],
+            ),
+            pw.SizedBox(height: 3),
+            pw.Container(
+              color: _bannerBlue,
+              padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: fonts.text(
+                banner,
+                size: 9,
+                isBold: true,
+                align: pw.TextAlign.center,
+              ),
+            ),
+            pw.SizedBox(height: 3),
+            infoTable(),
+          ],
+        ),
+      );
+
+  /// تذييل التوقيعات في أسفل كل صفحة.
+  pw.Widget pageFooter(pw.Context context) => pw.Container(
+        margin: const pw.EdgeInsets.only(top: 5),
+        child: pw.Column(
+          children: [
+            pw.Row(
+              children: [
+                pw.Expanded(child: _footerSignature('المهندس المنفذ', data.engineerName)),
+                pw.SizedBox(width: 8),
+                pw.Expanded(child: _footerSignature('ضابط القطاع', data.sectorOfficer)),
+              ],
+            ),
+            pw.SizedBox(height: 2),
             fonts.text(
-              'الاسم والتوقيع',
-              size: 8,
+              'صفحة ${context.pageNumber} من ${context.pagesCount}',
+              size: 7,
               align: pw.TextAlign.center,
               color: ArabicPdfFonts.mutedColor,
               lineSpacing: 0,
@@ -172,239 +385,525 @@ Future<Uint8List> buildDailySiteReportPdf(
         ),
       );
 
-  doc.addPage(pw.MultiPage(
-    pageFormat: PdfPageFormat.a4.landscape,
-    textDirection: pw.TextDirection.rtl,
-    theme: fonts.theme,
-    margin: const pw.EdgeInsets.all(22),
-    maxPages: 100,
-    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-    footer: fonts.pageFooter,
-    build: (_) => [
-      pw.Container(
+  pw.Widget _footerSignature(String title, String name) => pw.Container(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 3),
         decoration: pw.BoxDecoration(
-          border: pw.Border.all(color: _borderColor, width: 1),
+          border: pw.Border.all(color: _gridColor, width: .55),
         ),
-        padding: const pw.EdgeInsets.all(10),
-        child: pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        child: pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
-            fonts.text(
-              'نموذج تقرير الموقع اليومي',
-              size: 17,
-              isBold: true,
-              align: pw.TextAlign.center,
-            ),
-            pw.SizedBox(height: 3),
-            fonts.text(
-              'بيان الأعمال والعمالة والمعدات والمواد والصور الميدانية',
-              size: 9,
-              align: pw.TextAlign.center,
-              color: ArabicPdfFonts.mutedColor,
-            ),
-            pw.SizedBox(height: 8),
-            pw.Table(
-              border: pw.TableBorder.all(color: _gridColor, width: .6),
-              columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
-                pw.FlexColumnWidth(13),
-                pw.FlexColumnWidth(27),
-                pw.FlexColumnWidth(10),
-                pw.FlexColumnWidth(20),
-                pw.FlexColumnWidth(12),
-                pw.FlexColumnWidth(18),
-              ]),
-              defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
-              children: [
-                pw.TableRow(
-                  children: rtlTableColumns(<pw.Widget>[
-                    infoLabel('اسم المشروع'),
-                    cell(data['projectName'], align: pw.TextAlign.right),
-                    infoLabel('التاريخ'),
-                    cell(date),
-                    infoLabel('رقم التقرير'),
-                    cell(shortId),
-                  ]),
-                ),
-              ],
-            ),
-            pw.SizedBox(height: 6),
-            sectionBar('ملخص الأعمال', _blue),
-            textBox(data['workDescription']),
+            fonts.text(title, size: 8, isBold: true, lineSpacing: 0),
+            fonts.text('م/ $name', size: 8, lineSpacing: 0),
           ],
         ),
-      ),
-      pw.SizedBox(height: 8),
-      if (data.containsKey('supervisorCostSummary')) ...[
-      pw.Container(
-        color: _blue,
-        padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 5),
-        child: fonts.text(
-          'التكاليف الفعلية التي سجلها مشرف المشروع — صافي تسجيلات اليوم: '
-          '${ProjectCosts.formatMoney(ProjectCosts.toDouble(costSummary['dailyChange']))} — '
-          'الإجمالي التراكمي المسجل: '
-          '${ProjectCosts.formatMoney(ProjectCosts.toDouble(costSummary['actualTotal']))}',
-          size: 9.5,
+      );
+
+  // ----------------------------------------------------------
+  // صفحة الغلاف
+  // ----------------------------------------------------------
+
+  pw.Widget coverPage() {
+    pw.Widget coverInfoRow(String label, String value) => pw.TableRow(
+          children: rtlTableColumns(<pw.Widget>[
+            cell(label, isBold: true, size: 9, background: _labelBg),
+            cell(value, size: 9),
+          ]),
+        );
+
+    pw.Widget signBox(String title) => pw.Container(
+          height: 54,
+          padding: const pw.EdgeInsets.all(8),
+          decoration: pw.BoxDecoration(
+            border: pw.Border.all(color: _navy, width: .9),
+            borderRadius: pw.BorderRadius.circular(3),
+          ),
+          child: fonts.text(
+            title,
+            size: 11,
+            isBold: true,
+            align: pw.TextAlign.center,
+            color: _navy,
+          ),
+        );
+
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        // الترويسة العليا: الدولة + بيانات التقرير.
+        pw.Container(
+          decoration: pw.BoxDecoration(
+            border: pw.Border.all(color: _borderColor, width: .9),
+          ),
+          padding: const pw.EdgeInsets.all(6),
+          child: pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.center,
+            children: [
+              pw.Expanded(flex: 4, child: stateBlock()),
+              pw.Expanded(
+                flex: 5,
+                child: pw.Table(
+                  border: pw.TableBorder.all(color: _gridColor, width: .55),
+                  columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
+                    pw.FlexColumnWidth(9),
+                    pw.FlexColumnWidth(14),
+                  ]),
+                  defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+                  children: [
+                    coverInfoRow('اليوم :', data.weekday),
+                    coverInfoRow('التاريخ :', data.dateText),
+                    coverInfoRow('الموافق :', data.hijriText),
+                    coverInfoRow('العدد :', '( ${data.reportNumber} )'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        pw.SizedBox(height: 42),
+
+        // اسم المشروع.
+        pw.Container(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+          decoration: pw.BoxDecoration(
+            border: pw.Border.all(color: _navy, width: 1.4),
+            borderRadius: pw.BorderRadius.circular(6),
+          ),
+          child: pw.Column(
+            children: [
+              fonts.text(
+                data.projectName,
+                size: 13,
+                isBold: true,
+                align: pw.TextAlign.center,
+                color: _navy,
+                lineSpacing: 1.4,
+              ),
+              if (data.district.isNotEmpty) ...[
+                pw.SizedBox(height: 6),
+                fonts.text(
+                  'مديرية ${data.district}',
+                  size: 10.5,
+                  isBold: true,
+                  align: pw.TextAlign.center,
+                  color: _navy,
+                ),
+              ],
+            ],
+          ),
+        ),
+        pw.SizedBox(height: 26),
+
+        // عنوان التقرير.
+        pw.Center(
+          child: pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 30, vertical: 7),
+            decoration: pw.BoxDecoration(
+              color: _navy,
+              borderRadius: pw.BorderRadius.circular(18),
+            ),
+            child: fonts.text(
+              'التقرير اليومي',
+              size: 14,
+              isBold: true,
+              color: PdfColors.white,
+              lineSpacing: 0,
+            ),
+          ),
+        ),
+        pw.SizedBox(height: 46),
+
+        // اسم الوحدة والمحافظة.
+        fonts.text(
+          'الوحدة التنفيذية لصيانة الطرق والأماكن العامة',
+          size: 15,
           isBold: true,
+          align: pw.TextAlign.center,
+          color: _navy,
+          lineSpacing: 1.3,
         ),
-      ),
-      section(
-        'حركة تكاليف مشرف المشروع خلال يوم التقرير',
-        const ['البند', 'صافي التغيير اليومي'],
-        dailyChangeRows,
-        _blue,
-        widths: const <pw.TableColumnWidth>[
-          pw.FlexColumnWidth(72),
-          pw.FlexColumnWidth(28),
-        ],
-      ),
-      section(
-        'تفاصيل التكاليف التي سجلها المشرف في يوم التقرير',
-        const ['البند', 'قسم التكلفة', 'التفاصيل والكمية', 'التكلفة'],
-        supervisorCostRows,
-        _green,
-        widths: const <pw.TableColumnWidth>[
-          pw.FlexColumnWidth(28),
-          pw.FlexColumnWidth(24),
-          pw.FlexColumnWidth(34),
-          pw.FlexColumnWidth(14),
-        ],
-      ),
+        pw.SizedBox(height: 8),
+        fonts.text(
+          'محافظة ${data.governorate}',
+          size: 13,
+          isBold: true,
+          align: pw.TextAlign.center,
+          color: _orange,
+        ),
+        pw.Spacer(),
+
+        // التوقيعات.
+        pw.Row(
+          children: [
+            pw.Expanded(child: signBox('مهندس المشروع')),
+            pw.SizedBox(width: 14),
+            pw.Expanded(child: signBox('مدير المشروع')),
+          ],
+        ),
       ],
-      section(
-        'بيان العمالة وساعات العمل في الموقع',
-        const ['م', 'اسم العامل', 'المهنة / الصفة', 'ساعات العمل', 'الحضور'],
-        [
-          for (var i = 0; i < workers.length; i++)
-            [
+    );
+  }
+
+  // ----------------------------------------------------------
+  // أولاً: جدول كميات الأعمال المنفذة
+  // ----------------------------------------------------------
+
+  static const List<String> _boqHeaders = <String>[
+    'م',
+    'تفاصيل وبيانات البند',
+    'الوحدة',
+    'سعر الوحدة',
+    'الكمية التعاقدية',
+    'الكمية المنفذة سابقا',
+    'الكمية المنفذة الحالية',
+    'قيمة المنفذ حاليا',
+    'الإجمالي الكلي للاعمال',
+    'أجمالي قيمة الأعمال المنفذة',
+    'نسبة الإنجاز للبند',
+    'ملاحظات',
+  ];
+
+  static const List<pw.TableColumnWidth> _boqWidths = <pw.TableColumnWidth>[
+    pw.FlexColumnWidth(3.5),
+    pw.FlexColumnWidth(38),
+    pw.FlexColumnWidth(5.5),
+    pw.FlexColumnWidth(9),
+    pw.FlexColumnWidth(10.5),
+    pw.FlexColumnWidth(10.5),
+    pw.FlexColumnWidth(10.5),
+    pw.FlexColumnWidth(9),
+    pw.FlexColumnWidth(10),
+    pw.FlexColumnWidth(11),
+    pw.FlexColumnWidth(8.5),
+    pw.FlexColumnWidth(12),
+  ];
+
+  List<String> _boqRow(TemplateBoqRow row) => <String>[
+        '${row.number}',
+        row.description,
+        row.unit,
+        templateMoney(row.unitPrice),
+        templateQty(row.contractQuantity),
+        templateQty(row.previousQuantity),
+        templateQty(row.currentQuantity),
+        templateMoney(row.currentValue),
+        templateQty(row.totalQuantity),
+        templateMoney(row.totalValue),
+        templatePercent(row.achievement * 100),
+        row.notes,
+      ];
+
+  pw.Widget boqTable() => table(
+        _boqHeaders,
+        [for (final row in data.boqRows) _boqRow(row)],
+        _boqWidths,
+      );
+
+  /// صفّا الإجمالي ونسبة الإنجاز أسفل الجدول.
+  pw.Widget boqTotals() {
+    List<String> totalsRow(String label, List<String> tail) => <String>[
+          '',
+          label,
+          '',
+          '',
+          '',
+          '',
+          '',
+          ...tail,
+          '',
+          '',
+        ];
+    return pw.Table(
+      border: pw.TableBorder.all(color: _gridColor, width: .55),
+      columnWidths: rtlTableColumnWidths(_boqWidths),
+      defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+      children: [
+        pw.TableRow(
+          decoration: const pw.BoxDecoration(color: _beigeBar),
+          children: rtlTableColumns(<pw.Widget>[
+            for (var i = 0; i < _boqHeaders.length; i++)
+              cell(
+                totalsRow('اجمالي قيمة الأعمال المنجزة في المشروع', <String>[
+                  templateMoney(data.totalCurrentValue),
+                  templateQty(data.totalExecutedQuantity),
+                  templateMoney(data.totalExecutedValue),
+                ])[i],
+                isBold: true,
+                size: 8,
+              ),
+          ]),
+        ),
+        pw.TableRow(
+          decoration: const pw.BoxDecoration(color: _beigeBar),
+          children: rtlTableColumns(<pw.Widget>[
+            for (var i = 0; i < _boqHeaders.length; i++)
+              cell(
+                totalsRow('نسبة الإنجاز', <String>[
+                  templatePercent(data.todayAchievementByValue * 100),
+                  templatePercent(data.achievementByQuantity * 100),
+                  templatePercent(data.achievementByValue * 100),
+                ])[i],
+                isBold: true,
+                size: 8,
+              ),
+          ]),
+        ),
+      ],
+    );
+  }
+
+  // ----------------------------------------------------------
+  // ثانياً: الأعمال التفصيلية المنفذة
+  // ----------------------------------------------------------
+
+  pw.Widget worksTable() {
+    final rows = data.workRows;
+    final half = (rows.length + 1) ~/ 2;
+    final right = rows.sublist(0, half);
+    final left = rows.length > half ? rows.sublist(half) : <TemplateWorkRow>[];
+    final length = half;
+    final tableRows = <List<String>>[
+      for (var i = 0; i < length; i++)
+        <String>[
+          '${i + 1}',
+          right[i].description,
+          right[i].itemNumber,
+          i < left.length ? '${half + i + 1}' : '',
+          i < left.length ? left[i].description : '',
+          i < left.length ? left[i].itemNumber : '',
+        ],
+    ];
+    return table(
+      const <String>[
+        'م',
+        'وصف العمل',
+        'رقم البند',
+        'م',
+        'وصف العمل',
+        'رقم البند',
+      ],
+      tableRows,
+      const <pw.TableColumnWidth>[
+        pw.FlexColumnWidth(4),
+        pw.FlexColumnWidth(44),
+        pw.FlexColumnWidth(9),
+        pw.FlexColumnWidth(4),
+        pw.FlexColumnWidth(44),
+        pw.FlexColumnWidth(9),
+      ],
+    );
+  }
+
+  // ----------------------------------------------------------
+  // العمالة والمعدات
+  // ----------------------------------------------------------
+
+  /// ملخص «العماله والمعدات»: أعداد الكوادر والمعدات.
+  pw.Widget laborStatsTable() => table(
+        const <String>['البيان', 'العدد'],
+        <List<String>>[
+          <String>['عدد العمالة / الكادر التنفيذي', '${data.laborCount}'],
+          <String>['عدد السائقين', '${data.driversCount}'],
+          <String>['المعدات التي تم العمل بها', '${data.activeEquipmentCount}'],
+          <String>['الكادر المشرف', '${data.supervisorsCount}'],
+          <String>['مهندس مساح', '${data.surveyorsCount}'],
+        ],
+        const <pw.TableColumnWidth>[
+          pw.FlexColumnWidth(70),
+          pw.FlexColumnWidth(30),
+        ],
+      );
+
+  /// المعدات التي تم العمل بها وساعات التشغيل/الاستهلاك.
+  pw.Widget equipmentTable() => pw.Column(
+        children: [
+          pw.SizedBox(height: 5),
+          table(
+            const <String>[
+              'م',
+              'المعدة',
+              'الوصف',
+              'ساعات العمل / الاستهلاك',
+              'الحضور',
+            ],
+            <List<String>>[
+              for (var i = 0; i < data.equipment.length; i++)
+                <String>[
+                  '${i + 1}',
+                  data.equipment[i].name,
+                  data.equipment[i].detail,
+                  data.equipment[i].hours,
+                  data.equipment[i].present ? 'نعم' : 'لا',
+                ],
+            ],
+            const <pw.TableColumnWidth>[
+              pw.FlexColumnWidth(6),
+              pw.FlexColumnWidth(34),
+              pw.FlexColumnWidth(28),
+              pw.FlexColumnWidth(22),
+              pw.FlexColumnWidth(10),
+            ],
+            emptyText: 'لا توجد معدات مسجلة',
+          ),
+        ],
+      );
+
+  /// اسماء العمالين في الموقع وساعات العمل.
+  pw.Widget workersTable() => table(
+        const <String>[
+          'م',
+          'الاسم',
+          'المهنة',
+          'الحضور',
+          'المعدة',
+          'ساعات العمل',
+        ],
+        <List<String>>[
+          for (var i = 0; i < data.workers.length; i++)
+            <String>[
               '${i + 1}',
-              _text(workers[i]['name']),
-              _text(workers[i]['detail']),
-              _text(workers[i]['amount']),
-              workers[i]['present'] == false ? 'غائب' : 'حاضر',
+              data.workers[i].name,
+              data.workers[i].profession,
+              data.workers[i].present ? 'TRUE' : 'FALSE',
+              data.workers[i].equipment,
+              data.workers[i].hours,
             ],
         ],
-        _green,
-        widths: const <pw.TableColumnWidth>[
-          pw.FlexColumnWidth(6),
-          pw.FlexColumnWidth(32),
-          pw.FlexColumnWidth(32),
-          pw.FlexColumnWidth(15),
-          pw.FlexColumnWidth(15),
-        ],
-      ),
-      section(
-        'بيان الآليات والمعدات',
-        const ['م', 'اسم المعدة', 'العدد', 'ساعات التشغيل'],
-        [
-          for (var i = 0; i < equipment.length; i++)
-            [
-              '${i + 1}',
-              _text(equipment[i]['name']),
-              _text(equipment[i]['detail']),
-              _text(equipment[i]['amount']),
-            ],
-        ],
-        _beige,
-        widths: const <pw.TableColumnWidth>[
-          pw.FlexColumnWidth(6),
-          pw.FlexColumnWidth(46),
+        const <pw.TableColumnWidth>[
+          pw.FlexColumnWidth(5),
+          pw.FlexColumnWidth(30),
           pw.FlexColumnWidth(22),
-          pw.FlexColumnWidth(26),
+          pw.FlexColumnWidth(11),
+          pw.FlexColumnWidth(22),
+          pw.FlexColumnWidth(12),
         ],
-      ),
-      section(
-        'بيان المواد الواردة والمستخدمة',
-        const ['م', 'البيان', 'الوحدة', 'الكمية'],
-        [
-          for (var i = 0; i < materials.length; i++)
-            [
-              '${i + 1}',
-              _text(materials[i]['name']),
-              _text(materials[i]['detail']),
-              _text(materials[i]['amount']),
+        headerColor: _greenBar,
+        emptyText: 'لا توجد بيانات عمالة مسجلة',
+      );
+
+  // ----------------------------------------------------------
+  // المواد والمحروقات
+  // ----------------------------------------------------------
+
+  /// المواد الموردة مخزنياً ومصروفاتها: المواد أعمدة والحالات صفوف.
+  pw.Widget materialsTable() {
+    final materials = data.materials;
+    if (materials.isEmpty) {
+      return table(
+        const <String>['البيان', 'الوحدة'],
+        const <List<String>>[],
+        const <pw.TableColumnWidth>[
+          pw.FlexColumnWidth(60),
+          pw.FlexColumnWidth(40),
+        ],
+        emptyText: 'لا توجد مواد مسجلة',
+      );
+    }
+    final headers = <String>[
+      'البيان',
+      for (final material in materials) material.name,
+    ];
+    final widths = <pw.TableColumnWidth>[
+      const pw.FlexColumnWidth(24),
+      for (var i = 0; i < materials.length; i++) const pw.FlexColumnWidth(10),
+    ];
+    return table(
+          headers,
+          <List<String>>[
+            <String>['الوحدة', for (final material in materials) material.unit],
+            <String>[
+              'كميات موردة مخزنياً',
+              for (final material in materials) templateQty(material.supplied),
+            ],
+            <String>[
+              'مصروفات سابقة',
+              for (final material in materials) templateQty(material.previous),
+            ],
+            <String>[
+              'مصروفات يومية',
+              for (final material in materials) templateQty(material.daily),
+            ],
+            <String>[
+              'مصروفات تراكمية',
+              for (final material in materials) templateQty(material.cumulative),
+            ],
+            <String>[
+              'المتبقي بالمخزن',
+              for (final material in materials) templateQty(material.remaining),
+            ],
+          ],
+          widths,
+          emptyText: 'لا توجد مواد مسجلة',
+        );
+  }
+
+  /// بيان كميات المحروقات (الديزل – لتر) لكل المعدات.
+  pw.Widget fuelTable() => table(
+        const <String>[
+          'المعدة',
+          'السابقة (لتر)',
+          'الحالية (لتر)',
+          'التراكمية (لتر)',
+        ],
+        <List<String>>[
+          for (final row in data.fuelRows)
+            <String>[
+              row.equipment,
+              templateQty(row.previous),
+              templateQty(row.current),
+              templateQty(row.cumulative),
             ],
         ],
-        _green,
-        widths: const <pw.TableColumnWidth>[
-          pw.FlexColumnWidth(6),
-          pw.FlexColumnWidth(50),
+        const <pw.TableColumnWidth>[
+          pw.FlexColumnWidth(40),
           pw.FlexColumnWidth(20),
-          pw.FlexColumnWidth(24),
+          pw.FlexColumnWidth(20),
+          pw.FlexColumnWidth(20),
         ],
-      ),
-      pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-        children: [
-          sectionBar('ملاحظات واعتمادات', _blue),
-          textBox(data['notes'], placeholder: 'لا توجد ملاحظات'),
-          pw.SizedBox(height: 8),
-        ],
-      ),
-      if (photos.isNotEmpty) ...[
-        sectionBar(
-          'صور فوتوغرافية توضح الأعمال المنفذة في الموقع',
-          _blue,
+        emptyText: 'لا توجد كميات محروقات مسجلة',
+      );
+
+  // ----------------------------------------------------------
+  // الصور
+  // ----------------------------------------------------------
+
+  pw.Widget photosPage(List<Uint8List> photos) {
+    if (photos.isEmpty) {
+      return pw.Container(
+        padding: const pw.EdgeInsets.all(20),
+        decoration: pw.BoxDecoration(
+          border: pw.Border.all(color: _gridColor, width: .6),
         ),
-        pw.SizedBox(height: 6),
-        pw.Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: photos
-              .map((bytes) => pw.Container(
-                    width: 240,
-                    height: 145,
-                    decoration: pw.BoxDecoration(
-                      border: pw.Border.all(color: _borderColor, width: .6),
-                    ),
-                    child: pw.Image(
-                      pw.MemoryImage(bytes),
-                      fit: pw.BoxFit.cover,
-                    ),
-                  ))
-              .toList(),
+        child: fonts.text(
+          'لا توجد صور مرفقة بهذا التقرير.',
+          size: 10,
+          align: pw.TextAlign.center,
         ),
-        pw.SizedBox(height: 10),
+      );
+    }
+    return pw.Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      alignment: pw.WrapAlignment.center,
+      children: [
+        for (final bytes in photos)
+          pw.Container(
+            width: 250,
+            height: 165,
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(color: _borderColor, width: .6),
+            ),
+            child: pw.Image(pw.MemoryImage(bytes), fit: pw.BoxFit.cover),
+          ),
       ],
-      pw.Row(
-        children: [
-          pw.Expanded(child: signatureBox('إعداد مشرف الموقع')),
-          pw.SizedBox(width: 10),
-          pw.Expanded(child: signatureBox('اعتماد مدير المشروع')),
-        ],
-      ),
-    ],
-  ));
-  return doc.save();
+    );
+  }
 }
 
-List<Map<String, dynamic>> _rows(dynamic value) => value is List
-    ? value
-        .whereType<Map>()
-        .map((row) => Map<String, dynamic>.from(row))
-        .toList()
-    : <Map<String, dynamic>>[];
-
-String _text(dynamic value) => cleanArabicPdfText(value, placeholder: '—');
-
-String _dateText(dynamic value) {
-  DateTime? date;
-  if (value is Timestamp) date = value.toDate();
-  if (value is DateTime) date = value;
-  if (value is String) date = DateTime.tryParse(value);
-  return date == null ? '—' : formatPdfDate(date);
-}
-
-Future<List<Uint8List>> _loadPhotos(dynamic value) async {
-  if (value is! List) return <Uint8List>[];
+Future<List<Uint8List>> _loadPhotos(List<String> urls) async {
   final result = <Uint8List>[];
-  for (final entry in value) {
+  for (final url in urls) {
     try {
-      if (entry is Uint8List) {
-        if (entry.isNotEmpty) result.add(entry);
-        continue;
-      }
-      final url = cleanArabicPdfText(entry);
-      if (url.isEmpty) continue;
       final uri = Uri.tryParse(url);
       if (uri == null || !uri.hasScheme) continue;
       final bytes = await NetworkAssetBundle(uri).load(url);
@@ -414,7 +913,7 @@ Future<List<Uint8List>> _loadPhotos(dynamic value) async {
         );
       }
     } catch (_) {
-      // A missing/unreachable photo should not prevent the report from printing.
+      // صورة مفقودة لا تمنع إصدار التقرير.
     }
   }
   return result;
