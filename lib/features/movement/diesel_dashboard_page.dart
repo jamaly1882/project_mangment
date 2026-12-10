@@ -166,6 +166,14 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
         return ListView(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
           children: <Widget>[
+            // محتوى مركّز بحد أقصى للعرض على الشاشات
+            // العريضة (كمبيوتر).
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1200),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
             MovementStatGrid(
               stats: <MovementStat>[
                 MovementStat(
@@ -228,6 +236,10 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
               )
             else
               ...docs.map(_dieselLogCard),
+                  ],
+                ),
+              ),
+            ),
           ],
         );
       },
@@ -347,6 +359,14 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
               return ListView(
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
                 children: <Widget>[
+                  // محتوى مركّز بحد أقصى للعرض على الشاشات
+                  // العريضة (كمبيوتر).
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1200),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
                   MovementStatGrid(
                     stats: <MovementStat>[
                       MovementStat(
@@ -391,6 +411,10 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
                     )
                   else
                     ...docs.map(_fuelDayCard),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               );
             },
@@ -792,6 +816,14 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
       children: <Widget>[
+        // محتوى مركّز بحد أقصى للعرض على الشاشات
+        // العريضة (كمبيوتر).
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1200),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
@@ -867,6 +899,10 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
               namesByUid,
             ),
           ),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }

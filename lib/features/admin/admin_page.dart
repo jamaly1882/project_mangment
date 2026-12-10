@@ -200,6 +200,14 @@ class _AdminPageState extends State<AdminPage> {
         body: ListView(
           padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
           children: <Widget>[
+            // محتوى مركّز بحد أقصى للعرض على الشاشات
+            // العريضة (كمبيوتر) حتى لا تمتد البطاقات.
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1100),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -347,6 +355,10 @@ class _AdminPageState extends State<AdminPage> {
               subtitle:
                   'عرض المناصب وشاغليها (إنشاء الحسابات من صفحات الإدارات)',
               onTap: () => _push(const OrgChartPage(readOnly: true)),
+            ),
+                  ],
+                ),
+              ),
             ),
           ],
         ),

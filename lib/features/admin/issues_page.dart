@@ -317,50 +317,47 @@ class _IssuesPageState extends State<IssuesPage> {
                   icon: Icons.report_problem_outlined,
                 ),
                 AppSpacing.verticalMd,
-                Row(
+                // شبكة متجاوبة: فلتران جنبًا على الكمبيوتر
+                // وكل على سطر على الهاتف.
+                AppFormGrid(
                   children: [
-                    Expanded(
-                      child: AppDropdown<String>(
-                        label: 'المشروع',
-                        value: _projectFilter,
-                        items: [
-                          const DropdownMenuItem<String>(
-                            value: 'all',
-                            child: Text('كل المشاريع'),
-                          ),
-                          for (final p in projects)
-                            DropdownMenuItem<String>(
-                              value: p.id,
-                              child: Text(
-                                _text(p.data()['name'], fallback: 'مشروع'),
-                              ),
+                    AppDropdown<String>(
+                      label: 'المشروع',
+                      value: _projectFilter,
+                      items: [
+                        const DropdownMenuItem<String>(
+                          value: 'all',
+                          child: Text('كل المشاريع'),
+                        ),
+                        for (final p in projects)
+                          DropdownMenuItem<String>(
+                            value: p.id,
+                            child: Text(
+                              _text(p.data()['name'], fallback: 'مشروع'),
                             ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _projectFilter = v);
-                        },
-                      ),
+                          ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _projectFilter = v);
+                      },
                     ),
-                    AppSpacing.horizontalSm,
-                    Expanded(
-                      child: AppDropdown<String>(
-                        label: 'الحالة',
-                        value: _statusFilter,
-                        items: [
-                          const DropdownMenuItem<String>(
-                            value: 'all',
-                            child: Text('كل الحالات'),
+                    AppDropdown<String>(
+                      label: 'الحالة',
+                      value: _statusFilter,
+                      items: [
+                        const DropdownMenuItem<String>(
+                          value: 'all',
+                          child: Text('كل الحالات'),
+                        ),
+                        for (final e in _statusLabels.entries)
+                          DropdownMenuItem<String>(
+                            value: e.key,
+                            child: Text(e.value),
                           ),
-                          for (final e in _statusLabels.entries)
-                            DropdownMenuItem<String>(
-                              value: e.key,
-                              child: Text(e.value),
-                            ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _statusFilter = v);
-                        },
-                      ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _statusFilter = v);
+                      },
                     ),
                   ],
                 ),

@@ -221,6 +221,14 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(14, 12, 14, 28),
                     children: [
+                      // محتوى مركّز بحد أقصى للعرض على
+                      // شاشات الكمبيوتر حتى لا يمتد النموذج.
+                      Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 900),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
                       _reportBanner(),
                       const SizedBox(height: 12),
                       _section('بيانات التقرير', Icons.assignment_outlined, [
@@ -279,6 +287,10 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                       ]),
                       const SizedBox(height: 18),
                       SizedBox(height: 52, child: FilledButton.icon(onPressed: _saving ? null : _save, icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.save_outlined), label: Text(_saving ? 'جارٍ حفظ التقرير...' : 'حفظ التقرير اليومي'))),
+                            ],
+                          ),
+                        ),
+                      ),
                     ],
                   ),
       ),

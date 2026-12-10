@@ -138,20 +138,17 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
                     hint: 'مثال: إسمنت، ديزل، قطع غيار، معدة...',
                   ),
                   AppSpacing.verticalSm,
-                  Row(
+                  // شبكة متجاوبة: عمودان على الشاشات
+                  // العريضة وعمود واحد على الهاتف.
+                  AppFormGrid(
                     children: [
-                      Expanded(
-                        child: AppNumberField(
-                          controller: qtyCtrl,
-                          label: 'الكمية',
-                        ),
+                      AppNumberField(
+                        controller: qtyCtrl,
+                        label: 'الكمية',
                       ),
-                      AppSpacing.horizontalSm,
-                      Expanded(
-                        child: AppTextField(
-                          controller: unitCtrl,
-                          label: 'الوحدة',
-                        ),
+                      AppTextField(
+                        controller: unitCtrl,
+                        label: 'الوحدة',
                       ),
                     ],
                   ),
@@ -338,50 +335,47 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
                   icon: Icons.assignment_turned_in_outlined,
                 ),
                 AppSpacing.verticalMd,
-                Row(
+                // شبكة متجاوبة: فلتران جنبًا على الكمبيوتر
+                // وكل على سطر على الهاتف.
+                AppFormGrid(
                   children: [
-                    Expanded(
-                      child: AppDropdown<String>(
-                        label: 'المشروع',
-                        value: _projectFilter,
-                        items: [
-                          const DropdownMenuItem<String>(
-                            value: 'all',
-                            child: Text('كل المشاريع'),
-                          ),
-                          for (final p in projects)
-                            DropdownMenuItem<String>(
-                              value: p.id,
-                              child: Text(
-                                _text(p.data()['name'], fallback: 'مشروع'),
-                              ),
+                    AppDropdown<String>(
+                      label: 'المشروع',
+                      value: _projectFilter,
+                      items: [
+                        const DropdownMenuItem<String>(
+                          value: 'all',
+                          child: Text('كل المشاريع'),
+                        ),
+                        for (final p in projects)
+                          DropdownMenuItem<String>(
+                            value: p.id,
+                            child: Text(
+                              _text(p.data()['name'], fallback: 'مشروع'),
                             ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _projectFilter = v);
-                        },
-                      ),
+                          ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _projectFilter = v);
+                      },
                     ),
-                    AppSpacing.horizontalSm,
-                    Expanded(
-                      child: AppDropdown<String>(
-                        label: 'الحالة',
-                        value: _statusFilter,
-                        items: [
-                          const DropdownMenuItem<String>(
-                            value: 'all',
-                            child: Text('كل الحالات'),
+                    AppDropdown<String>(
+                      label: 'الحالة',
+                      value: _statusFilter,
+                      items: [
+                        const DropdownMenuItem<String>(
+                          value: 'all',
+                          child: Text('كل الحالات'),
+                        ),
+                        for (final e in _statusLabels.entries)
+                          DropdownMenuItem<String>(
+                            value: e.key,
+                            child: Text(e.value),
                           ),
-                          for (final e in _statusLabels.entries)
-                            DropdownMenuItem<String>(
-                              value: e.key,
-                              child: Text(e.value),
-                            ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _statusFilter = v);
-                        },
-                      ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _statusFilter = v);
+                      },
                     ),
                   ],
                 ),

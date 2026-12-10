@@ -299,6 +299,14 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
               children: <Widget>[
+                // محتوى مركّز بحد أقصى للعرض على الشاشات
+                // العريضة (كمبيوتر) حتى لا تمتد البطاقات.
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1200),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
                 _header(data),
 
                 if (data.canEdit) ...<Widget>[
@@ -749,6 +757,10 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
                         ),
                       ),
                     ),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           );

@@ -828,38 +828,33 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
             icon: Icons.qr_code_2_outlined,
           ),
           AppSpacing.verticalMd,
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          // شبكة متجاوبة: عمودان على الشاشات العريضة
+          // وعمود واحد على الهاتف.
+          AppFormGrid(
             children: [
-              Expanded(
-                flex: 2,
-                child: AppNumberField(
-                  controller: _contractQuantityController,
-                  label: 'الكمية التعاقدية *',
-                  hint: 'أدخل الكمية التعاقدية',
-                  prefixIcon: Icons.numbers_outlined,
-                  onChanged: (_) => setState(() {}),
-                ),
+              AppNumberField(
+                controller: _contractQuantityController,
+                label: 'الكمية التعاقدية *',
+                hint: 'أدخل الكمية التعاقدية',
+                prefixIcon: Icons.numbers_outlined,
+                onChanged: (_) => setState(() {}),
               ),
-              AppSpacing.horizontalMd,
-              Expanded(
-                child: AppDropdown<String>(
-                  label: 'الوحدة *',
-                  hint: 'اختر الوحدة',
-                  value: _selectedUnit,
-                  prefixIcon: Icons.straighten_outlined,
-                  items: unitOptions
-                      .map(
-                        (unit) => DropdownMenuItem<String>(
-                          value: unit,
-                          child: Text(unit),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (value) => setState(() {
-                    _selectedUnit = value;
-                  }),
-                ),
+              AppDropdown<String>(
+                label: 'الوحدة *',
+                hint: 'اختر الوحدة',
+                value: _selectedUnit,
+                prefixIcon: Icons.straighten_outlined,
+                items: unitOptions
+                    .map(
+                      (unit) => DropdownMenuItem<String>(
+                        value: unit,
+                        child: Text(unit),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) => setState(() {
+                  _selectedUnit = value;
+                }),
               ),
             ],
           ),
