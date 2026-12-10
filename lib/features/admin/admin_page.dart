@@ -65,13 +65,10 @@ class _AdminPageState extends State<AdminPage> {
   }
 
   Future<int> _count(String collection) async {
-    try {
-      final aggregate = await _firestore.collection(collection).count().get();
-      return aggregate.count ?? 0;
-    } catch (_) {
-      final snapshot = await _firestore.collection(collection).get();
-      return snapshot.size;
-    }
+    // لا نحمّل كل الوثائق لمجرد إظهار رقم على لوحة البداية؛
+    // قراءة مجموعة كبيرة عند فشل العدّ المجمّع كانت تؤخر الصفحة كثيراً.
+    final aggregate = await _firestore.collection(collection).count().get();
+    return aggregate.count ?? 0;
   }
 
   Future<void> _refresh() async {
