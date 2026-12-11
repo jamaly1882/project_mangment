@@ -14,7 +14,7 @@ const PdfColor _bannerBlue = PdfColor.fromInt(0xffd9e2f3);
 const PdfColor _yellowBar = PdfColor.fromInt(0xfff8ecc2);
 const PdfColor _beigeBar = PdfColor.fromInt(0xffefe9da);
 const PdfColor _greenBar = PdfColor.fromInt(0xffddebd2);
-const PdfColor _labelBg = PdfColor.fromInt(0xffe7edf8);
+const PdfColor _labelBg = PdfColor.fromInt(0xffededed);
 const PdfColor _orange = PdfColor.fromInt(0xffe8871e);
 
 /// يبني ملف PDF لـ«نموذج التقرير الفني اليومي» ببنية النموذج المرجعي:
@@ -58,6 +58,7 @@ Future<Uint8List> buildDailySiteReportPdf(DailyReportTemplateData data) async {
     header: (_) => builder.pageHeader(
       'التقرير الفني اليومي و بيان العمالة والمعدات والمواد '
       'والتقييم العام للأعمال المنجزة والأنشطة المرافقة لسير تنفيذ المشروع',
+      fullInfo: true,
     ),
     footer: builder.pageFooter,
     build: (_) => [
@@ -251,7 +252,7 @@ class _TemplatePdf {
       );
 
   /// شريط المعلومات: اليوم والتاريخ والموافق والعدد واسم المشروع والمديرية وقيمة العقد.
-  pw.Widget infoTable() {
+  pw.Widget infoTable({bool fullInfo = false}) {
     pw.Widget infoLabel(String value) =>
         cell(value, isBold: true, size: 7.5, background: _labelBg);
     return pw.Column(
@@ -296,7 +297,8 @@ class _TemplatePdf {
             ])),
           ],
         ),
-        pw.Table(
+        if (fullInfo)
+          pw.Table(
           border: pw.TableBorder.all(color: _gridColor, width: .55),
           columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
             pw.FlexColumnWidth(9),
@@ -333,7 +335,7 @@ class _TemplatePdf {
   }
 
   /// ترويسة صفحات المحتوى: كتلة الدولة + الشريط الأزرق + معلومات التقرير.
-  pw.Widget pageHeader(String banner) => pw.Container(
+  pw.Widget pageHeader(String banner, {bool fullInfo = false}) => pw.Container(
         decoration: pw.BoxDecoration(
           border: pw.Border.all(color: _borderColor, width: .8),
         ),
@@ -373,7 +375,7 @@ class _TemplatePdf {
               ),
             ),
             pw.SizedBox(height: 3),
-            infoTable(),
+            infoTable(fullInfo: fullInfo),
           ],
         ),
       );
