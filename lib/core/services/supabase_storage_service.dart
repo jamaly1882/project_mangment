@@ -168,17 +168,41 @@ class SupabaseStorageService {
   // قائمة الملفات
   // =====================================================
 
-  /// عرض محتويات مجلد (مع إمكانية التصفية بالامتداد).
-  Future<List<StorageFileObject>> listFiles({
+  /// عرض محتويات مجلد (الملفات فقط).
+  ///
+  /// [limit] أقصى عدد عناصر يُعاد (الافتراضي 100، وهو حد الخدمة لكل طلب).
+  /// الترتيب: الأحدث أولاً (`created_at` تنازليًا).
+  ///
+  /// ملاحظة: `storage_client` يعيد — بالإضافة إلى الملفات — مجلدات فرعية
+  /// عناصرها بلا `id` ولا `metadata`؛ تُستبعد تلقائيًا لأنها ليست ملفات.
+  Future<List<FileObject>> listFiles({
     String folder = '',
     String bucket = SupabaseConfig.mediaBucket,
     int limit = 100,
-  }) =>
-      _client.storage.from(bucket).list(
-            path: folder,
+  }) async {
+    final entries = await _client.storage.from(bucket).list(
+          path: _normalizeFolder(folder),
+          searchOptions: SearchOptions(
             limit: limit,
-            sortBy: const SortBy(column: 'created_at', order: SortOrder.desc),
-          );
+            sortBy: const SortBy(column: 'created_at', order: 'desc'),
+          ),
+        );
+
+    // عناصر المجلدات الفرعية تأتي بدون id — نُبقي الملفات فقط.
+    return entries.where((e) => e.id != null).toList();
+  }
+
+  /// توحيد مسار المجلد: بلا `/` في البداية أو النهاية، والجذر هو `null`.
+  static String? _normalizeFolder(String folder) {
+    var path = folder.trim();
+    while (path.startsWith('/')) {
+      path = path.substring(1);
+    }
+    while (path.endsWith('/')) {
+      path = path.substring(0, path.length - 1);
+    }
+    return path.isEmpty ? null : path;
+  }
 
   // =====================================================
   // حذف
@@ -188,24 +212,56 @@ class SupabaseStorageService {
   Future<void> delete({
     required List<String> paths,
     String bucket = SupabaseConfig.mediaBucket,
-  }) =>
-      _client.storage.from(bucket).remove(paths);
+  }) async {
+    if (paths.isEmpty) return;
+    await _client.storage.from(bucket).remove(paths);
+  }
 
   /// حذف مجلد كامل (كل الملفات بداخله).
+  ///
+  /// [folder]      — مسار المجلد داخل الحاوية (بدون `/` في النهاية).
+  /// [extensions]  — إن حُدّدت، يُحذف فقط ما يطابق هذه الامتدادات.
   Future<void> deleteFolder({
     required String folder,
     String bucket = SupabaseConfig.mediaBucket,
     List<String> extensions = const [],
   }) async {
-    final files = await listFiles(folder: folder, bucket: bucket);
-    final paths = files
-        .where(
-          (f) =>
-              extensions.isEmpty ||
-              extensions.any((e) => f.name.toLowerCase().endsWith('.$e')),
-        )
-        .map((f) => folder.isEmpty ? f.name : '$folder/${f.name}')
+    final prefix = _normalizeFolder(folder);
+    if (prefix == null) {
+      throw ArgumentError('لا يمكن حذف جذر الحاوية — حدّد مجلدًا فرعيًا.');
+    }
+
+    final wanted = extensions
+        .map((e) => e.toLowerCase().replaceFirst('.', ''))
+        .where((e) => e.isNotEmpty)
         .toList();
+
+    final paths = <String>[];
+    const pageSize = 100;
+    var offset = 0;
+
+    // الخدمة تعيد 100 عنصر كحد أقصى لكل طلب — نُكرّر حتى نستهلك المجلد.
+    while (true) {
+      final page = await _client.storage.from(bucket).list(
+            path: prefix,
+            searchOptions: SearchOptions(
+              limit: pageSize,
+              offset: offset,
+              sortBy: const SortBy(column: 'name', order: 'asc'),
+            ),
+          );
+      final files = page.where((e) => e.id != null).toList();
+
+      for (final f in files) {
+        if (wanted.isEmpty ||
+            wanted.any((e) => f.name.toLowerCase().endsWith('.$e'))) {
+          paths.add('$prefix/${f.name}');
+        }
+      }
+
+      if (page.length < pageSize) break;
+      offset += pageSize;
+    }
 
     if (paths.isNotEmpty) await delete(paths: paths, bucket: bucket);
   }
