@@ -147,7 +147,8 @@ class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
                   subtitle:
                       'يُفتح نموذج التقرير اليومي كاملًا: الغلاف، جدول الكميات '
                       'ونسب الإنجاز، الأعمال التفصيلية، العمالة والمعدات '
-                      'والمواد، المحروقات والصور.',
+                      'والمواد والمحروقات والصور، مع بيان التكاليف الفعلية '
+                      'التي سجلها المشرف على البنود.',
                   icon: Icons.assessment_outlined,
                 ),
                 AppSpacing.verticalLg,

@@ -4,6 +4,72 @@ import 'cost_lines.dart';
 import 'costs.dart';
 import 'supervisor_cost_report.dart';
 
+/// Loads the project's actual cost entries and builds the daily report snapshot.
+/// Shared by the report form's save and live preview paths so both surfaces use
+/// the exact same supervisor-entered source data.
+Future<Map<String, dynamic>> loadSupervisorDailyReportSnapshot({
+  required FirebaseFirestore firestore,
+  required String projectId,
+  required DateTime reportDate,
+}) async {
+  final itemSnapshot = await firestore
+      .collection('items')
+      .where('projectId', isEqualTo: projectId)
+      .get();
+  final items = <Map<String, dynamic>>[
+    for (final doc in itemSnapshot.docs) <String, dynamic>{...doc.data(), 'id': doc.id},
+  ];
+  final itemIds = itemSnapshot.docs.map((doc) => doc.id).toList();
+
+  Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> docsByIds(
+    String collection,
+  ) async {
+    final result = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+    for (var start = 0; start < itemIds.length; start += 10) {
+      final end = start + 10 > itemIds.length ? itemIds.length : start + 10;
+      final snapshot = await firestore.collection(collection)
+          .where(FieldPath.documentId, whereIn: itemIds.sublist(start, end))
+          .get();
+      result.addAll(snapshot.docs);
+    }
+    return result;
+  }
+
+  final details = <String, Map<String, dynamic>>{};
+  for (final doc in await docsByIds('item_details')) {
+    final data = doc.data();
+    final id = (data['itemId'] ?? doc.id).toString().trim();
+    if (id.isNotEmpty) details[id] = data;
+  }
+
+  final assignments = <String, Map<String, dynamic>>{};
+  for (final doc in await docsByIds('item_supervisors')) {
+    final data = doc.data();
+    final id = (data['itemId'] ?? doc.id).toString().trim();
+    if (id.isNotEmpty) assignments[id] = data;
+  }
+  final assignmentSnapshot = await firestore.collection('item_supervisors')
+      .where('projectId', isEqualTo: projectId)
+      .get();
+  for (final doc in assignmentSnapshot.docs) {
+    final data = doc.data();
+    final id = (data['itemId'] ?? doc.id).toString().trim();
+    if (id.isNotEmpty) assignments.putIfAbsent(id, () => data);
+  }
+
+  final changesSnapshot = await firestore.collection('item_cost_changes')
+      .where('projectId', isEqualTo: projectId)
+      .get();
+  return buildSupervisorDailyReportSnapshot(
+    items: items,
+    itemDetails: details,
+    assignments: assignments,
+    changes: changesSnapshot.docs.map((doc) => doc.data()),
+    projectId: projectId,
+    reportDate: reportDate,
+  );
+}
+
 /// Creates a Firestore-safe snapshot of the supervisor-entered task costs for a
 /// daily site report. Seeded price rows with no recorded quantity are excluded
 /// by [SupervisorRecordedCosts].
