@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -40,6 +42,9 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
   final List<_ReportRowControllers> _materials = [_ReportRowControllers.material()];
   final List<_FuelRowControllers> _fuel = [_FuelRowControllers()];
   final List<String> _photoUrls = [];
+  List<String> _sitePhotoUrls = const <String>[];
+  bool _loadingSitePhotos = false;
+  int _sitePhotoLoadGeneration = 0;
 
   DateTime _date = DateTime.now();
   String? _projectId;
@@ -86,6 +91,7 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
             : (projects.isEmpty ? null : projects.first.id);
         _loadingProjects = false;
       });
+      if (_projectId != null) unawaited(_refreshSitePhotos());
     } catch (e) {
       if (!mounted) return;
       setState(() => _loadingProjects = false);
@@ -118,7 +124,31 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
         child: child!,
       ),
     );
-    if (selected != null) setState(() => _date = selected);
+    if (selected != null) {
+      setState(() => _date = selected);
+      await _refreshSitePhotos();
+    }
+  }
+
+  Future<void> _refreshSitePhotos() async {
+    final projectId = _projectId;
+    if (projectId == null) return;
+    final generation = ++_sitePhotoLoadGeneration;
+    if (mounted) setState(() => _loadingSitePhotos = true);
+    try {
+      final urls = await _loadProjectPhotos(projectId: projectId, date: _date);
+      if (!mounted || generation != _sitePhotoLoadGeneration) return;
+      setState(() {
+        _sitePhotoUrls = urls;
+        _loadingSitePhotos = false;
+      });
+    } catch (_) {
+      if (!mounted || generation != _sitePhotoLoadGeneration) return;
+      setState(() {
+        _sitePhotoUrls = const <String>[];
+        _loadingSitePhotos = false;
+      });
+    }
   }
 
   Future<void> _addPhotos() async {
@@ -169,17 +199,37 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
         reportDate: _date,
       );
 
-  Future<List<String>> _loadProjectPhotos() async {
-    final snapshot = await _firestore.collection('daily_project_photos')
-        .where('projectId', isEqualTo: _projectId).get();
-    final start = DateTime(_date.year, _date.month, _date.day);
-    final end = start.add(const Duration(days: 1));
-    return snapshot.docs.map((doc) => doc.data()).where((data) {
-      final raw = data['reportDate'];
-      final date = raw is Timestamp ? raw.toDate() : raw is DateTime ? raw : null;
-      return date != null && !date.isBefore(start) && date.isBefore(end);
-    }).map((data) => (data['photoUrl'] ?? '').toString().trim())
-        .where((url) => url.isNotEmpty).toList();
+  Future<List<String>> _loadProjectPhotos({
+    String? projectId,
+    DateTime? date,
+  }) async {
+    final targetProjectId = projectId ?? _projectId;
+    final targetDate = date ?? _date;
+    if (targetProjectId == null) return const <String>[];
+    final snapshot = await _firestore
+        .collection('daily_project_photos')
+        .where('projectId', isEqualTo: targetProjectId)
+        .get();
+    return snapshot.docs
+        .map((doc) => doc.data())
+        .where((data) {
+          final raw = data['reportDate'];
+          final photoDate = raw is Timestamp
+              ? raw.toDate()
+              : raw is DateTime
+                  ? raw
+                  : raw is String
+                      ? DateTime.tryParse(raw.trim())
+                      : null;
+          return photoDate != null &&
+              photoDate.year == targetDate.year &&
+              photoDate.month == targetDate.month &&
+              photoDate.day == targetDate.day;
+        })
+        .map((data) => (data['photoUrl'] ?? '').toString().trim())
+        .where((url) => url.isNotEmpty)
+        .toSet()
+        .toList();
   }
 
   /// العدد: تسلسل التقرير ضمن تقارير المشروع حتى يوم التقرير.
@@ -279,7 +329,11 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
       _toast('اختر المشروع أولاً.', error: true);
       return;
     }
+    await _refreshSitePhotos();
+    if (!mounted) return;
     final project = _projects.firstWhere((p) => p.id == _projectId);
+    final previewDraft = _draftMap()
+      ..['photoUrls'] = <String>{..._photoUrls, ..._sitePhotoUrls}.toList();
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -287,7 +341,7 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
           projectId: _projectId!,
           projectName: _projectName(project.data()),
           date: _date,
-          draft: _draftMap(),
+          draft: previewDraft,
         ),
       ),
     );
@@ -356,7 +410,13 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                           ),
                           items: _projects.map((p) => DropdownMenuItem(value: p.id, child: Text(_projectName(p.data()), overflow: TextOverflow.ellipsis))).toList(),
                           onChanged: (widget.fixedProjectId ?? '').isEmpty
-                              ? (value) => setState(() => _projectId = value)
+                              ? (value) {
+                                  setState(() {
+                                    _projectId = value;
+                                    _sitePhotoUrls = const <String>[];
+                                  });
+                                  unawaited(_refreshSitePhotos());
+                                }
                               : null,
                         ),
                         const SizedBox(height: 10),
@@ -411,7 +471,35 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                       _section('صور توثيق الأعمال', Icons.photo_library_outlined, [
                         Text('أرفق صوراً مباشرة، وسيُضم التقرير أيضاً صور المشروع المضافة في اليوم نفسه للمشروع المحدد.', style: TextStyle(color: Colors.grey.shade700, fontSize: 13)),
                         const SizedBox(height: 10),
+                        if (_loadingSitePhotos)
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 8),
+                            child: LinearProgressIndicator(minHeight: 2),
+                          ),
+                        if (_sitePhotoUrls.isNotEmpty) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              'صور الموقع لهذا اليوم (${_sitePhotoUrls.length}) ستُرفق تلقائياً بالتقرير',
+                              style: const TextStyle(
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ],
                         Wrap(spacing: 8, runSpacing: 8, children: [
+                          ..._sitePhotoUrls.map((url) => ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: Image.network(
+                                  url,
+                                  width: 92,
+                                  height: 82,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => _photoPlaceholder(),
+                                ),
+                              )),
                           ..._photoUrls.asMap().entries.map((entry) => Stack(
                                 children: [
                                   ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(entry.value, width: 92, height: 82, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _photoPlaceholder())),
