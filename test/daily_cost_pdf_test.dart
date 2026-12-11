@@ -19,8 +19,12 @@ void main() {
     // قد تسبق اسم الخط بادئة subset مثل ABCDEF+Amiri-Regular.
     expect(pdf, contains('Amiri-Regular'));
     expect(pdf, contains('Amiri-Bold'));
-    // النص أصبح متجهياً قابلاً للطباعة الحادة بدلاً من صور سطور مرسومة.
-    expect(pdf, isNot(matches(RegExp(r'/Subtype\s*/Image'))));
+    // النص يبقى متجهياً، بينما تُضمّن صورتا الشعار في ترويسة كل صفحة.
+    expect(pdf, contains('/Subtype /Image'));
+    expect(
+      RegExp(r'/Subtype\s*/Image').allMatches(pdf).length,
+      greaterThanOrEqualTo(2),
+    );
   });
 
   test('يضيف صور الموقع إلى تقرير التكاليف المنفصل', () async {
@@ -161,7 +165,7 @@ void main() {
     final pdf = String.fromCharCodes(bytes);
     expect(pdf, startsWith('%PDF-'));
     expect(RegExp(r'/Type\s*/Page\b').allMatches(pdf).length, 1);
-    expect(pdf, isNot(matches(RegExp(r'/Subtype\s*/Image'))));
+    expect(pdf, contains('/Subtype /Image'));
   });
 
   test('يُنشئ PDF من تسجيلات المشرف مع البنود المنتظرة وحركة اليوم', () async {
@@ -261,6 +265,6 @@ void main() {
     expect(pdf, contains('/FontFile2'));
     expect(pdf, contains('Amiri-Regular'));
     expect(pdf, contains('Amiri-Bold'));
-    expect(pdf, isNot(matches(RegExp(r'/Subtype\s*/Image'))));
+    expect(pdf, contains('/Subtype /Image'));
   });
 }
