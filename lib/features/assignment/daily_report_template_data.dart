@@ -721,6 +721,32 @@ class DailyReportTemplateData {
 
     final contractValue = ProjectCosts.nonNegative(projectData['contractValue']);
 
+    // Include photos uploaded from the project's photo gallery for this report
+    // day, even if they were added after the report itself was saved.
+    final photoUrls = <String>{
+      if (report['photoUrls'] is List)
+        for (final url in report['photoUrls'] as List)
+          if (_text(url).isNotEmpty) _text(url),
+    };
+    if (projectId.isNotEmpty) {
+      try {
+        final projectPhotos = await _firestore
+            .collection('daily_project_photos')
+            .where('projectId', isEqualTo: projectId)
+            .get();
+        for (final photoDoc in projectPhotos.docs) {
+          final photo = photoDoc.data();
+          final photoDate =
+              _dateOf(photo['reportDate']) ?? _dateOf(photo['createdAt']);
+          if (photoDate == null || !_sameDay(photoDate, dayStart)) continue;
+          final url = _text(photo['photoUrl']);
+          if (url.isNotEmpty) photoUrls.add(url);
+        }
+      } catch (_) {
+        // Keep saved report photos available even if the gallery is offline.
+      }
+    }
+
     return DailyReportTemplateData(
       reportId: reportId,
       projectName: _text(
@@ -749,12 +775,7 @@ class DailyReportTemplateData {
       fuelRows: fuelRows,
       workers: workers,
       equipment: equipmentRows,
-      photoUrls: report['photoUrls'] is List
-          ? <String>[
-              for (final url in report['photoUrls'] as List)
-                if (_text(url).isNotEmpty) _text(url),
-            ]
-          : <String>[],
+      photoUrls: photoUrls.toList(),
       laborCount: workers.length,
       driversCount: workers
           .where((row) => row.profession.contains('سائق'))
