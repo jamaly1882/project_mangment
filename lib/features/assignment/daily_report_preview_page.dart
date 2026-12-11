@@ -525,7 +525,7 @@ class _PreviewBody extends StatelessWidget {
   }
 
   Widget _coverInfoTable() {
-    Widget row(String label, String value) => TableRow(children: [
+    TableRow row(String label, String value) => TableRow(children: [
           _cell(label, bold: true, bg: _labelBg),
           _cell(value),
         ]);
@@ -889,7 +889,7 @@ class _PreviewBody extends StatelessWidget {
   }
 
   Widget _laborStatsTable() {
-    Widget row(String l1, String v1, String l2, String v2) =>
+    TableRow row(String l1, String v1, String l2, String v2) =>
         TableRow(children: [
           _cell(l1, bold: true, bg: _labelBg),
           _cell(v1),
