@@ -1056,6 +1056,9 @@ class _AddItemPageState extends State<AddItemPage> {
       showBackButton: true,
       child: AppPage(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
+        // نموذج إدخال: عرض محدود حتى لا تمتد الحقول
+        // زائدًا على شاشات الكمبيوتر العريضة.
+        maxWidth: 760,
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1207,24 +1210,18 @@ class _AddItemPageState extends State<AddItemPage> {
 
               AppSpacing.verticalMd,
 
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              // شبكة متجاوبة: عمودان على الكمبيوتر
+              // وعمود واحد على الهاتف.
+              AppFormGrid(
                 children: [
-                  Expanded(
-                    flex: 2,
-                    child: AppNumberField(
-                      controller: _quantityController,
-                      label: 'الكمية التعاقدية *',
-                      hint: 'أدخل الكمية',
-                      prefixIcon: Icons.numbers_outlined,
-                      onChanged: (_) => setState(() {}),
-                    ),
+                  AppNumberField(
+                    controller: _quantityController,
+                    label: 'الكمية التعاقدية *',
+                    hint: 'أدخل الكمية',
+                    prefixIcon: Icons.numbers_outlined,
+                    onChanged: (_) => setState(() {}),
                   ),
-                  AppSpacing.horizontalMd,
-                  Expanded(
-                    flex: 1,
-                    child: _buildUnitDropdown(),
-                  ),
+                  _buildUnitDropdown(),
                 ],
               ),
 

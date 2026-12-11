@@ -85,39 +85,26 @@ class _WarehousesPageState extends State<WarehousesPage> {
                     },
                   ),
                   AppSpacing.verticalSm,
-                  Row(
+                  // شبكة متجاوبة: عمودان على الشاشات
+                  // العريضة وعمود واحد على الهاتف.
+                  AppFormGrid(
                     children: [
-                      Expanded(
-                        child: AppTextField(
-                          controller: unitCtrl,
-                          label: 'الوحدة',
-                        ),
+                      AppTextField(
+                        controller: unitCtrl,
+                        label: 'الوحدة',
                       ),
-                      AppSpacing.horizontalSm,
-                      Expanded(
-                        child: AppNumberField(
-                          controller: qtyCtrl,
-                          label: 'الرصيد الافتتاحي',
-                        ),
+                      AppNumberField(
+                        controller: qtyCtrl,
+                        label: 'الرصيد الافتتاحي',
                       ),
-                    ],
-                  ),
-                  AppSpacing.verticalSm,
-                  Row(
-                    children: [
-                      Expanded(
-                        child: AppNumberField(
-                          controller: minCtrl,
-                          label: 'الحد الأدنى للتنبيه',
-                        ),
+                      AppNumberField(
+                        controller: minCtrl,
+                        label: 'الحد الأدنى للتنبيه',
                       ),
-                      AppSpacing.horizontalSm,
-                      Expanded(
-                        child: AppNumberField(
-                          controller: costCtrl,
-                          label: 'تكلفة الوحدة',
-                          suffixText: ProjectCosts.currency,
-                        ),
+                      AppNumberField(
+                        controller: costCtrl,
+                        label: 'تكلفة الوحدة',
+                        suffixText: ProjectCosts.currency,
                       ),
                     ],
                   ),

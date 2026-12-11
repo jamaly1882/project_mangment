@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
+import '../utils/responsive.dart';
 
 // ============================================================
 // App Widgets
@@ -231,8 +232,17 @@ class AppScaffold extends StatelessWidget {
     final bool canPop =
         Navigator.of(context).canPop();
 
+    // على الشاشات العريضة (كمبيوتر) تُعرض القائمة كشريط
+    // تنقل جانبي ثابت بدل القائمة المنبثقة (Drawer).
+    final bool useSideRail =
+        drawer is AppDrawer &&
+        Responsive.isWide(context);
+
+    final Widget? effectiveDrawer =
+        useSideRail ? null : drawer;
+
     final bool shouldShowBackButton =
-        drawer == null &&
+        effectiveDrawer == null &&
         (showBackButton || canPop);
 
     return Directionality(
@@ -250,7 +260,7 @@ class AppScaffold extends StatelessWidget {
           centerTitle: true,
 
           automaticallyImplyLeading:
-              drawer != null ||
+              effectiveDrawer != null ||
               shouldShowBackButton,
 
           leading: shouldShowBackButton
@@ -275,10 +285,26 @@ class AppScaffold extends StatelessWidget {
           actions: actions,
         ),
 
-        drawer: drawer,
+        drawer: effectiveDrawer,
 
         body: SafeArea(
-          child: child,
+          child: useSideRail
+              ? Row(
+                  children: [
+                    AppSideRail(
+                      drawer:
+                          drawer as AppDrawer,
+                    ),
+                    const VerticalDivider(
+                      width: 1,
+                      thickness: 1,
+                    ),
+                    Expanded(
+                      child: child,
+                    ),
+                  ],
+                )
+              : child,
         ),
 
         floatingActionButton:
@@ -294,7 +320,17 @@ class AppScaffold extends StatelessWidget {
 
 class AppPage extends StatelessWidget {
   final Widget child;
-  final EdgeInsetsGeometry padding;
+
+  /// حشوة الصفحة: إذا لم تُحدد تُحسب تلقائيًا حسب
+  /// عرض الشاشة (أضيق على الأندرويد وفتحة على الكمبيوتر).
+  final EdgeInsetsGeometry? padding;
+
+  /// أقصى عرض لمحتوى الصفحة على الشاشات العريضة.
+  ///
+  /// الافتراضي [Responsive.maxContentWidth] مناسب
+  /// للوحات والقوائم، وصفحات النماذج تمرر عرضًا
+  /// أصغر (مثل 760) حتى لا تمتد الحقول زائدًا.
+  final double maxWidth;
 
   /// true:
   /// الصفحة تستخدم SingleChildScrollView.
@@ -307,32 +343,36 @@ class AppPage extends StatelessWidget {
   const AppPage({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(20),
+    this.padding,
+    this.maxWidth = Responsive.maxContentWidth,
     this.scrollable = true,
   });
 
   @override
   Widget build(BuildContext context) {
+    final EdgeInsetsGeometry effectivePadding =
+        padding ?? Responsive.pagePadding(context);
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: scrollable
           ? SingleChildScrollView(
-              padding: padding,
+              padding: effectivePadding,
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: 1200,
+                  constraints: BoxConstraints(
+                    maxWidth: maxWidth,
                   ),
                   child: child,
                 ),
               ),
             )
           : Padding(
-              padding: padding,
+              padding: effectivePadding,
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: 1200,
+                  constraints: BoxConstraints(
+                    maxWidth: maxWidth,
                   ),
                   child: child,
                 ),
@@ -362,13 +402,8 @@ class AppPageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Padding(
-        padding: const EdgeInsets.only(
-          bottom: 20,
-        ),
-        child: Row(
+    // صف الرأس: أيقونة + العنوان + (اختياري) الإجراء.
+    Widget rowWith(Widget? trailingWidget) => Row(
           crossAxisAlignment:
               CrossAxisAlignment.start,
           children: [
@@ -418,10 +453,43 @@ class AppPageHeader extends StatelessWidget {
               ),
             ),
 
-            if (trailing != null)
-              trailing!,
+            if (trailingWidget != null)
+              trailingWidget,
           ],
+        );
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Padding(
+        padding: const EdgeInsets.only(
+          bottom: 20,
         ),
+        child: trailing == null
+            ? rowWith(null)
+            : LayoutBuilder(
+                builder: (context, constraints) {
+                  // على الشاشات الضيقة (أندرويد) يُنزل
+                  // إجراء الرأس إلى سطر مستقل بدل
+                  // ضغطه بجانب العنوان.
+                  if (constraints.maxWidth < 560) {
+                    return Column(
+                      crossAxisAlignment:
+                          CrossAxisAlignment.start,
+                      children: [
+                        rowWith(null),
+                        const SizedBox(height: 12),
+                        Align(
+                          alignment:
+                              AlignmentDirectional
+                                  .centerStart,
+                          child: trailing,
+                        ),
+                      ],
+                    );
+                  }
+                  return rowWith(trailing);
+                },
+              ),
       ),
     );
   }
@@ -1740,6 +1808,94 @@ class AppResponsiveGrid
 }
 
 // ============================================================
+// شبكة حقول النماذج (متجاوبة)
+// ============================================================
+//
+// تُستخدم في صفحات الإدخال: عمود واحد على الهاتف
+// (أندرويد) حتى لا تُضغط الحقول، و2-3 أعمدة على
+// الكمبيوتر حتى لا يصبح النموذج طويلًا بلا داعٍ.
+// ============================================================
+
+class AppFormGrid extends StatelessWidget {
+  final List<Widget> children;
+
+  /// أدنى عرض مقبول للحقل قبل فصله إلى عمود جديد.
+  final double minFieldWidth;
+
+  /// المسافة بين الحقول.
+  final double spacing;
+
+  /// أقصى عدد أعمدة على الشاشات العريضة.
+  final int maxColumns;
+
+  const AppFormGrid({
+    super.key,
+    required this.children,
+    this.minFieldWidth = 280,
+    this.spacing = 16,
+    this.maxColumns = 3,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double available =
+            constraints.maxWidth;
+
+        if (!available.isFinite ||
+            available <= 0) {
+          return Wrap(
+            spacing: spacing,
+            runSpacing: spacing,
+            crossAxisAlignment:
+                WrapCrossAlignment.start,
+            children: children,
+          );
+        }
+
+        int columns =
+            Responsive.columnsFor(
+          available,
+          minItemWidth: minFieldWidth,
+          spacing: spacing,
+          maxColumns: maxColumns,
+        );
+
+        // لا عمود فارغ: عدد الأعمدة لا يتجاوز
+        // عدد الحقول المتاحة.
+        if (columns > children.length) {
+          columns = children.length;
+        }
+        if (columns < 1) columns = 1;
+
+        final double itemWidth =
+            columns == 1
+                ? available
+                : (available -
+                        spacing *
+                            (columns - 1)) /
+                    columns;
+
+        return Wrap(
+          spacing: spacing,
+          runSpacing: spacing,
+          crossAxisAlignment:
+              WrapCrossAlignment.start,
+          children: <Widget>[
+            for (final child in children)
+              SizedBox(
+                width: itemWidth,
+                child: child,
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+// ============================================================
 // Drawer موحد
 // ============================================================
 
@@ -1974,5 +2130,241 @@ class AppDrawerItem {
     required this.onTap,
     this.selected = false,
   });
+}
+
+// ============================================================
+// شريط تنقل جانبي ثابت (للشاشات العريضة)
+// ============================================================
+//
+// بديل الـ Drawer على الكمبيوتر: نفس العناصر لكن
+// معروضة دائمًا على يمين الشاشة (RTL) مع أيقونة
+// وعنوان مختصر، وتمرير عمودي إن كثرت العناصر.
+// ============================================================
+
+class AppSideRail extends StatelessWidget {
+  final AppDrawer drawer;
+
+  const AppSideRail({
+    super.key,
+    required this.drawer,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final String userName = drawer.userName;
+    final String roleName = drawer.roleName;
+    final String? projectName =
+        drawer.projectName;
+    final List<AppDrawerItem> items =
+        drawer.items;
+
+    return Container(
+      width: 108,
+      color: AppColors.surface,
+      child: SafeArea(
+        child: Column(
+          children: [
+            // ------------------------------------------------
+            // رأس الشريط
+            // ------------------------------------------------
+
+            Padding(
+              padding:
+                  const EdgeInsets.symmetric(
+                vertical: 14,
+              ),
+              child: Column(
+                children: [
+                  CircleAvatar(
+                    radius: 20,
+                    backgroundColor:
+                        AppColors.primary,
+                    child: Text(
+                      userName.isNotEmpty
+                          ? userName.characters
+                              .first
+                          : 'م',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight:
+                            FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Padding(
+                    padding:
+                        const EdgeInsets
+                            .symmetric(
+                      horizontal: 6,
+                    ),
+                    child: Text(
+                      projectName != null &&
+                              projectName
+                                  .isNotEmpty
+                          ? projectName
+                          : userName,
+                      textAlign:
+                          TextAlign.center,
+                      maxLines: 1,
+                      overflow:
+                          TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight:
+                            FontWeight.bold,
+                        color: AppColors
+                            .textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (projectName == null ||
+                      projectName.isEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      roleName,
+                      textAlign:
+                          TextAlign.center,
+                      maxLines: 1,
+                      overflow:
+                          TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 9.5,
+                        color: AppColors
+                            .textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+
+            const Divider(height: 1),
+
+            // ------------------------------------------------
+            // عناصر التنقل
+            // ------------------------------------------------
+
+            Expanded(
+              child: ListView(
+                padding:
+                    const EdgeInsets.symmetric(
+                  vertical: 8,
+                  horizontal: 6,
+                ),
+                children: <Widget>[
+                  for (final item in items)
+                    _AppSideRailTile(
+                      item: item,
+                    ),
+                ],
+              ),
+            ),
+
+            const Divider(height: 1),
+
+            // ------------------------------------------------
+            // تسجيل الخروج
+            // ------------------------------------------------
+
+            if (drawer.onLogout != null)
+              _AppSideRailTile(
+                item: AppDrawerItem(
+                  title: 'تسجيل الخروج',
+                  icon: Icons.logout,
+                  onTap: drawer.onLogout!,
+                ),
+                danger: true,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================
+// عنصر داخل الشريط الجانبي
+// ============================================================
+
+class _AppSideRailTile extends StatelessWidget {
+  final AppDrawerItem item;
+  final bool danger;
+
+  const _AppSideRailTile({
+    required this.item,
+    this.danger = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bool selected =
+        item.selected && !danger;
+    final Color color = danger
+        ? AppColors.danger
+        : selected
+            ? AppColors.primary
+            : AppColors.textSecondary;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        vertical: 2,
+      ),
+      child: Tooltip(
+        message: item.title,
+        child: Material(
+          color: selected
+              ? AppColors.primary
+                  .withValues(alpha: 0.10)
+              : Colors.transparent,
+          borderRadius:
+              BorderRadius.circular(12),
+          child: InkWell(
+            borderRadius:
+                BorderRadius.circular(12),
+            onTap: item.onTap,
+            child: Padding(
+              padding:
+                  const EdgeInsets.symmetric(
+                vertical: 10,
+                horizontal: 4,
+              ),
+              child: Column(
+                children: [
+                  Icon(
+                    item.icon,
+                    size: 22,
+                    color: color,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    item.title,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow:
+                        TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10,
+                      height: 1.25,
+                      fontWeight: selected
+                          ? FontWeight.bold
+                          : FontWeight.normal,
+                      color: danger
+                          ? AppColors.danger
+                          : selected
+                              ? AppColors.primary
+                              : AppColors
+                                  .textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 

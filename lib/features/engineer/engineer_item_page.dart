@@ -903,6 +903,9 @@ class _EngineerItemPageState
                       'جاري تحميل المشروع...';
 
               return AppPage(
+                // نموذج إدخال: عرض محدود حتى لا تمتد الحقول
+                // زائدًا على شاشات الكمبيوتر العريضة.
+                maxWidth: 760,
                 child: SingleChildScrollView(
                   child: Column(
                     crossAxisAlignment:

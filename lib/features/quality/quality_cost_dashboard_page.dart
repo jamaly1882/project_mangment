@@ -223,35 +223,32 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
             ),
             AppSpacing.verticalSm,
 
-            Row(
+            // شبكة متجاوبة: زران جنبًا على الكمبيوتر
+            // وكل على سطر على الهاتف.
+            AppFormGrid(
               children: [
-                Expanded(
-                  child: AppOutlinedButton(
-                    label: 'تكاليف محملة على المشروع',
-                    icon: Icons.account_balance_wallet_outlined,
-                    expanded: true,
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ProjectOverheadCostsPage(
-                          projectIds: widget.projectIds,
-                        ),
+                AppOutlinedButton(
+                  label: 'تكاليف محملة على المشروع',
+                  icon: Icons.account_balance_wallet_outlined,
+                  expanded: true,
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ProjectOverheadCostsPage(
+                        projectIds: widget.projectIds,
                       ),
                     ),
                   ),
                 ),
-                AppSpacing.horizontalSm,
-                Expanded(
-                  child: AppOutlinedButton(
-                    label: 'الموازنة التخطيطية للمشروع',
-                    icon: Icons.pie_chart_outline,
-                    expanded: true,
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ProjectPlanningBudgetPage(
-                          projectIds: widget.projectIds,
-                        ),
+                AppOutlinedButton(
+                  label: 'الموازنة التخطيطية للمشروع',
+                  icon: Icons.pie_chart_outline,
+                  expanded: true,
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ProjectPlanningBudgetPage(
+                        projectIds: widget.projectIds,
                       ),
                     ),
                   ),
@@ -278,47 +275,45 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
             AppSpacing.verticalLg,
 
             // أيقونات الموافقات والطلبات غير المطابقة.
-            Row(
+            // شبكة متجاوبة: بطاقتان جنبًا على الكمبيوتر
+            // وكل على سطر على الهاتف.
+            AppFormGrid(
+              spacing: 10,
               children: [
-                Expanded(
-                  child: _ApprovalTile(
-                    title: 'الكميات الإضافية',
-                    icon: Icons.add_chart_outlined,
-                    color: AppColors.warning,
-                    stream: ItemApprovals.stream(
-                      kind: ApprovalKind.extraQuantity,
-                      status: ApprovalStatus.pending,
-                    ),
-                    projectIds: widget.projectIds,
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ApprovalsPage(
-                          kind: ApprovalKind.extraQuantity,
-                          projectIds: widget.projectIds,
-                        ),
+                _ApprovalTile(
+                  title: 'الكميات الإضافية',
+                  icon: Icons.add_chart_outlined,
+                  color: AppColors.warning,
+                  stream: ItemApprovals.stream(
+                    kind: ApprovalKind.extraQuantity,
+                    status: ApprovalStatus.pending,
+                  ),
+                  projectIds: widget.projectIds,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ApprovalsPage(
+                        kind: ApprovalKind.extraQuantity,
+                        projectIds: widget.projectIds,
                       ),
                     ),
                   ),
                 ),
-                AppSpacing.horizontalSm,
-                Expanded(
-                  child: _ApprovalTile(
-                    title: 'تمديد الوقت',
-                    icon: Icons.more_time_outlined,
-                    color: AppColors.info,
-                    stream: ItemApprovals.stream(
-                      kind: ApprovalKind.timeExtension,
-                      status: ApprovalStatus.pending,
-                    ),
-                    projectIds: widget.projectIds,
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ApprovalsPage(
-                          kind: ApprovalKind.timeExtension,
-                          projectIds: widget.projectIds,
-                        ),
+                _ApprovalTile(
+                  title: 'تمديد الوقت',
+                  icon: Icons.more_time_outlined,
+                  color: AppColors.info,
+                  stream: ItemApprovals.stream(
+                    kind: ApprovalKind.timeExtension,
+                    status: ApprovalStatus.pending,
+                  ),
+                  projectIds: widget.projectIds,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ApprovalsPage(
+                        kind: ApprovalKind.timeExtension,
+                        projectIds: widget.projectIds,
                       ),
                     ),
                   ),

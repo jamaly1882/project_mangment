@@ -1944,90 +1944,89 @@ class _ProjectFormDialogState
         crossAxisAlignment:
             CrossAxisAlignment.stretch,
         children: [
-          AppTextField(
-            controller:
-                _nameController,
-            label:
-                'اسم المشروع',
-            hint:
-                'مثال: مشروع طريق إب',
-            prefixIcon:
-                Icons.business,
-            validator:
-                (value) {
-              if (value == null ||
-                  value.trim().isEmpty) {
-                return 'أدخل اسم المشروع';
-              }
+          // ======================================================
+          // شبكة متجاوبة: عمود واحد على الهاتف (أندرويد)
+          // وعمودان على الكمبيوتر حتى لا يطول النموذج.
+          // ======================================================
 
-              return null;
-            },
-          ),
+          AppFormGrid(
+            children: [
+              AppTextField(
+                controller:
+                    _nameController,
+                label:
+                    'اسم المشروع',
+                hint:
+                    'مثال: مشروع طريق إب',
+                prefixIcon:
+                    Icons.business,
+                validator:
+                    (value) {
+                  if (value == null ||
+                      value.trim().isEmpty) {
+                    return 'أدخل اسم المشروع';
+                  }
 
-          AppSpacing.verticalMd,
+                  return null;
+                },
+              ),
 
-          AppTextField(
-            controller:
-                _codeController,
-            label:
-                'رقم / كود المشروع',
-            hint:
-                'مثال: PRJ-001',
-            prefixIcon:
-                Icons.qr_code,
-            validator:
-                (value) {
-              if (value == null ||
-                  value.trim().isEmpty) {
-                return 'أدخل رقم المشروع';
-              }
+              AppTextField(
+                controller:
+                    _codeController,
+                label:
+                    'رقم / كود المشروع',
+                hint:
+                    'مثال: PRJ-001',
+                prefixIcon:
+                    Icons.qr_code,
+                validator:
+                    (value) {
+                  if (value == null ||
+                      value.trim().isEmpty) {
+                    return 'أدخل رقم المشروع';
+                  }
 
-              return null;
-            },
-          ),
+                  return null;
+                },
+              ),
 
-          AppSpacing.verticalMd,
+              _buildGovernorateDropdown(),
 
-          _buildGovernorateDropdown(),
+              _buildDistrictDropdown(),
 
-          AppSpacing.verticalMd,
+              _buildStartDateField(),
 
-          _buildDistrictDropdown(),
+              AppNumberField(
+                controller:
+                    _durationController,
+                label:
+                    'مدة المشروع بالأيام',
+                hint:
+                    'مثال: 360',
+                prefixIcon:
+                    Icons.timer,
+                validator:
+                    (value) {
+                  if (value == null ||
+                      value.trim().isEmpty) {
+                    return 'أدخل مدة المشروع';
+                  }
 
-          AppSpacing.verticalMd,
+                  final number =
+                      int.tryParse(
+                    value.trim(),
+                  );
 
-          _buildStartDateField(),
+                  if (number == null ||
+                      number <= 0) {
+                    return 'أدخل عدد أيام صحيح';
+                  }
 
-          AppSpacing.verticalMd,
-
-          AppNumberField(
-            controller:
-                _durationController,
-            label:
-                'مدة المشروع بالأيام',
-            hint:
-                'مثال: 360',
-            prefixIcon:
-                Icons.timer,
-            validator:
-                (value) {
-              if (value == null ||
-                  value.trim().isEmpty) {
-                return 'أدخل مدة المشروع';
-              }
-
-              final number =
-                  int.tryParse(
-                value.trim(),
-              );
-
-              if (number == null ||
-                  number <= 0) {
-                return 'أدخل عدد أيام صحيح';
-              }
-
-              return null;
-            },
+                  return null;
+                },
+              ),
+            ],
           ),
 
           AppSpacing.verticalLg,

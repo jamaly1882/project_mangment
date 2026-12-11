@@ -169,20 +169,17 @@ class _CentralPurchasingPageState extends State<CentralPurchasingPage> {
                     label: 'المورد / الجهة',
                   ),
                   AppSpacing.verticalSm,
-                  Row(
+                  // شبكة متجاوبة: عمودان على الشاشات
+                  // العريضة وعمود واحد على الهاتف.
+                  AppFormGrid(
                     children: [
-                      Expanded(
-                        child: AppNumberField(
-                          controller: qtyCtrl,
-                          label: 'الكمية',
-                        ),
+                      AppNumberField(
+                        controller: qtyCtrl,
+                        label: 'الكمية',
                       ),
-                      AppSpacing.horizontalSm,
-                      Expanded(
-                        child: AppTextField(
-                          controller: unitCtrl,
-                          label: 'الوحدة',
-                        ),
+                      AppTextField(
+                        controller: unitCtrl,
+                        label: 'الوحدة',
                       ),
                     ],
                   ),

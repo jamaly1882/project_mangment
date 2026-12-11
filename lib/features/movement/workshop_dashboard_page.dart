@@ -175,6 +175,14 @@ class _WorkshopDashboardPageState extends State<WorkshopDashboardPage> {
                   return ListView(
                     padding: const EdgeInsets.fromLTRB(12, 6, 12, 96),
                     children: <Widget>[
+                      // محتوى مركّز بحد أقصى للعرض على
+                      // الشاشات العريضة (كمبيوتر).
+                      Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1200),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
                       MovementStatGrid(
                         stats: <MovementStat>[
                           MovementStat(
@@ -219,6 +227,10 @@ class _WorkshopDashboardPageState extends State<WorkshopDashboardPage> {
                         )
                       else
                         ...docs.map(_maintenanceCard),
+                            ],
+                          ),
+                        ),
+                      ),
                     ],
                   );
                 },

@@ -351,6 +351,9 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
           ? 'تعديل ${widget.kind.title}'
           : '${widget.kind.title} جديد',
       child: AppPage(
+        // نموذج إدخال: عرض محدود حتى لا تمتد الحقول
+        // زائدًا على شاشات الكمبيوتر العريضة.
+        maxWidth: 760,
         child: Form(
           key: _formKey,
           child: Column(

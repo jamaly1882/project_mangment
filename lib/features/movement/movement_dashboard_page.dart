@@ -240,6 +240,14 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
                   return ListView(
                     padding: const EdgeInsets.fromLTRB(12, 6, 12, 96),
                     children: <Widget>[
+                      // محتوى مركّز بحد أقصى للعرض على
+                      // الشاشات العريضة (كمبيوتر).
+                      Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1200),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
                       MovementStatGrid(
                         stats: <MovementStat>[
                           MovementStat(
@@ -286,6 +294,10 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
                         )
                       else
                         ...docs.map(_equipmentCard),
+                            ],
+                          ),
+                        ),
+                      ),
                     ],
                   );
                 },
