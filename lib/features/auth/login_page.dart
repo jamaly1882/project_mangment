@@ -1,13 +1,15 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart' deferred as cloud_firestore;
+import 'package:firebase_auth/firebase_auth.dart' deferred as firebase_auth;
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
-import '../../firebase_options.dart';
+import '../../firebase_options.dart' deferred as firebase_options;
 
-import '../admin/admin_page.dart';
+import '../admin/admin_page.dart' deferred as admin_page;
 import 'role_route.dart';
 
 class LoginPage extends StatefulWidget {
@@ -21,14 +23,56 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   // ============================================================
-  // Firebase (تهيئة كسولة حتى لا تؤخر رسم الصفحة الأولى)
+  // Firebase (تحميل مؤجل حتى تظهر واجهة الدخول أولاً)
   // ============================================================
 
-  FirebaseAuth get _auth =>
-      FirebaseAuth.instance;
+  Future<void>? _firebaseReady;
 
-  FirebaseFirestore get _firestore =>
-      FirebaseFirestore.instance;
+  firebase_auth.FirebaseAuth get _auth =>
+      firebase_auth.FirebaseAuth.instance;
+
+  cloud_firestore.FirebaseFirestore get _firestore =>
+      cloud_firestore.FirebaseFirestore.instance;
+
+  Future<void> _prepareFirebase() async {
+    final pending = _firebaseReady;
+    if (pending != null) {
+      await pending;
+      return;
+    }
+
+    final initialization = _loadFirebaseDependencies();
+    _firebaseReady = initialization;
+    try {
+      await initialization;
+    } catch (_) {
+      _firebaseReady = null;
+      rethrow;
+    }
+  }
+
+  Future<void> _loadFirebaseDependencies() async {
+    await Future.wait<void>([
+      firebase_auth.loadLibrary(),
+      cloud_firestore.loadLibrary(),
+      firebase_options.loadLibrary(),
+    ]);
+    await firebase_options.ensureFirebaseInitialized();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+
+    // ابدأ تحميل Firebase بعد أول إطار حتى لا يؤخر شاشة الدخول/البدء.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(
+        _prepareFirebase().catchError((Object error) {
+          debugPrint('FIREBASE PRELOAD ERROR: $error');
+        }),
+      );
+    });
+  }
 
   // ============================================================
   // Controllers
@@ -163,7 +207,7 @@ class _LoginPageState extends State<LoginPage> {
     });
 
     try {
-      await ensureFirebaseInitialized();
+      await _prepareFirebase();
 
       // ========================================================
       // تحديد بريد Firebase Authentication
@@ -213,13 +257,13 @@ class _LoginPageState extends State<LoginPage> {
       // Firebase Authentication
       // ========================================================
 
-      final UserCredential credential =
+      final firebase_auth.UserCredential credential =
           await _auth.signInWithEmailAndPassword(
         email: authEmail,
         password: password,
       );
 
-      final User? firebaseUser =
+      final firebase_auth.User? firebaseUser =
           credential.user;
 
       // ========================================================
@@ -248,6 +292,7 @@ class _LoginPageState extends State<LoginPage> {
 
       if (firebaseUser.email?.toLowerCase() ==
           _adminEmail.toLowerCase()) {
+        await admin_page.loadLibrary();
         if (!mounted) {
           return;
         }
@@ -255,8 +300,7 @@ class _LoginPageState extends State<LoginPage> {
         Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(
-            builder: (_) =>
-                const AdminPage(),
+            builder: (_) => admin_page.AdminPage(),
           ),
           (route) => false,
         );
@@ -270,7 +314,7 @@ class _LoginPageState extends State<LoginPage> {
       // users/{Firebase Auth UID}
       // ========================================================
 
-      final DocumentSnapshot<
+      final cloud_firestore.DocumentSnapshot<
           Map<String, dynamic>> userDoc =
           await _firestore
               .collection('users')
@@ -328,7 +372,7 @@ class _LoginPageState extends State<LoginPage> {
       // التوجيه حسب موقع المستخدم في الهيكل الإداري
       // ========================================================
 
-      final RoleRoute route = resolveRoleRoute(
+      final RoleRoute route = await resolveRoleRoute(
         role: role,
         data: data,
       );
@@ -362,7 +406,7 @@ class _LoginPageState extends State<LoginPage> {
     // أخطاء Firebase Authentication
     // ============================================================
 
-    on FirebaseAuthException catch (e) {
+    on firebase_auth.FirebaseAuthException catch (e) {
       debugPrint(
         'Firebase Auth Error: ${e.code}',
       );

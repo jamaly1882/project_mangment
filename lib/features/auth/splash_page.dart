@@ -105,7 +105,7 @@ class _SplashPageState extends State<SplashPage> {
       // التوجيه حسب الدور
       // =====================================================
 
-      final RoleRoute route = resolveRoleRoute(
+      final RoleRoute route = await resolveRoleRoute(
         role: role,
         data: data,
       );

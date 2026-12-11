@@ -41,6 +41,7 @@
 
   <title>نظام ادارة مشاريع</title>
   <link rel="manifest" href="manifest.json">
+  <link rel="preload" href="flutter_bootstrap.js" as="script">
 
   <style>
     html, body {
@@ -65,7 +66,7 @@
       color: #FFFFFF;
       text-align: center;
       padding: 24px;
-      transition: opacity 0.28s ease-out, visibility 0.28s ease-out;
+      transition: opacity 0.14s ease-out, visibility 0.14s ease-out;
     }
 
     #app-splash.splash-hidden {
@@ -154,7 +155,7 @@
           if (el && el.parentNode) {
             el.parentNode.removeChild(el);
           }
-        }, 320);
+        }, 170);
       }
 
       window.addEventListener('flutter-first-frame', hideSplash, { once: true });

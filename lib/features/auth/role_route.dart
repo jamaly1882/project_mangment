@@ -1,21 +1,22 @@
 import 'package:flutter/material.dart';
 
 import '../../core/constants/roles.dart';
-import '../accountant/accountant_page.dart';
-import '../accounting/accounting_service.dart';
-import '../accounting/accounts_audit_page.dart';
-import '../accounting/central_purchasing_page.dart';
-import '../accounting/warehouses_page.dart';
-import '../admin/admin_page.dart';
-import '../admin/projects_dept_dashboard_page.dart';
-import '../driver/driver_page.dart';
-import '../engineer/engineer_page.dart';
-import '../movement/diesel_dashboard_page.dart';
-import '../movement/movement_dashboard_page.dart';
-import '../movement/workshop_dashboard_page.dart';
-import '../project_manager/project_manager_dashboard_page.dart';
-import '../quality/quality_cost_dashboard_page.dart';
-import '../supervisor/supervisor_page.dart';
+import '../accountant/accountant_page.dart' deferred as accountant_page;
+import '../accounting/accounting_service.dart' deferred as accounting_service;
+import '../accounting/accounts_audit_page.dart' deferred as accounts_audit_page;
+import '../accounting/central_purchasing_page.dart' deferred as central_purchasing_page;
+import '../accounting/warehouses_page.dart' deferred as warehouses_page;
+import '../admin/admin_page.dart' deferred as admin_page;
+import '../admin/projects_dept_dashboard_page.dart' deferred as projects_dept_page;
+import '../driver/driver_page.dart' deferred as driver_page;
+import '../engineer/engineer_page.dart' deferred as engineer_page;
+import '../movement/diesel_dashboard_page.dart' deferred as diesel_page;
+import '../movement/movement_dashboard_page.dart' deferred as movement_page;
+import '../movement/workshop_dashboard_page.dart' deferred as workshop_page;
+import '../project_manager/project_manager_dashboard_page.dart'
+    deferred as project_manager_page;
+import '../quality/quality_cost_dashboard_page.dart' deferred as quality_page;
+import '../supervisor/supervisor_page.dart' deferred as supervisor_page;
 
 // ============================================================
 // توجيه المستخدم بعد تسجيل الدخول حسب موقعه في الهيكل الإداري
@@ -41,11 +42,11 @@ class RoleRoute {
 }
 
 /// يحدد الشاشة المناسبة للدور [role] استنادًا إلى بيانات
-/// المستخدم [data] من وثيقة `users/{uid}`.
-RoleRoute resolveRoleRoute({
+/// المستخدم [data]، ويحمل صفحة ذلك الدور عند الحاجة فقط.
+Future<RoleRoute> resolveRoleRoute({
   required String role,
   required Map<String, dynamic> data,
-}) {
+}) async {
   final String raw = role.trim().toLowerCase();
 
   // الربط بالمشروع قد يكون قائمة `projectIds` أو حقلًا مفردًا
@@ -64,7 +65,8 @@ RoleRoute resolveRoleRoute({
 
     case AppRoles.admin:
     case AppRoles.generalManager:
-      return const RoleRoute.page(AdminPage());
+      await admin_page.loadLibrary();
+      return RoleRoute.page(admin_page.AdminPage());
 
     // ==========================================================
     // مدير إدارة المشاريع — لوحته: ينشئ المشروع ومهندسه وكل
@@ -72,7 +74,8 @@ RoleRoute resolveRoleRoute({
     // ==========================================================
 
     case AppRoles.projectsDeptManager:
-      return const RoleRoute.page(ProjectsDeptDashboardPage());
+      await projects_dept_page.loadLibrary();
+      return RoleRoute.page(projects_dept_page.ProjectsDeptDashboardPage());
 
     // ==========================================================
     // مهندس المشروع (= مدير المشروع)
@@ -93,8 +96,9 @@ RoleRoute resolveRoleRoute({
         );
       }
 
+      await project_manager_page.loadLibrary();
       return RoleRoute.page(
-        ProjectManagerDashboardPage(
+        project_manager_page.ProjectManagerDashboardPage(
           projectId: effectiveProjectId,
         ),
       );
@@ -104,7 +108,8 @@ RoleRoute resolveRoleRoute({
     // ==========================================================
 
     case AppRoles.engineer:
-      return const RoleRoute.page(EngineerPage());
+      await engineer_page.loadLibrary();
+      return RoleRoute.page(engineer_page.EngineerPage());
 
     // ==========================================================
     // مشرف المشروع — ميداني
@@ -116,8 +121,9 @@ RoleRoute resolveRoleRoute({
       // وثيقته: لوحة المشرف تقرأ البنود المسندة إليه مباشرة من
       // item_supervisors، فربما أُسندت إليه بنود دون تحديث users.
       // ومع قائمة مشاريع فارغة تُعرض كل بنوده المسندة.
+      await supervisor_page.loadLibrary();
       return RoleRoute.page(
-        SupervisorPage(projectIds: projectIds),
+        supervisor_page.SupervisorPage(projectIds: projectIds),
       );
 
     // ==========================================================
@@ -131,8 +137,9 @@ RoleRoute resolveRoleRoute({
         );
       }
 
+      await driver_page.loadLibrary();
       return RoleRoute.page(
-        DriverPage(projectIds: projectIds),
+        driver_page.DriverPage(projectIds: projectIds),
       );
 
     // ==========================================================
@@ -145,24 +152,38 @@ RoleRoute resolveRoleRoute({
       // المحاسب مربوط بمشروع (projectId من اختيار المدير المالي)،
       // فتُقيَّد كل شاشات الوحدة المالية في مشروعه فقط. إن لم يكن
       // مربوطًا بعد، تُعرض له كل مشاريع الوحدة كما كانت.
+      await Future.wait<void>([
+        accountant_page.loadLibrary(),
+        accounting_service.loadLibrary(),
+      ]);
       return RoleRoute.page(
-        AccountantPage(
-          scope: AccountingScope.fromUserData(data),
+        accountant_page.AccountantPage(
+          scope: accounting_service.AccountingScope.fromUserData(data),
         ),
       );
 
     case AppRoles.financialManager:
       // المدير المالي يشرف على الوحدة كاملة، فلا يُقيَّد بمشروع.
-      return const RoleRoute.page(AccountantPage());
+      await accountant_page.loadLibrary();
+      return RoleRoute.page(accountant_page.AccountantPage());
 
     case AppRoles.centralPurchasing:
-      return const RoleRoute.page(CentralPurchasingPage(isHome: true));
+      await central_purchasing_page.loadLibrary();
+      return RoleRoute.page(
+        central_purchasing_page.CentralPurchasingPage(isHome: true),
+      );
 
     case AppRoles.warehouses:
-      return const RoleRoute.page(WarehousesPage(isHome: true));
+      await warehouses_page.loadLibrary();
+      return RoleRoute.page(
+        warehouses_page.WarehousesPage(isHome: true),
+      );
 
     case AppRoles.accountsAudit:
-      return const RoleRoute.page(AccountsAuditPage(isHome: true));
+      await accounts_audit_page.loadLibrary();
+      return RoleRoute.page(
+        accounts_audit_page.AccountsAuditPage(isHome: true),
+      );
 
     // ==========================================================
     // إدارة الحركة — يضيف المعدة وينقلها بين المشاريع،
@@ -170,7 +191,8 @@ RoleRoute resolveRoleRoute({
     // ==========================================================
 
     case AppRoles.movementDeptManager:
-      return const RoleRoute.page(MovementDashboardPage());
+      await movement_page.loadLibrary();
+      return RoleRoute.page(movement_page.MovementDashboardPage());
 
     // ==========================================================
     // إدارة الديزل — نافذتا «استهلاك المعدات» (كل معدة بكودها
@@ -180,7 +202,8 @@ RoleRoute resolveRoleRoute({
 
     case AppRoles.fuelManager:
     case AppRoles.movementMonitor:
-      return const RoleRoute.page(DieselDashboardPage());
+      await diesel_page.loadLibrary();
+      return RoleRoute.page(diesel_page.DieselDashboardPage());
 
     // ==========================================================
     // إدارة الورشة والصيانة — الأعطال وبدلات التواير وقطع
@@ -188,7 +211,8 @@ RoleRoute resolveRoleRoute({
     // ==========================================================
 
     case AppRoles.workshopManager:
-      return const RoleRoute.page(WorkshopDashboardPage());
+      await workshop_page.loadLibrary();
+      return RoleRoute.page(workshop_page.WorkshopDashboardPage());
 
     // ==========================================================
     // مدير التكلفة والإنتاج — إدخال الكميات التعاقدية
@@ -199,8 +223,9 @@ RoleRoute resolveRoleRoute({
       // مدير التكلفة والإنتاج يدخل الكمية التعاقدية والتكلفة التقديرية لكل بند،
       // ويفتح بنود أي مشروع مرتبط به. المشرف والمهندس مربوطان
       // بالمشروع فلا يُطلبان عند إدخال البند.
+      await quality_page.loadLibrary();
       return RoleRoute.page(
-        QualityCostDashboardPage(projectIds: projectIds),
+        quality_page.QualityCostDashboardPage(projectIds: projectIds),
       );
 
     // ==========================================================
