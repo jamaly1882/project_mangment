@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -219,8 +220,19 @@ class _DailyCostReportData {
   final List<String> warnings;
 }
 
+class _DailyCostPhotoData {
+  const _DailyCostPhotoData({
+    required this.photos,
+    required this.warnings,
+  });
+
+  final List<Uint8List> photos;
+  final List<String> warnings;
+}
+
 class _DailyCostPdfPageState extends State<DailyCostPdfPage> {
   late Future<_DailyCostReportData> _data;
+  late Future<_DailyCostPhotoData> _photoData;
   late DateTime _generatedAt;
   late DateTime _reportDate;
 
@@ -235,6 +247,7 @@ class _DailyCostPdfPageState extends State<DailyCostPdfPage> {
   void _reload() {
     _generatedAt = DateTime.now();
     _data = _loadReportData();
+    _photoData = _loadProjectPhotos(_reportDate);
   }
 
   Future<_DailyCostReportData> _loadReportData() async {
@@ -354,6 +367,114 @@ class _DailyCostPdfPageState extends State<DailyCostPdfPage> {
     );
   }
 
+  Future<_DailyCostPhotoData> _loadProjectPhotos(DateTime reportDate) async {
+    final urls = <String>{};
+    final warnings = <String>[];
+
+    bool isForReportDay(dynamic value) {
+      final date = _photoDate(value)?.toLocal();
+      return date != null &&
+          date.year == reportDate.year &&
+          date.month == reportDate.month &&
+          date.day == reportDate.day;
+    }
+
+    void addUrls(dynamic value) {
+      if (value is! Iterable) return;
+      for (final rawUrl in value) {
+        final url = rawUrl?.toString().trim() ?? '';
+        if (url.isNotEmpty) urls.add(url);
+      }
+    }
+
+    final db = FirebaseFirestore.instance;
+    try {
+      final reports = await db
+          .collection('daily_site_reports')
+          .where('projectId', isEqualTo: widget.projectId)
+          .get();
+      for (final document in reports.docs) {
+        final report = document.data();
+        if (isForReportDay(report['reportDate'])) {
+          addUrls(report['photoUrls']);
+        }
+      }
+    } catch (_) {
+      warnings.add('تعذّر تحميل صور التقارير اليومية لهذا المشروع.');
+    }
+
+    try {
+      final gallery = await db
+          .collection('daily_project_photos')
+          .where('projectId', isEqualTo: widget.projectId)
+          .get();
+      for (final document in gallery.docs) {
+        final photo = document.data();
+        if (isForReportDay(photo['reportDate'])) {
+          final url = (photo['photoUrl'] ?? '').toString().trim();
+          if (url.isNotEmpty) urls.add(url);
+        }
+      }
+    } catch (_) {
+      warnings.add('تعذّر تحميل صور معرض الموقع لهذا المشروع.');
+    }
+
+    final photos = <Uint8List>[];
+    var failedPhotoCount = 0;
+    for (final url in urls) {
+      final uri = Uri.tryParse(url);
+      if (uri == null ||
+          (uri.scheme.toLowerCase() != 'http' &&
+              uri.scheme.toLowerCase() != 'https')) {
+        failedPhotoCount++;
+        continue;
+      }
+      try {
+        final data = await NetworkAssetBundle(uri).load(url);
+        final bytes =
+            data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+        if (!_isPdfSupportedPhoto(bytes)) {
+          failedPhotoCount++;
+          continue;
+        }
+        photos.add(bytes);
+      } catch (_) {
+        failedPhotoCount++;
+      }
+    }
+    if (failedPhotoCount > 0) {
+      warnings.add(
+        'تعذّر تضمين $failedPhotoCount من صور الموقع؛ أُدرجت الصور المتاحة فقط.',
+      );
+    }
+
+    return _DailyCostPhotoData(photos: photos, warnings: warnings);
+  }
+
+  static DateTime? _photoDate(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is DateTime) return value;
+    if (value is String) return DateTime.tryParse(value);
+    return null;
+  }
+
+  static bool _isPdfSupportedPhoto(Uint8List bytes) {
+    final isPng = bytes.length >= 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4e &&
+        bytes[3] == 0x47 &&
+        bytes[4] == 0x0d &&
+        bytes[5] == 0x0a &&
+        bytes[6] == 0x1a &&
+        bytes[7] == 0x0a;
+    final isJpeg = bytes.length >= 3 &&
+        bytes[0] == 0xff &&
+        bytes[1] == 0xd8 &&
+        bytes[2] == 0xff;
+    return isPng || isJpeg;
+  }
+
   static Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _docsByIds(
     FirebaseFirestore db,
     String collection,
@@ -395,6 +516,7 @@ class _DailyCostPdfPageState extends State<DailyCostPdfPage> {
     setState(() {
       _reportDate = DateTime(picked.year, picked.month, picked.day);
       _generatedAt = DateTime.now();
+      _photoData = _loadProjectPhotos(_reportDate);
     });
   }
 
@@ -460,110 +582,147 @@ class _DailyCostPdfPageState extends State<DailyCostPdfPage> {
               }
               final data = snapshot.data!;
               final report = _buildReport(data);
-              return Column(
-                children: [
-                  Material(
-                    color: Theme.of(context).colorScheme.surface,
-                    elevation: 1,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            crossAxisAlignment: WrapCrossAlignment.center,
+              return FutureBuilder<_DailyCostPhotoData>(
+                future: _photoData,
+                builder: (context, photoSnapshot) {
+                  final photoData = photoSnapshot.data;
+                  final photosReady = photoData != null || photoSnapshot.hasError;
+                  return Column(
+                    children: [
+                      Material(
+                        color: Theme.of(context).colorScheme.surface,
+                        elevation: 1,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              OutlinedButton.icon(
-                                onPressed: _pickReportDate,
-                                icon: const Icon(Icons.event_outlined, size: 18),
-                                label: Text(
-                                  'يوم الحركة: ${formatPdfDate(_reportDate)}',
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  OutlinedButton.icon(
+                                    onPressed: _pickReportDate,
+                                    icon: const Icon(Icons.event_outlined, size: 18),
+                                    label: Text(
+                                      'يوم الحركة: ${formatPdfDate(_reportDate)}',
+                                    ),
+                                  ),
+                                  _summaryChip(
+                                    context,
+                                    label: 'تسجيلات المشرف لليوم',
+                                    value: ProjectCosts.formatMoney(
+                                      report.supervisorChange,
+                                    ),
+                                  ),
+                                  _summaryChip(
+                                    context,
+                                    label: 'الفعلي المسجَّل (تراكمي)',
+                                    value: ProjectCosts.formatMoney(
+                                      report.actualTotal,
+                                    ),
+                                  ),
+                                  _summaryChip(
+                                    context,
+                                    label: 'البنود المسجَّلة',
+                                    value:
+                                        '${report.recorded.length} من ${report.items.length}',
+                                  ),
+                                  _summaryChip(
+                                    context,
+                                    label: 'الأسطر المسجَّلة',
+                                    value: '${report.recordedLineCount}',
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'المصدر: الكميات التي حفظها مشرف المشروع × الأسعار المعتمدة. '
+                                'لا تُعرض أسطر جدول الأسعار الصفرية كتكاليف مسجَّلة.',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                              if (report.unpricedItemCount > 0)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    'تنبيه: ${report.unpricedItemCount} بند فيه كميات سجّلها المشرف بانتظار اعتماد السعر.',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.orange.shade800,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                              _summaryChip(
-                                context,
-                                label: 'تسجيلات المشرف لليوم',
-                                value: ProjectCosts.formatMoney(
-                                  report.supervisorChange,
+                              if (photoData != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    'صور الموقع المرفقة لهذا اليوم: ${photoData.photos.length}',
+                                    style: Theme.of(context).textTheme.bodySmall,
+                                  ),
                                 ),
-                              ),
-                              _summaryChip(
-                                context,
-                                label: 'الفعلي المسجَّل (تراكمي)',
-                                value: ProjectCosts.formatMoney(
-                                  report.actualTotal,
+                              if (photoSnapshot.hasError)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 3),
+                                  child: Text(
+                                    'تعذّر تحميل صور الموقع؛ سيصدر التقرير دونها.',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.orange.shade800,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                              _summaryChip(
-                                context,
-                                label: 'البنود المسجَّلة',
-                                value:
-                                    '${report.recorded.length} من ${report.items.length}',
-                              ),
-                              _summaryChip(
-                                context,
-                                label: 'الأسطر المسجَّلة',
-                                value: '${report.recordedLineCount}',
-                              ),
+                              for (final warning in <String>[
+                                ...data.warnings,
+                                if (photoData != null) ...photoData.warnings,
+                              ])
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 3),
+                                  child: Text(
+                                    warning,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.orange.shade800,
+                                    ),
+                                  ),
+                                ),
                             ],
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'المصدر: الكميات التي حفظها مشرف المشروع × الأسعار المعتمدة. '
-                            'لا تُعرض أسطر جدول الأسعار الصفرية كتكاليف مسجَّلة.',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          if (report.unpricedItemCount > 0)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                'تنبيه: ${report.unpricedItemCount} بند فيه كميات سجّلها المشرف بانتظار اعتماد السعر.',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.orange.shade800,
-                                  fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Expanded(
+                        child: !photosReady
+                            ? const Center(child: CircularProgressIndicator())
+                            : PdfPreview(
+                                key: ValueKey(
+                                  '$_generatedAt-$_reportDate-${photoData?.photos.length ?? 0}',
+                                ),
+                                initialPageFormat: PdfPageFormat.a4,
+                                canChangePageFormat: false,
+                                canChangeOrientation: false,
+                                canDebug: false,
+                                pdfFileName:
+                                    'تقرير تكاليف المشرف - ${widget.projectName}.pdf',
+                                build: (format) => buildDailyCostPdf(
+                                  projectName: widget.projectName,
+                                  items: data.items,
+                                  generatedAt: _generatedAt,
+                                  format: format,
+                                  reportDate: _reportDate,
+                                  projectId: widget.projectId,
+                                  itemDetails: data.itemDetails,
+                                  assignments: data.assignments,
+                                  costChanges: data.changes,
+                                  userNames: data.userNames,
+                                  sitePhotos:
+                                      photoData?.photos ?? const <Uint8List>[],
                                 ),
                               ),
-                            ),
-                          for (final warning in data.warnings)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 3),
-                              child: Text(
-                                warning,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.orange.shade800,
-                                ),
-                              ),
-                            ),
-                        ],
                       ),
-                    ),
-                  ),
-                  Expanded(
-                    child: PdfPreview(
-                      key: ValueKey('$_generatedAt-$_reportDate'),
-                      initialPageFormat: PdfPageFormat.a4,
-                      canChangePageFormat: false,
-                      canChangeOrientation: false,
-                      canDebug: false,
-                      pdfFileName: 'تقرير تكاليف المشرف - ${widget.projectName}.pdf',
-                      build: (format) => buildDailyCostPdf(
-                        projectName: widget.projectName,
-                        items: data.items,
-                        generatedAt: _generatedAt,
-                        format: format,
-                        reportDate: _reportDate,
-                        itemDetails: data.itemDetails,
-                        assignments: data.assignments,
-                        costChanges: data.changes,
-                        userNames: data.userNames,
-                      ),
-                    ),
-                  ),
-                ],
+                    ],
+                  );
+                },
               );
             },
           ),
@@ -600,7 +759,8 @@ class _DailyCostPdfPageState extends State<DailyCostPdfPage> {
 /// تقرير من واقع التكاليف الفعلية التي سجّلها مشرف المشروع.
 ///
 /// [reportDate] يحدّد يوم حركة التسجيل (`item_cost_changes`)، بينما تفاصيل
-/// الأسطر تعرض الرصيد التراكمي الحالي الذي حفظه المشرف بأسعاره المعتمدة.
+/// الأسطر تعرض الرصيد التراكمي الحالي الذي حفظه المشرف بأسعاره المعتمدة. تُضاف
+/// صور الموقع المتاحة لذلك اليوم في صفحات مستقلة في نهاية التقرير.
 Future<Uint8List> buildDailyCostPdf({
   required String projectName,
   required List<Map<String, dynamic>> items,
@@ -612,6 +772,7 @@ Future<Uint8List> buildDailyCostPdf({
   Map<String, Map<String, dynamic>> assignments = const {},
   List<Map<String, dynamic>> costChanges = const [],
   Map<String, String> userNames = const {},
+  List<Uint8List> sitePhotos = const <Uint8List>[],
 }) async {
   // نص متجهي مضمّن بخط Amiri على الويب وبقية المنصات؛ لا حاجة لتحويل السطور
   // إلى صور أو لتشكيل الحروف يدوياً لأن pdf/bidi تتولى ذلك مع TextDirection.rtl.
@@ -721,6 +882,14 @@ Future<Uint8List> buildDailyCostPdf({
       ],
     ),
   );
+  _appendSitePhotoPages(
+    doc: doc,
+    fonts: fonts,
+    projectName: name,
+    reportDate: start,
+    format: format,
+    photos: sitePhotos,
+  );
   return doc.save();
 }
 
@@ -728,6 +897,123 @@ const _costBorderColor = PdfColor.fromInt(0xff87919e);
 const _costHeaderColor = PdfColor.fromInt(0xffdbe3f3);
 const _costSummaryColor = PdfColor.fromInt(0xfff2f4f8);
 const _costNoteColor = PdfColor.fromInt(0xfffdf4e7);
+
+void _appendSitePhotoPages({
+  required pw.Document doc,
+  required ArabicPdfFonts fonts,
+  required String projectName,
+  required DateTime reportDate,
+  required PdfPageFormat format,
+  required List<Uint8List> photos,
+}) {
+  if (photos.isEmpty) return;
+
+  const photosPerPage = 4;
+  final pageCount = (photos.length + photosPerPage - 1) ~/ photosPerPage;
+
+  for (var pageIndex = 0; pageIndex < pageCount; pageIndex++) {
+    final start = pageIndex * photosPerPage;
+    final end = start + photosPerPage < photos.length
+        ? start + photosPerPage
+        : photos.length;
+    final pageChildren = <pw.Widget>[
+      pw.Container(
+        decoration: pw.BoxDecoration(
+          color: _costHeaderColor,
+          border: pw.Border.all(color: _costBorderColor, width: .6),
+        ),
+        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            fonts.text(
+              'صور فوتوغرافية للأعمال المنفذة في الموقع',
+              size: 13,
+              isBold: true,
+            ),
+            fonts.text(
+              'المشروع: $projectName    —    يوم التقرير: ${formatPdfDate(reportDate)}',
+              size: 9,
+            ),
+            fonts.text(
+              'صفحة الصور ${pageIndex + 1} من $pageCount',
+              size: 8,
+              color: ArabicPdfFonts.mutedColor,
+            ),
+          ],
+        ),
+      ),
+      pw.SizedBox(height: 10),
+    ];
+
+    for (var photoIndex = start; photoIndex < end; photoIndex += 2) {
+      final hasSecondPhoto = photoIndex + 1 < end;
+      pageChildren.add(
+        pw.Padding(
+          padding: const pw.EdgeInsets.only(bottom: 8),
+          child: pw.Row(
+            textDirection: pw.TextDirection.rtl,
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(
+                child: _sitePhotoTile(
+                  fonts,
+                  photos[photoIndex],
+                  photoIndex + 1,
+                ),
+              ),
+              pw.SizedBox(width: 8),
+              pw.Expanded(
+                child: hasSecondPhoto
+                    ? _sitePhotoTile(
+                        fonts,
+                        photos[photoIndex + 1],
+                        photoIndex + 2,
+                      )
+                    : pw.SizedBox(height: 190),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    doc.addPage(
+      pw.Page(
+        pageFormat: format,
+        textDirection: pw.TextDirection.rtl,
+        theme: fonts.theme,
+        margin: const pw.EdgeInsets.all(26),
+        build: (_) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: pageChildren,
+        ),
+      ),
+    );
+  }
+}
+
+pw.Widget _sitePhotoTile(ArabicPdfFonts fonts, Uint8List bytes, int number) =>
+    pw.Container(
+      height: 190,
+      decoration: pw.BoxDecoration(
+        border: pw.Border.all(color: _costBorderColor, width: .6),
+      ),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        children: [
+          pw.Expanded(
+            child: pw.Image(pw.MemoryImage(bytes), fit: pw.BoxFit.cover),
+          ),
+          pw.Container(
+            width: double.infinity,
+            color: _costSummaryColor,
+            padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            child: fonts.text('صورة موقع $number', size: 8),
+          ),
+        ],
+      ),
+    );
 
 pw.Widget _emptyBox(ArabicPdfFonts fonts, String message) => pw.Container(
       padding: const pw.EdgeInsets.all(12),

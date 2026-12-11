@@ -20,10 +20,10 @@ const PdfColor _orange = PdfColor.fromInt(0xffe8871e);
 /// يبني ملف PDF لـ«نموذج التقرير الفني اليومي» ببنية النموذج المرجعي:
 ///
 /// 1. صفحة غلاف (اليوم/التاريخ/الموافق/العدد واسم المشروع والتوقيعات).
-/// 2. التقرير الفني اليومي: ملخص كميات الأعمال المنفذة ونسب الإنجاز،
-///    ثم ملخص الأعمال التفصيلية المنفذة وإجمالي قيمة الأعمال المنجزة.
-/// 3. بيان العمالة والمعدات والمواد الموردة والمحروقات وأنشطة التنفيذ اليومية.
-/// 4. صور فوتوغرافية توضح الأعمال المنفذة في الموقع.
+/// 2. التقرير الفني اليومي: كميات الأعمال ونسب الإنجاز والأعمال التفصيلية.
+/// 3. التكاليف الفعلية التي سجّلها مشرف المشروع، مع ملخص يومي وتراكمي.
+/// 4. بيان العمالة والمعدات والمواد الموردة والمحروقات.
+/// 5. صور فوتوغرافية توضح الأعمال المنفذة في الموقع.
 Future<Uint8List> buildDailySiteReportPdf(DailyReportTemplateData data) async {
   final fonts = await ArabicPdfFonts.load();
   final logo = await _loadLogo();
@@ -83,7 +83,56 @@ Future<Uint8List> buildDailySiteReportPdf(DailyReportTemplateData data) async {
   ));
 
   // ------------------------------------------------------------
-  // 3) العمالة والمعدات والمواد والمحروقات
+  // 3) التكاليف الفعلية المحفوظة من مشرف المشروع
+  // ------------------------------------------------------------
+  doc.addPage(pw.MultiPage(
+    pageFormat: PdfPageFormat.a4,
+    textDirection: pw.TextDirection.rtl,
+    theme: fonts.theme,
+    margin: const pw.EdgeInsets.fromLTRB(12, 10, 12, 10),
+    maxPages: 60,
+    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+    header: (_) => builder.pageHeader(
+      'بيان التكاليف الفعلية المسجلة من مشرف المشروع',
+      fullInfo: true,
+    ),
+    footer: builder.pageFooter,
+    build: (_) => [
+      if (!data.hasSupervisorCostSnapshot)
+        builder.textBox(
+          'لم تُحفظ لقطة تكاليف المشرف مع هذا التقرير. '
+          'ستظهر التكاليف الفعلية في التقارير الجديدة المحفوظة من شاشة التقرير اليومي.',
+        )
+      else ...[
+        builder.textBox(
+          'يعرض هذا البيان التكاليف الفعلية التي سجلها مشرف المشروع. '
+          'قيم جدول الكميات في الصفحة السابقة محسوبة وفق أسعار العقد، '
+          'وأثر تحديث الأسعار أدناه معروض بشكل منفصل. تفاصيل البنود هنا '
+          'للبنود التي شهدت تسجيلاً في يوم التقرير، وقيمها هي الفعلي المسجل '
+          'على هذه البنود وقت حفظ التقرير؛ أما صافي التغيير اليومي فمفصل أدناه.',
+        ),
+        pw.SizedBox(height: 6),
+        builder.supervisorCostSummaryTable(),
+        pw.SizedBox(height: 8),
+        builder.sectionBar(
+          'تفاصيل تكاليف البنود التي سجلها المشرف في يوم التقرير',
+          _yellowBar,
+        ),
+        builder.supervisorCostLinesTable(),
+        if (data.supervisorCostChanges.isNotEmpty) ...[
+          pw.SizedBox(height: 8),
+          builder.sectionBar(
+            'صافي تغيّر تسجيلات المشرف في يوم التقرير حسب البند',
+            _beigeBar,
+          ),
+          builder.supervisorCostChangesTable(),
+        ],
+      ],
+    ],
+  ));
+
+  // ------------------------------------------------------------
+  // 4) العمالة والمعدات والمواد والمحروقات
   // ------------------------------------------------------------
   doc.addPage(pw.MultiPage(
     pageFormat: PdfPageFormat.a4,
@@ -119,7 +168,7 @@ Future<Uint8List> buildDailySiteReportPdf(DailyReportTemplateData data) async {
   ));
 
   // ------------------------------------------------------------
-  // 4) الصور الفوتوغرافية
+  // 5) الصور الفوتوغرافية
   // ------------------------------------------------------------
   doc.addPage(pw.MultiPage(
     pageFormat: PdfPageFormat.a4,
@@ -683,6 +732,123 @@ class _TemplatePdf {
       ],
     );
   }
+
+  /// ملخص تكاليف المشرف: يفصل الفعلي المسجل عن قيمة الأعمال حسب العقد.
+  pw.Widget supervisorCostSummaryTable() {
+    final summary = data.supervisorCostSummary;
+    final recordedCountLabel =
+        '${summary.recordedCount} / ${summary.recordedCount + summary.pendingCount}';
+    return table(
+      const <String>['البيان', 'القيمة (ريال)'],
+      <List<String>>[
+        <String>[
+          'صافي حركة المشرف في يوم التقرير',
+          templateMoney(summary.dailyChange),
+        ],
+        <String>[
+          'أثر تحديث الأسعار في اليوم (منفصل)',
+          templateMoney(summary.priceChange),
+        ],
+        <String>[
+          'إجمالي الفعلي المسجَّل تراكمياً',
+          templateMoney(summary.actualTotal),
+        ],
+        <String>[
+          'إجمالي المخطط المعتمد (للمقارنة)',
+          templateMoney(summary.plannedTotal),
+        ],
+        <String>[
+          'الفرق عن المخطط (الفعلي ناقص المخطط)',
+          templateMoney(summary.variance),
+        ],
+        <String>[
+          'البنود المسجَّلة / إجمالي البنود',
+          recordedCountLabel,
+        ],
+        <String>[
+          'البنود التي شهدت تسجيلاً في يوم التقرير',
+          '${summary.dailyRecordedCount}',
+        ],
+        <String>[
+          'بنود بلا تكاليف فعلية مسجلة',
+          '${summary.pendingCount}',
+        ],
+        <String>['أسطر التكلفة الفعلية المسجَّلة', '${summary.lineCount}'],
+      ],
+      const <pw.TableColumnWidth>[
+        pw.FlexColumnWidth(70),
+        pw.FlexColumnWidth(30),
+      ],
+    );
+  }
+
+  /// تفاصيل التكاليف كما سجلها المشرف على البنود.
+  pw.Widget supervisorCostLinesTable() {
+    final rows = <List<String>>[];
+    for (final item in data.supervisorCostItems) {
+      final itemName = <String>[
+        item.itemCode.isEmpty
+            ? item.itemName
+            : '${item.itemCode} — ${item.itemName}',
+        if (item.executedQuantity > 0)
+          'الكمية المنفذة: ${templateQty(item.executedQuantity)} ${item.unit}',
+      ].join('\n');
+      if (item.lines.isEmpty) {
+        rows.add(<String>[
+          itemName,
+          'تكلفة فعلية محفوظة دون تفاصيل',
+          '—',
+          item.supervisorName,
+          templateMoney(item.actualTotal),
+        ]);
+        continue;
+      }
+      for (final line in item.lines) {
+        final quantity = <String>[
+          if (line.quantityDescription.isNotEmpty) line.quantityDescription,
+          if (line.unit.isNotEmpty) line.unit,
+        ].join(' ');
+        rows.add(<String>[
+          itemName,
+          '${line.category}\n${line.description}',
+          quantity.isEmpty ? '—' : quantity,
+          item.supervisorName,
+          templateMoney(line.cost),
+        ]);
+      }
+    }
+    return table(
+      const <String>[
+        'البند',
+        'القسم والتفاصيل',
+        'الكمية / الوصف المسجل',
+        'المشرف',
+        'التكلفة الفعلية المسجلة (ريال)',
+      ],
+      rows,
+      const <pw.TableColumnWidth>[
+        pw.FlexColumnWidth(27),
+        pw.FlexColumnWidth(38),
+        pw.FlexColumnWidth(19),
+        pw.FlexColumnWidth(16),
+        pw.FlexColumnWidth(16),
+      ],
+      emptyText: 'لا توجد تفاصيل تكاليف فعلية مسجلة من المشرف لهذا التقرير',
+    );
+  }
+
+  /// التغيير الصافي المسجل في هذا اليوم، دون خلط أثر تحديث الأسعار.
+  pw.Widget supervisorCostChangesTable() => table(
+        const <String>['البند', 'صافي التغيير اليومي (ريال)'],
+        <List<String>>[
+          for (final change in data.supervisorCostChanges)
+            <String>[change.itemName, templateMoney(change.amount)],
+        ],
+        const <pw.TableColumnWidth>[
+          pw.FlexColumnWidth(70),
+          pw.FlexColumnWidth(30),
+        ],
+      );
 
   // ----------------------------------------------------------
   // ثانياً: الأعمال التفصيلية المنفذة

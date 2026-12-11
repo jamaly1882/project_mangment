@@ -248,4 +248,41 @@ DailyReportTemplateData _sampleData() => DailyReportTemplateData(
       supervisorsCount: 1,
       surveyorsCount: 0,
       hasProjectData: true,
+      supervisorCostItems: const <TemplateSupervisorCostItem>[
+        TemplateSupervisorCostItem(
+          itemId: 'item-1',
+          itemName: 'أنابيب PVC',
+          itemCode: '1',
+          unit: 'ط.م',
+          executedQuantity: 30,
+          actualTotal: 125000,
+          supervisorName: 'محمد الشامي',
+          lines: <TemplateSupervisorCostLine>[
+            TemplateSupervisorCostLine(
+              category: 'تكاليف المواد الأولية',
+              description: 'أنابيب PVC',
+              unit: 'ط.م',
+              quantityDescription: '30',
+              cost: 125000,
+            ),
+          ],
+        ),
+      ],
+      supervisorCostChanges: const <TemplateSupervisorCostChange>[
+        TemplateSupervisorCostChange(
+          itemId: 'item-1',
+          itemName: 'أنابيب PVC',
+          amount: 125000,
+        ),
+      ],
+      supervisorCostSummary: const TemplateSupervisorCostSummary(
+        dailyChange: 125000,
+        actualTotal: 125000,
+        plannedTotal: 120000,
+        recordedCount: 1,
+        dailyRecordedCount: 1,
+        pendingCount: 1,
+        lineCount: 1,
+      ),
+      hasSupervisorCostSnapshot: true,
     );

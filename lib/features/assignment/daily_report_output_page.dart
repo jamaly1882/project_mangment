@@ -252,7 +252,7 @@ const Color _greenBar = Color(0xffddebd2);
 const Color _labelBg = Color(0xffededed);
 
 /// معاينة «نموذج التقرير الفني اليومي» كصفحات مطابقة للملف المطبوع:
-/// غلاف، ثم التقرير الفني، ثم العمالة والمعدات والمواد، ثم الصور —
+/// غلاف، تقرير فني، تكاليف المشرف الفعلية، العمالة والمواد، ثم الصور —
 /// بنفس الترويسات والأشرطة والجداول وتوقيعات أسفل كل صفحة.
 class _TemplatePreview extends StatelessWidget {
   const _TemplatePreview({required this.data});
@@ -284,6 +284,41 @@ class _TemplatePreview extends StatelessWidget {
                     if (data.notes.isNotEmpty) ...<Widget>[
                       _sectionBar('ملاحظات التقرير', _beigeBar),
                       _textBox(data.notes),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 18),
+                _contentPage(
+                  banner: 'بيان التكاليف الفعلية المسجلة من مشرف المشروع',
+                  fullInfo: true,
+                  body: <Widget>[
+                    if (!data.hasSupervisorCostSnapshot)
+                      _textBox(
+                        'لم تُحفظ لقطة تكاليف المشرف مع هذا التقرير. '
+                        'ستظهر التكاليف الفعلية في التقارير الجديدة المحفوظة من شاشة التقرير اليومي.',
+                      )
+                    else ...<Widget>[
+                      _textBox(
+                        'يعرض هذا البيان التكاليف الفعلية التي سجلها مشرف المشروع. '
+                        'قيم جدول الكميات في الصفحة السابقة محسوبة وفق أسعار العقد، '
+                        'وأثر تحديث الأسعار أدناه معروض بشكل منفصل. تفاصيل البنود هنا '
+                        'للبنود التي شهدت تسجيلاً في يوم التقرير، وقيمها هي الفعلي المسجل '
+                        'على هذه البنود وقت حفظ التقرير؛ أما صافي التغيير اليومي فمفصل أدناه.',
+                      ),
+                      _sectionBar('ملخص تكاليف المشرف', _beigeBar),
+                      _supervisorCostSummaryTable(),
+                      _sectionBar(
+                        'تفاصيل تكاليف البنود التي سجلها المشرف في يوم التقرير',
+                        _yellowBar,
+                      ),
+                      _supervisorCostLinesTable(),
+                      if (data.supervisorCostChanges.isNotEmpty) ...<Widget>[
+                        _sectionBar(
+                          'صافي تغيّر تسجيلات المشرف في يوم التقرير حسب البند',
+                          _beigeBar,
+                        ),
+                        _supervisorCostChangesTable(),
+                      ],
                     ],
                   ],
                 ),
@@ -714,6 +749,125 @@ class _TemplatePreview extends StatelessWidget {
       minWidth: 1040,
     );
   }
+
+  Widget _supervisorCostSummaryTable() {
+    final summary = data.supervisorCostSummary;
+    final recordedCountLabel =
+        '${summary.recordedCount} / ${summary.recordedCount + summary.pendingCount}';
+    return _gridTable(
+      columnWidths: const {0: 70, 1: 30},
+      rows: [
+        _tableRow(const <String>['البيان', 'القيمة (ريال)'], bold: true, bg: _labelBg),
+        _tableRow(<String>[
+          'صافي حركة المشرف في يوم التقرير',
+          templateMoney(summary.dailyChange),
+        ]),
+        _tableRow(<String>[
+          'أثر تحديث الأسعار في اليوم (منفصل)',
+          templateMoney(summary.priceChange),
+        ]),
+        _tableRow(<String>[
+          'إجمالي الفعلي المسجَّل تراكمياً',
+          templateMoney(summary.actualTotal),
+        ]),
+        _tableRow(<String>[
+          'إجمالي المخطط المعتمد (للمقارنة)',
+          templateMoney(summary.plannedTotal),
+        ]),
+        _tableRow(<String>[
+          'الفرق عن المخطط (الفعلي ناقص المخطط)',
+          templateMoney(summary.variance),
+        ]),
+        _tableRow(<String>[
+          'البنود المسجَّلة / إجمالي البنود',
+          recordedCountLabel,
+        ]),
+        _tableRow(<String>[
+          'البنود التي شهدت تسجيلاً في يوم التقرير',
+          '${summary.dailyRecordedCount}',
+        ]),
+        _tableRow(<String>[
+          'بنود بلا تكاليف فعلية مسجلة',
+          '${summary.pendingCount}',
+        ]),
+        _tableRow(<String>['أسطر التكلفة الفعلية المسجَّلة', '${summary.lineCount}']),
+      ],
+      minWidth: 880,
+    );
+  }
+
+  Widget _supervisorCostLinesTable() {
+    final rows = <TableRow>[
+      _tableRow(
+        const <String>[
+          'البند',
+          'القسم والتفاصيل',
+          'الكمية / الوصف المسجل',
+          'المشرف',
+          'التكلفة الفعلية المسجلة (ريال)',
+        ],
+        bold: true,
+        bg: _labelBg,
+      ),
+    ];
+    if (data.supervisorCostItems.isEmpty) {
+      rows.add(_tableRow(const <String>[
+        '—',
+        'لا توجد تكاليف فعلية مسجلة من المشرف لهذا التقرير',
+        '—',
+        '—',
+        '—',
+      ]));
+    } else {
+      for (final item in data.supervisorCostItems) {
+        final itemName = <String>[
+          item.itemCode.isEmpty
+              ? item.itemName
+              : '${item.itemCode} — ${item.itemName}',
+          if (item.executedQuantity > 0)
+            'الكمية المنفذة: ${templateQty(item.executedQuantity)} ${item.unit}',
+        ].join('\n');
+        if (item.lines.isEmpty) {
+          rows.add(_tableRow(<String>[
+            itemName,
+            'تكلفة فعلية محفوظة دون تفاصيل',
+            '—',
+            item.supervisorName,
+            templateMoney(item.actualTotal),
+          ]));
+          continue;
+        }
+        for (final line in item.lines) {
+          final quantity = <String>[
+            if (line.quantityDescription.isNotEmpty) line.quantityDescription,
+            if (line.unit.isNotEmpty) line.unit,
+          ].join(' ');
+          rows.add(_tableRow(<String>[
+            itemName,
+            '${line.category}: ${line.description}',
+            quantity.isEmpty ? '—' : quantity,
+            item.supervisorName,
+            templateMoney(line.cost),
+          ]));
+        }
+      }
+    }
+    return _gridTable(
+      columnWidths: const {0: 230, 1: 340, 2: 180, 3: 150, 4: 150},
+      rows: rows,
+      minWidth: 1050,
+    );
+  }
+
+  Widget _supervisorCostChangesTable() => _gridTable(
+        columnWidths: const {0: 70, 1: 30},
+        rows: [
+          _tableRow(const <String>['البند', 'صافي التغيير اليومي (ريال)'], bold: true, bg: _labelBg),
+          for (final change in data.supervisorCostChanges)
+            _tableRow(<String>[change.itemName, templateMoney(change.amount)]),
+        ],
+        minWidth: 880,
+      );
 
   Widget _laborStatsTable() => _gridTable(
         columnWidths: const {0: 70, 1: 30},
