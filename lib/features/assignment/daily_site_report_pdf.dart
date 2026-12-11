@@ -29,14 +29,11 @@ Future<Uint8List> buildDailySiteReportPdf(DailyReportTemplateData data) async {
   final logo = await _loadLogo();
   final republicanEagle =
       await _loadBrandImage('assets/icon/yemen_republic_eagle.png');
-  final executiveUnitLogo =
-      await _loadBrandImage('assets/icon/executive_unit_logo.png');
   final builder = _TemplatePdf(
     fonts,
     data,
     logo,
     republicanEagle,
-    executiveUnitLogo,
   );
   final photos = await _loadPhotos(data.photoUrls);
 
@@ -207,7 +204,6 @@ class _TemplatePdf {
     this.data,
     this.logo,
     this.republicanEagle,
-    this.executiveUnitLogo,
   );
 
   final ArabicPdfFonts fonts;
@@ -216,7 +212,6 @@ class _TemplatePdf {
   /// الشعار الرسومي للطريق والترس المستخدم على الغلاف.
   final pw.MemoryImage? logo;
   final pw.MemoryImage? republicanEagle;
-  final pw.MemoryImage? executiveUnitLogo;
 
   // ----------------------------------------------------------
   // عناصر عامة
@@ -318,14 +313,13 @@ class _TemplatePdf {
         ],
       );
 
-  /// ترويسة النموذج كما في الملف المرجعي: شعار الوحدة يساراً، النسر وسطاً،
-  /// وبيانات الجمهورية والمحافظة يميناً.
-  pw.Widget pageMasthead({double height = 40}) => pw.Row(
+  /// الرأس المرجعي: جدول التاريخ يساراً، النسر في الوسط، وبيانات الدولة يميناً.
+  pw.Widget pageMasthead({double height = 88}) => pw.Row(
         crossAxisAlignment: pw.CrossAxisAlignment.center,
         children: [
-          pw.Expanded(flex: 4, child: stateBlock()),
+          pw.Expanded(flex: 3, child: stateBlock()),
           pw.Expanded(
-            flex: 2,
+            flex: 4,
             child: pw.Center(
               child: republicanEagle == null
                   ? pw.SizedBox(height: height)
@@ -337,21 +331,34 @@ class _TemplatePdf {
                     ),
             ),
           ),
-          pw.Expanded(
-            flex: 4,
-            child: pw.Center(
-              child: executiveUnitLogo == null
-                  ? pw.SizedBox(height: height)
-                  : pw.Image(
-                      executiveUnitLogo!,
-                      width: height * 1.75,
-                      height: height,
-                      fit: pw.BoxFit.contain,
-                    ),
-            ),
-          ),
+          pw.Expanded(flex: 3, child: dateInfoTable()),
         ],
       );
+
+  pw.Widget dateInfoTable() {
+    pw.Widget label(String value) => cell(value, isBold: true, size: 7.5, background: _labelBg);
+    pw.Widget value(String text) => cell(text, isBold: true, size: 7.5);
+    pw.TableRow row(String labelText, String valueText) => pw.TableRow(
+          children: rtlTableColumns(<pw.Widget>[
+            label(labelText),
+            value(valueText),
+          ]),
+        );
+    return pw.Table(
+      border: pw.TableBorder.all(color: _gridColor, width: .55),
+      columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
+        pw.FlexColumnWidth(1),
+        pw.FlexColumnWidth(1),
+      ]),
+      defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+      children: [
+        row('اليوم :', data.weekday),
+        row('التاريخ :', data.dateText),
+        row('الموافق :', data.hijriText),
+        row('العدد :', '( ${data.reportNumber} )'),
+      ],
+    );
+  }
 
   /// شريط المعلومات: اليوم والتاريخ والموافق والعدد واسم المشروع والمديرية وقيمة العقد.
   pw.Widget infoTable({bool fullInfo = false}) {
@@ -359,32 +366,6 @@ class _TemplatePdf {
         cell(value, isBold: true, size: 7.5, background: _labelBg);
     return pw.Column(
       children: [
-        pw.Table(
-          border: pw.TableBorder.all(color: _gridColor, width: .55),
-          columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
-            pw.FlexColumnWidth(6),
-            pw.FlexColumnWidth(11),
-            pw.FlexColumnWidth(7),
-            pw.FlexColumnWidth(12),
-            pw.FlexColumnWidth(8),
-            pw.FlexColumnWidth(12),
-            pw.FlexColumnWidth(6),
-            pw.FlexColumnWidth(10),
-          ]),
-          defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
-          children: [
-            pw.TableRow(children: rtlTableColumns(<pw.Widget>[
-              infoLabel('اليوم :'),
-              cell(data.weekday, size: 7.5),
-              infoLabel('التاريخ :'),
-              cell(data.dateText, size: 7.5),
-              infoLabel('الموافق :'),
-              cell(data.hijriText, size: 7.5),
-              infoLabel('العدد :'),
-              cell('( ${data.reportNumber} )', size: 7.5),
-            ])),
-          ],
-        ),
         pw.Table(
           border: pw.TableBorder.all(color: _gridColor, width: .55),
           columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
@@ -445,7 +426,7 @@ class _TemplatePdf {
         child: pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
-            pageMasthead(height: 40),
+            pageMasthead(height: 82),
             pw.SizedBox(height: 3),
             pw.Container(
               color: _bannerBlue,
@@ -506,13 +487,6 @@ class _TemplatePdf {
   // ----------------------------------------------------------
 
   pw.Widget coverPage() {
-    pw.TableRow coverInfoRow(String label, String value) => pw.TableRow(
-          children: rtlTableColumns(<pw.Widget>[
-            cell(label, isBold: true, size: 9, background: _labelBg),
-            cell(value, size: 9),
-          ]),
-        );
-
     pw.Widget signBox(String title) => pw.Container(
           height: 54,
           padding: const pw.EdgeInsets.all(8),
@@ -538,26 +512,7 @@ class _TemplatePdf {
             border: pw.Border.all(color: _borderColor, width: .9),
           ),
           padding: const pw.EdgeInsets.all(6),
-          child: pw.Column(
-            children: [
-              pageMasthead(height: 42),
-              pw.SizedBox(height: 4),
-              pw.Table(
-                border: pw.TableBorder.all(color: _gridColor, width: .55),
-                columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
-                  pw.FlexColumnWidth(9),
-                  pw.FlexColumnWidth(14),
-                ]),
-                defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
-                children: [
-                  coverInfoRow('اليوم :', data.weekday),
-                  coverInfoRow('التاريخ :', data.dateText),
-                  coverInfoRow('الموافق :', data.hijriText),
-                  coverInfoRow('العدد :', '( ${data.reportNumber} )'),
-                ],
-              ),
-            ],
-          ),
+          child: pageMasthead(height: 88),
         ),
         pw.SizedBox(height: 42),
 

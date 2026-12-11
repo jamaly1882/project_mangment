@@ -11,6 +11,7 @@ import 'package:printing/printing.dart';
 import '../../core/utils/arabic_pdf.dart';
 import '../../core/utils/cost_lines.dart';
 import '../../core/utils/costs.dart';
+import '../../core/utils/hijri_date.dart';
 import '../../core/utils/supervisor_cost_report.dart';
 import '../admin/daily_reports_page.dart';
 
@@ -780,6 +781,7 @@ class _DailyCostPdfPageState extends State<DailyCostPdfPage> {
 Future<Uint8List> buildDailyCostPdf({
   required String projectName,
   String governorate = '',
+  String reportNumber = '—',
   required List<Map<String, dynamic>> items,
   required DateTime generatedAt,
   PdfPageFormat format = PdfPageFormat.a4,
@@ -796,11 +798,11 @@ Future<Uint8List> buildDailyCostPdf({
   final fonts = await ArabicPdfFonts.load();
   final republicanEagle =
       await _loadDailyReportBrandMark('assets/icon/yemen_republic_eagle.png');
-  final executiveUnitLogo =
-      await _loadDailyReportBrandMark('assets/icon/executive_unit_logo.png');
   final name = cleanArabicPdfText(projectName, placeholder: 'مشروع بدون اسم');
   final day = reportDate ?? generatedAt;
   final start = DateTime(day.year, day.month, day.day);
+  final reportWeekday = HijriDate.weekdayName(start);
+  final reportHijriDate = HijriDate.formatDate(start);
   final endExclusive = DateTime(day.year, day.month, day.day + 1);
   final report = SupervisorRecordedCosts.build(
     items: items,
@@ -826,11 +828,12 @@ Future<Uint8List> buildDailyCostPdf({
       crossAxisAlignment: pw.CrossAxisAlignment.stretch,
       header: (_) => _dailyCostPageHeader(
         fonts: fonts,
-        projectName: name,
         governorate: governorate,
-        reportDate: start,
+        weekday: reportWeekday,
+        dateText: formatPdfDate(start),
+        hijriText: reportHijriDate,
+        reportNumber: reportNumber,
         republicanEagle: republicanEagle,
-        executiveUnitLogo: executiveUnitLogo,
       ),
       footer: fonts.pageFooter,
       build: (_) => [
@@ -917,87 +920,113 @@ Future<Uint8List> buildDailyCostPdf({
     projectName: name,
     governorate: governorate,
     reportDate: start,
+    weekday: reportWeekday,
+    dateText: formatPdfDate(start),
+    hijriText: reportHijriDate,
+    reportNumber: reportNumber,
     format: format,
     photos: sitePhotos,
     republicanEagle: republicanEagle,
-    executiveUnitLogo: executiveUnitLogo,
   );
   return doc.save();
 }
 
 pw.Widget _dailyCostPageHeader({
   required ArabicPdfFonts fonts,
-  required String projectName,
   required String governorate,
-  required DateTime reportDate,
+  required String weekday,
+  required String dateText,
+  required String hijriText,
+  required String reportNumber,
   required pw.MemoryImage? republicanEagle,
-  required pw.MemoryImage? executiveUnitLogo,
-  String title = 'تقرير تكاليف المشروع من تسجيلات المشرف',
 }) =>
     pw.Container(
       margin: const pw.EdgeInsets.only(bottom: 8),
-      padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+      padding: const pw.EdgeInsets.all(5),
       decoration: pw.BoxDecoration(
         border: pw.Border.all(color: _costBorderColor, width: .6),
       ),
-      child: pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      child: pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.center,
         children: [
-          // RTL order: government text at right, eagle centered, unit mark left.
-          pw.Row(
-            crossAxisAlignment: pw.CrossAxisAlignment.center,
-            children: [
-              pw.Expanded(flex: 4, child: _dailyCostStateBlock(fonts, governorate)),
-              pw.Expanded(
-                flex: 2,
-                child: pw.Center(
-                  child: republicanEagle == null
-                      ? pw.SizedBox(height: 34)
-                      : pw.Image(
-                          republicanEagle,
-                          width: 58,
-                          height: 35,
-                          fit: pw.BoxFit.contain,
-                        ),
-                ),
-              ),
-              pw.Expanded(
-                flex: 4,
-                child: pw.Center(
-                  child: executiveUnitLogo == null
-                      ? pw.SizedBox(height: 34)
-                      : pw.Image(
-                          executiveUnitLogo,
-                          width: 61,
-                          height: 37,
-                          fit: pw.BoxFit.contain,
-                        ),
-                ),
-              ),
-            ],
+          // RTL order: government at right, eagle centered, metadata at left.
+          pw.Expanded(flex: 3, child: _dailyCostStateBlock(fonts, governorate)),
+          pw.Expanded(
+            flex: 4,
+            child: pw.Center(
+              child: republicanEagle == null
+                  ? pw.SizedBox(height: 82)
+                  : pw.Image(
+                      republicanEagle,
+                      width: 135,
+                      height: 82,
+                      fit: pw.BoxFit.contain,
+                    ),
+            ),
           ),
-          pw.SizedBox(height: 3),
-          fonts.text(title, size: 9.5, isBold: true, align: pw.TextAlign.center),
-          fonts.text(
-            'المشروع: $projectName    —    يوم التقرير: ${formatPdfDate(reportDate)}',
-            size: 7.5,
-            color: ArabicPdfFonts.mutedColor,
-            align: pw.TextAlign.center,
+          pw.Expanded(
+            flex: 3,
+            child: _dailyCostDateTable(
+              fonts: fonts,
+              weekday: weekday,
+              dateText: dateText,
+              hijriText: hijriText,
+              reportNumber: reportNumber,
+            ),
           ),
         ],
       ),
     );
 
+pw.Widget _dailyCostDateTable({
+  required ArabicPdfFonts fonts,
+  required String weekday,
+  required String dateText,
+  required String hijriText,
+  required String reportNumber,
+}) {
+  pw.Widget label(String value) => pw.Container(
+        color: _costHeaderColor,
+        padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 3),
+        child: fonts.text(value, size: 7.5, isBold: true, align: pw.TextAlign.center),
+      );
+  pw.Widget value(String text) => pw.Container(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 3),
+        child: fonts.text(text, size: 7.5, isBold: true, align: pw.TextAlign.center),
+      );
+  pw.TableRow row(String labelText, String valueText) => pw.TableRow(
+        children: rtlTableColumns(<pw.Widget>[
+          label('$labelText :'),
+          value(valueText),
+        ]),
+      );
+
+  return pw.Table(
+    border: pw.TableBorder.all(color: _costBorderColor, width: .55),
+    columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
+      pw.FlexColumnWidth(1),
+      pw.FlexColumnWidth(1),
+    ]),
+    defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+    children: [
+      row('اليوم', weekday),
+      row('التاريخ', dateText),
+      row('الموافق', hijriText),
+      row('العدد', reportNumber == '—' ? '—' : '( $reportNumber )'),
+    ],
+  );
+}
+
 pw.Widget _dailyCostStateBlock(ArabicPdfFonts fonts, String governorate) =>
     pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.end,
       children: [
-        fonts.text('الجمهورية اليمنية', size: 9, isBold: true, align: pw.TextAlign.right),
+        fonts.text('الجمهورية اليمنية', size: 9.5, isBold: true, align: pw.TextAlign.right),
         if (governorate.trim().isNotEmpty)
-          fonts.text('محافظة ${governorate.trim()}', size: 8, align: pw.TextAlign.right),
+          fonts.text('محافظة ${governorate.trim()}', size: 8.5, align: pw.TextAlign.right),
         fonts.text(
           'الوحدة التنفيذية لصيانة الطرق والأماكن العامة',
-          size: 7,
+          size: 7.5,
           align: pw.TextAlign.right,
         ),
       ],
@@ -1025,10 +1054,13 @@ void _appendSitePhotoPages({
   required String projectName,
   required String governorate,
   required DateTime reportDate,
+  required String weekday,
+  required String dateText,
+  required String hijriText,
+  required String reportNumber,
   required PdfPageFormat format,
   required List<Uint8List> photos,
   required pw.MemoryImage? republicanEagle,
-  required pw.MemoryImage? executiveUnitLogo,
 }) {
   if (photos.isEmpty) return;
 
@@ -1043,20 +1075,34 @@ void _appendSitePhotoPages({
     final pageChildren = <pw.Widget>[
       _dailyCostPageHeader(
         fonts: fonts,
-        projectName: projectName,
         governorate: governorate,
-        reportDate: reportDate,
+        weekday: weekday,
+        dateText: dateText,
+        hijriText: hijriText,
+        reportNumber: reportNumber,
         republicanEagle: republicanEagle,
-        executiveUnitLogo: executiveUnitLogo,
-        title: 'صور فوتوغرافية للأعمال المنفذة في الموقع',
       ),
       pw.Container(
         color: _costHeaderColor,
-        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: fonts.text(
-          'صفحة الصور ${pageIndex + 1} من $pageCount',
-          size: 8,
-          color: ArabicPdfFonts.mutedColor,
+        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            fonts.text(
+              'صور فوتوغرافية للأعمال المنفذة في الموقع',
+              size: 11,
+              isBold: true,
+            ),
+            fonts.text(
+              'المشروع: $projectName    —    يوم التقرير: ${formatPdfDate(reportDate)}',
+              size: 8,
+            ),
+            fonts.text(
+              'صفحة الصور ${pageIndex + 1} من $pageCount',
+              size: 8,
+              color: ArabicPdfFonts.mutedColor,
+            ),
+          ],
         ),
       ),
       pw.SizedBox(height: 8),

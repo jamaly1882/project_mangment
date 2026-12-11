@@ -457,9 +457,14 @@ class _PreviewBody extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ReportPageMasthead(governorate: draft.governorate, height: 58),
-          const SizedBox(height: 6),
-          _coverInfoTable(),
+          ReportPageMasthead(
+            governorate: draft.governorate,
+            weekday: draft.weekday,
+            dateText: draft.dateText,
+            hijriText: draft.hijriText,
+            reportNumber: draft.reportNumber,
+            height: 104,
+          ),
           const SizedBox(height: 26),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
@@ -525,23 +530,6 @@ class _PreviewBody extends StatelessWidget {
     );
   }
 
-  Widget _coverInfoTable() {
-    TableRow row(String label, String value) => TableRow(children: [
-          _cell(label, bold: true, bg: _labelBg),
-          _cell(value),
-        ]);
-    return Table(
-      border: TableBorder.all(color: _grid, width: 0.6),
-      columnWidths: const {0: FlexColumnWidth(9), 1: FlexColumnWidth(14)},
-      children: [
-        row('اليوم :', draft.weekday),
-        row('التاريخ :', draft.dateText),
-        row('الموافق :', draft.hijriText),
-        row('العدد :', '( ${draft.reportNumber} )'),
-      ],
-    );
-  }
-
   Widget _signBox(String title, String name) => Container(
         height: 64,
         padding: const EdgeInsets.all(8),
@@ -579,7 +567,14 @@ class _PreviewBody extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ReportPageMasthead(governorate: draft.governorate, height: 48),
+          ReportPageMasthead(
+            governorate: draft.governorate,
+            weekday: draft.weekday,
+            dateText: draft.dateText,
+            hijriText: draft.hijriText,
+            reportNumber: draft.reportNumber,
+            height: 92,
+          ),
           const SizedBox(height: 4),
           Container(
             color: _bannerBg,
@@ -612,21 +607,6 @@ class _PreviewBody extends StatelessWidget {
                   fontWeight: bold ? FontWeight.bold : FontWeight.normal)),
         );
     return Column(children: [
-      Table(
-        border: TableBorder.all(color: _grid, width: 0.55),
-        children: [
-          TableRow(children: [
-            cell('اليوم :', bold: true, bg: _labelBg),
-            cell(draft.weekday),
-            cell('التاريخ :', bold: true, bg: _labelBg),
-            cell(draft.dateText),
-            cell('الموافق :', bold: true, bg: _labelBg),
-            cell(draft.hijriText),
-            cell('العدد :', bold: true, bg: _labelBg),
-            cell('( ${draft.reportNumber} )'),
-          ]),
-        ],
-      ),
       Table(
         border: TableBorder.all(color: _grid, width: 0.55),
         columnWidths: const {0: FlexColumnWidth(12), 1: FlexColumnWidth(130)},

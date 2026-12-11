@@ -398,7 +398,14 @@ class _TemplatePreview extends StatelessWidget {
         decoration: BoxDecoration(border: Border.all(color: _border, width: .9)),
         padding: const EdgeInsets.all(5),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          ReportPageMasthead(governorate: data.governorate, height: 52),
+          ReportPageMasthead(
+            governorate: data.governorate,
+            weekday: data.weekday,
+            dateText: data.dateText,
+            hijriText: data.hijriText,
+            reportNumber: data.reportNumber,
+            height: 96,
+          ),
           const SizedBox(height: 3),
           _blueBanner(banner),
           const SizedBox(height: 3),
@@ -431,9 +438,14 @@ class _TemplatePreview extends StatelessWidget {
           decoration: BoxDecoration(border: Border.all(color: _border, width: .9)),
           padding: const EdgeInsets.all(6),
           child: Column(children: [
-            ReportPageMasthead(governorate: data.governorate, height: 54),
-            const SizedBox(height: 6),
-            _coverInfoTable(),
+            ReportPageMasthead(
+              governorate: data.governorate,
+              weekday: data.weekday,
+              dateText: data.dateText,
+              hijriText: data.hijriText,
+              reportNumber: data.reportNumber,
+              height: 104,
+            ),
           ]),
         ),
         const SizedBox(height: 26),
@@ -585,40 +597,10 @@ class _TemplatePreview extends StatelessWidget {
     );
   }
 
-  /// جداول الصفحات الأربع حقول المعلومات كما في النموذج.
-  Widget _coverInfoTable() => Table(
-        border: TableBorder.all(color: _grid, width: .7),
-        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-        columnWidths: const {0: FlexColumnWidth(1), 1: FlexColumnWidth(1.7)},
-        children: [
-          for (final row in <List<String>>[
-            <String>['اليوم :', data.weekday],
-            <String>['التاريخ :', data.dateText],
-            <String>['الموافق :', data.hijriText],
-            <String>['العدد :', '( ${data.reportNumber} )'],
-          ])
-            TableRow(children: [_cell(row[0], bold: true), _cell(row[1])]),
-        ],
-      );
-
   TableRow _infoRow(List<String> labelsAndValues) => TableRow(children: [
         for (var i = 0; i < labelsAndValues.length; i++)
           _cell(labelsAndValues[i], bold: i.isEven, background: i.isEven ? _labelBg : null),
       ]);
-
-  /// صفوف معلومات الصفحات كما في النموذج: كل صف جدول بعرضه.
-  Widget _infoDayRow() => _gridTable(
-        columnWidths: const {0: 6, 1: 11, 2: 7, 3: 12, 4: 8, 5: 12, 6: 6, 7: 10},
-        rows: [
-          _infoRow(<String>[
-            'اليوم :', data.weekday,
-            'التاريخ :', data.dateText,
-            'الموافق :', data.hijriText,
-            'العدد :', '( ${data.reportNumber} )',
-          ]),
-        ],
-        minWidth: 880,
-      );
 
   Widget _infoNameRow() => _gridTable(
         columnWidths: const {0: 12, 1: 88},
@@ -627,7 +609,6 @@ class _TemplatePreview extends StatelessWidget {
       );
 
   Widget _fullInfoTable() => Column(children: [
-        _infoDayRow(),
         _infoNameRow(),
         _gridTable(
           columnWidths: const {0: 9, 1: 26, 2: 9, 3: 22, 4: 9, 5: 13},
@@ -643,7 +624,6 @@ class _TemplatePreview extends StatelessWidget {
       ]);
 
   Widget _compactInfoTable() => Column(children: [
-        _infoDayRow(),
         _infoNameRow(),
       ]);
 
