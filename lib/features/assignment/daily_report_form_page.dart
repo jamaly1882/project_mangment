@@ -313,6 +313,13 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
         appBar: AppBar(
           title: const Text('نموذج التقرير اليومي'),
           centerTitle: true,
+          bottom: const PreferredSize(
+            preferredSize: Size.fromHeight(38),
+            child: Padding(
+              padding: EdgeInsets.only(bottom: 5),
+              child: ReportIdentityMarks(height: 31),
+            ),
+          ),
           actions: [
             IconButton(
               tooltip: 'معاينة النموذج',

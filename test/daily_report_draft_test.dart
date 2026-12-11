@@ -23,6 +23,7 @@ void main() {
         boqRows: const <DailyReportBoqRow>[
           DailyReportBoqRow(
             number: 1,
+            itemId: 'item-1',
             description: 'حفر',
             unit: 'م3',
             unitPrice: 10,
@@ -138,6 +139,20 @@ void main() {
             ],
           },
         ],
+        'supervisorActualCostItems': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'itemId': 'item-1',
+            'itemName': 'أعمال الحفر',
+            'actualTotal': 1800,
+            'lines': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'category': 'تكلفة مواد',
+                'description': 'أسفلت',
+                'cost': 1800,
+              },
+            ],
+          },
+        ],
         'supervisorCostChanges': <Map<String, dynamic>>[
           <String, dynamic>{
             'itemId': 'item-1',
@@ -147,7 +162,7 @@ void main() {
         ],
         'supervisorCostSummary': <String, dynamic>{
           'dailyChange': 1250,
-          'actualTotal': 1250,
+          'actualTotal': 1800,
           'dailyRecordedCount': 1,
           'lineCount': 1,
         },
@@ -156,7 +171,10 @@ void main() {
 
     final template = DailyReportPreviewPage.toTemplateData(draft);
     expect(template.hasSupervisorCostSnapshot, isTrue);
-    expect(template.supervisorCostSummary.actualTotal, 1250);
+    expect(template.supervisorCostSummary.actualTotal, 1800);
+    expect(template.boqRows.first.itemId, 'item-1');
+    expect(template.dailySupervisorCostForItem('item-1'), 1250);
+    expect(template.supervisorActualCostForItem('item-1'), 1800);
     expect(template.supervisorCostItems.single.itemName, 'أعمال الحفر');
     expect(template.supervisorCostItems.single.lines.single.description, 'ديزل');
     expect(template.supervisorCostChanges.single.amount, 1250);

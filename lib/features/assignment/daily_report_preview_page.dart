@@ -3,6 +3,7 @@ import 'package:printing/printing.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/costs.dart';
+import '../../core/widgets/app_widgets.dart';
 import 'daily_report_draft.dart';
 import 'daily_report_template_data.dart';
 import 'daily_site_report_pdf.dart';
@@ -83,7 +84,7 @@ class _DailyReportPreviewPageState extends State<DailyReportPreviewPage> {
           contractQuantity: row.contractQuantity,
           previousQuantity: row.previousQuantity,
           currentQuantity: row.currentQuantity,
-          itemId: 'item_${row.number}',
+          itemId: row.itemId,
         ),
     ];
     final costSnapshot = draft.supervisorCostSnapshot;
@@ -91,28 +92,9 @@ class _DailyReportPreviewPageState extends State<DailyReportPreviewPage> {
     final costSummary = rawCostSummary is Map
         ? Map<String, dynamic>.from(rawCostSummary)
         : const <String, dynamic>{};
-    final costItems = <TemplateSupervisorCostItem>[
-      for (final row in _snapshotRows(costSnapshot['supervisorCostItems']))
-        TemplateSupervisorCostItem(
-          itemId: _snapshotText(row['itemId']),
-          itemName: _snapshotText(row['itemName'], fallback: 'بند بدون اسم'),
-          itemCode: _snapshotText(row['itemCode']),
-          unit: _snapshotText(row['unit']),
-          executedQuantity: _snapshotNumber(row['executedQuantity']),
-          actualTotal: _snapshotNumber(row['actualTotal']),
-          supervisorName: _snapshotText(row['supervisorName'], fallback: '—'),
-          lines: <TemplateSupervisorCostLine>[
-            for (final line in _snapshotRows(row['lines']))
-              TemplateSupervisorCostLine(
-                category: _snapshotText(line['category'], fallback: 'تكاليف أخرى'),
-                description: _snapshotText(line['description'], fallback: 'تكلفة مسجلة'),
-                unit: _snapshotText(line['unit']),
-                quantityDescription: _snapshotText(line['quantityDescription']),
-                cost: _snapshotNumber(line['cost']),
-              ),
-          ],
-        ),
-    ];
+    final costItems = _templateCostItems(costSnapshot['supervisorCostItems']);
+    final actualCostItems =
+        _templateCostItems(costSnapshot['supervisorActualCostItems']);
     final costChanges = <TemplateSupervisorCostChange>[
       for (final row in _snapshotRows(costSnapshot['supervisorCostChanges']))
         TemplateSupervisorCostChange(
@@ -197,6 +179,7 @@ class _DailyReportPreviewPageState extends State<DailyReportPreviewPage> {
       surveyorsCount: draft.surveyorsCount,
       hasProjectData: true,
       supervisorCostItems: costItems,
+      supervisorActualCostItems: actualCostItems.isEmpty ? costItems : actualCostItems,
       supervisorCostChanges: costChanges,
       supervisorCostSummary: TemplateSupervisorCostSummary(
         dailyChange: _snapshotNumber(costSummary['dailyChange']),
@@ -214,6 +197,30 @@ class _DailyReportPreviewPageState extends State<DailyReportPreviewPage> {
           costSnapshot.containsKey('supervisorCostChanges'),
     );
   }
+
+  static List<TemplateSupervisorCostItem> _templateCostItems(dynamic value) =>
+      <TemplateSupervisorCostItem>[
+        for (final row in _snapshotRows(value))
+          TemplateSupervisorCostItem(
+            itemId: _snapshotText(row['itemId']),
+            itemName: _snapshotText(row['itemName'], fallback: 'بند بدون اسم'),
+            itemCode: _snapshotText(row['itemCode']),
+            unit: _snapshotText(row['unit']),
+            executedQuantity: _snapshotNumber(row['executedQuantity']),
+            actualTotal: _snapshotNumber(row['actualTotal']),
+            supervisorName: _snapshotText(row['supervisorName'], fallback: '—'),
+            lines: <TemplateSupervisorCostLine>[
+              for (final line in _snapshotRows(row['lines']))
+                TemplateSupervisorCostLine(
+                  category: _snapshotText(line['category'], fallback: 'تكاليف أخرى'),
+                  description: _snapshotText(line['description'], fallback: 'تكلفة مسجلة'),
+                  unit: _snapshotText(line['unit']),
+                  quantityDescription: _snapshotText(line['quantityDescription']),
+                  cost: _snapshotNumber(line['cost']),
+                ),
+            ],
+          ),
+      ];
 
   static List<Map<String, dynamic>> _snapshotRows(dynamic value) {
     if (value is! List) return const <Map<String, dynamic>>[];
@@ -257,6 +264,13 @@ class _DailyReportPreviewPageState extends State<DailyReportPreviewPage> {
           title: Text('التقرير اليومي — ${widget.projectName}',
               overflow: TextOverflow.ellipsis),
           centerTitle: true,
+          bottom: const PreferredSize(
+            preferredSize: Size.fromHeight(38),
+            child: Padding(
+              padding: EdgeInsets.only(bottom: 5),
+              child: ReportIdentityMarks(height: 31),
+            ),
+          ),
           actions: [
             IconButton(
               tooltip: 'تغيير تاريخ التقرير',
@@ -359,6 +373,12 @@ class _PreviewBody extends StatelessWidget {
                     _totalsTable(),
                     const SizedBox(height: 6),
                     _sectionBar(
+                      'التكاليف الفعلية التي سجلها مشرف المشروع على بنود التنفيذ',
+                      _yellowBar,
+                    ),
+                    _supervisorCostLinesTable(),
+                    const SizedBox(height: 6),
+                    _sectionBar(
                         'ثانياً : ملخص بالأعمال التفصيلية المنفذة لبنود المشروع :',
                         _yellowBar),
                     _worksTable(),
@@ -437,8 +457,10 @@ class _PreviewBody extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          _brandMarks(height: 42),
+          const SizedBox(height: 6),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
                 flex: 4,
@@ -524,6 +546,25 @@ class _PreviewBody extends StatelessWidget {
     );
   }
 
+  Widget _brandMarks({double height = 34}) => Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Image.asset(
+            'assets/icon/yemen_republic_eagle.png',
+            width: height * 1.65,
+            height: height,
+            fit: BoxFit.contain,
+          ),
+          const SizedBox(width: 6),
+          Image.asset(
+            'assets/icon/executive_unit_logo.png',
+            width: height * 1.65,
+            height: height,
+            fit: BoxFit.contain,
+          ),
+        ],
+      );
+
   Widget _coverInfoTable() {
     TableRow row(String label, String value) => TableRow(children: [
           _cell(label, bold: true, bg: _labelBg),
@@ -596,13 +637,9 @@ class _PreviewBody extends StatelessWidget {
                   ],
                 ),
               ),
-              Expanded(
-                flex: 3,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Image.asset('assets/icon/roads_authority_logo.png',
-                      width: 54, height: 40, fit: BoxFit.contain),
-                ),
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 6),
+                child: _brandMarks(height: 30),
               ),
             ],
           ),
@@ -763,6 +800,29 @@ class _PreviewBody extends StatelessWidget {
                 fontWeight: bold ? FontWeight.bold : FontWeight.normal)),
       ));
 
+  TemplateSupervisorCostItem? _costItemFor(
+    Iterable<TemplateSupervisorCostItem> items,
+    String itemId,
+  ) {
+    if (itemId.isEmpty) return null;
+    for (final item in items) {
+      if (item.itemId == itemId) return item;
+    }
+    return null;
+  }
+
+  double? _dailyActualCostFor(String itemId) {
+    for (final change in draft.supervisorCostChanges) {
+      if (change.itemId == itemId) return change.amount;
+    }
+    return _costItemFor(draft.supervisorCostItems, itemId)?.actualTotal;
+  }
+
+  double? _totalActualCostFor(String itemId) =>
+      _costItemFor(draft.supervisorActualCostItems, itemId)?.actualTotal;
+
+  String _costValue(double? value) => value == null ? '—' : _money(value);
+
   Widget _boqTable() {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -776,13 +836,17 @@ class _PreviewBody extends StatelessWidget {
           _column('م'),
           _column('تفاصيل وبيانات البند'),
           _column('الوحدة'),
-          _column('سعر الوحدة'),
+          _column('سعر الوحدة التعاقدي'),
           _column('الكمية التعاقدية'),
           _column('المنفذ سابقًا'),
           _column('المنفذ حاليًا'),
-          _column('قيمة المنفذ حاليًا'),
+          _column(draft.supervisorCostSnapshot.isNotEmpty
+              ? 'صافي التكلفة الفعلية اليوم'
+              : 'قيمة المنفذ حاليًا حسب العقد'),
           _column('الإجمالي الكلي'),
-          _column('إجمالي قيمة المنفذ'),
+          _column(draft.supervisorCostSnapshot.isNotEmpty
+              ? 'إجمالي التكلفة الفعلية للبند'
+              : 'قيمة المنفذ حسب العقد'),
           _column('نسبة الإنجاز'),
           _column('ملاحظات'),
         ],
@@ -796,9 +860,14 @@ class _PreviewBody extends StatelessWidget {
               _data(_qty(row.contractQuantity)),
               _data(_qty(row.previousQuantity)),
               _data(_qty(row.currentQuantity)),
-              _data(_money(row.currentValue)),
+              _data(draft.supervisorCostSnapshot.isNotEmpty
+                  ? _costValue(_dailyActualCostFor(row.itemId))
+                  : _money(row.currentValue)),
               _data(_qty(row.totalQuantity)),
-              _data(_money(row.totalValue)),
+              _data(draft.supervisorCostSnapshot.isNotEmpty
+                  ? _costValue(_totalActualCostFor(row.itemId))
+                  : _money(row.totalValue)),
+
               _data(_percent(row.achievement * 100)),
               _data(row.notes),
             ]),
@@ -807,12 +876,92 @@ class _PreviewBody extends StatelessWidget {
     );
   }
 
+  Widget _supervisorCostLinesTable() {
+    List<Map<String, dynamic>> rowsOf(dynamic value) {
+      if (value is! List) return const <Map<String, dynamic>>[];
+      return <Map<String, dynamic>>[
+        for (final row in value)
+          if (row is Map) Map<String, dynamic>.from(row),
+      ];
+    }
+
+    final rows = <DataRow>[];
+    for (final item in rowsOf(draft.supervisorCostSnapshot['supervisorCostItems'])) {
+      final itemName = (item['itemName'] ?? 'بند بدون اسم').toString();
+      final supervisor = (item['supervisorName'] ?? '—').toString();
+      final lines = rowsOf(item['lines']);
+      if (lines.isEmpty) {
+        rows.add(DataRow(cells: [
+          _data(itemName),
+          _data('تكلفة فعلية محفوظة دون تفاصيل'),
+          _data('—'),
+          _data(supervisor),
+          _data(_money(ProjectCosts.toDouble(item['actualTotal']))),
+        ]));
+        continue;
+      }
+      for (final line in lines) {
+        final quantity = <String>[
+          if ((line['quantityDescription'] ?? '').toString().trim().isNotEmpty)
+            line['quantityDescription'].toString().trim(),
+          if ((line['unit'] ?? '').toString().trim().isNotEmpty)
+            line['unit'].toString().trim(),
+        ].join(' ');
+        rows.add(DataRow(cells: [
+          _data(itemName),
+          _data('${line['category'] ?? 'تكاليف أخرى'}: '
+              '${line['description'] ?? 'تكلفة مسجلة'}'),
+          _data(quantity.isEmpty ? '—' : quantity),
+          _data(supervisor),
+          _data(_money(ProjectCosts.toDouble(line['cost']))),
+        ]));
+      }
+    }
+    if (rows.isEmpty) {
+      rows.add(DataRow(cells: [
+        _data('—'),
+        _data('لا توجد تكاليف فعلية مسجلة لهذا التاريخ'),
+        _data('—'),
+        _data('—'),
+        _data('—'),
+      ]));
+    }
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: DataTable(
+        columnSpacing: 12,
+        horizontalMargin: 6,
+        border: TableBorder.all(color: _grid, width: 0.55),
+        columns: [
+          _column('البند'),
+          _column('القسم والتفاصيل المسجلة'),
+          _column('الكمية / الوحدة'),
+          _column('المشرف'),
+          _column('التكلفة الفعلية (ريال)'),
+        ],
+        rows: rows,
+      ),
+    );
+  }
+
   Widget _totalsTable() {
+    final rawSummary = draft.supervisorCostSnapshot['supervisorCostSummary'];
+    final costSummary = rawSummary is Map
+        ? Map<String, dynamic>.from(rawSummary)
+        : const <String, dynamic>{};
+    final hasActualCosts = draft.supervisorCostSnapshot.isNotEmpty;
     final cells = <String>[
-      'اجمالي قيمة الأعمال المنجزة في المشروع',
-      _money(draft.todayValue),
+      hasActualCosts
+          ? 'تكاليف المشرف الفعلية المسجلة'
+          : 'اجمالي قيمة الأعمال المنجزة في المشروع',
+      hasActualCosts
+          ? _money(ProjectCosts.toDouble(costSummary['dailyChange']))
+          : _money(draft.todayValue),
       _qty(draft.totalQuantity),
-      _money(draft.totalValue),
+      hasActualCosts
+          ? _money(ProjectCosts.toDouble(costSummary['actualTotal']))
+          : _money(draft.totalValue),
     ];
     final percents = <String>[
       'نسبة الإنجاز',

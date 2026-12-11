@@ -427,6 +427,37 @@ class AppPageHeader extends StatelessWidget {
   }
 }
 
+/// Compact brand strip for report app bars and cover headers.
+class ReportIdentityMarks extends StatelessWidget {
+  const ReportIdentityMarks({super.key, this.height = 30});
+
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'شعار الجمهورية اليمنية والوحدة التنفيذية لصيانة الطرق',
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Image.asset(
+              'assets/icon/yemen_republic_eagle.png',
+              width: height * 1.65,
+              height: height,
+              fit: BoxFit.contain,
+            ),
+            SizedBox(width: height * 0.14),
+            Image.asset(
+              'assets/icon/executive_unit_logo.png',
+              width: height * 1.65,
+              height: height,
+              fit: BoxFit.contain,
+            ),
+          ],
+        ),
+      );
+}
+
 // ============================================================
 // عنوان القسم
 // ============================================================

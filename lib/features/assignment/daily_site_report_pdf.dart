@@ -27,7 +27,17 @@ const PdfColor _orange = PdfColor.fromInt(0xffe8871e);
 Future<Uint8List> buildDailySiteReportPdf(DailyReportTemplateData data) async {
   final fonts = await ArabicPdfFonts.load();
   final logo = await _loadLogo();
-  final builder = _TemplatePdf(fonts, data, logo);
+  final republicanEagle =
+      await _loadBrandImage('assets/icon/yemen_republic_eagle.png');
+  final executiveUnitLogo =
+      await _loadBrandImage('assets/icon/executive_unit_logo.png');
+  final builder = _TemplatePdf(
+    fonts,
+    data,
+    logo,
+    republicanEagle,
+    executiveUnitLogo,
+  );
   final photos = await _loadPhotos(data.photoUrls);
 
   final doc = pw.Document(
@@ -105,11 +115,11 @@ Future<Uint8List> buildDailySiteReportPdf(DailyReportTemplateData data) async {
         )
       else ...[
         builder.textBox(
-          'يعرض هذا البيان التكاليف الفعلية التي سجلها مشرف المشروع. '
-          'قيم جدول الكميات في الصفحة السابقة محسوبة وفق أسعار العقد، '
-          'وأثر تحديث الأسعار أدناه معروض بشكل منفصل. تفاصيل البنود هنا '
-          'للبنود التي شهدت تسجيلاً في يوم التقرير، وقيمها هي الفعلي المسجل '
-          'على هذه البنود وقت حفظ التقرير؛ أما صافي التغيير اليومي فمفصل أدناه.',
+          'يعرض هذا البيان التكاليف الفعلية التي سجلها مشرف المشروع من واقع التنفيذ. '
+          'أعمدة التكاليف في جدول البنود السابق مأخوذة من هذه الإدخالات الفعلية، '
+          'بينما بقيت الكميات التعاقدية وسعر الوحدة ونسبة الإنجاز مرجعاً تعاقدياً. '
+          'تفاصيل البنود أدناه من واقع التكلفة الفعلية المسجلة، وأثر تحديث الأسعار '
+          'معروض بشكل منفصل عن تغييرات المشرف.'
         ),
         pw.SizedBox(height: 6),
         builder.supervisorCostSummaryTable(),
@@ -192,13 +202,21 @@ Future<Uint8List> buildDailySiteReportPdf(DailyReportTemplateData data) async {
 // ============================================================
 
 class _TemplatePdf {
-  _TemplatePdf(this.fonts, this.data, this.logo);
+  _TemplatePdf(
+    this.fonts,
+    this.data,
+    this.logo,
+    this.republicanEagle,
+    this.executiveUnitLogo,
+  );
 
   final ArabicPdfFonts fonts;
   final DailyReportTemplateData data;
 
-  /// شعار الهيئة (الترس والطريق) كما في صفحة غلاف النموذج.
+  /// الشعار الرسومي للطريق والترس المستخدم على الغلاف.
   final pw.MemoryImage? logo;
+  final pw.MemoryImage? republicanEagle;
+  final pw.MemoryImage? executiveUnitLogo;
 
   // ----------------------------------------------------------
   // عناصر عامة
@@ -300,6 +318,30 @@ class _TemplatePdf {
         ],
       );
 
+  /// شعارا الجمهورية والوحدة التنفيذية كما وردا في ملف النموذج المرجعي.
+  pw.Widget headerBrandMarks({double height = 40}) => pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.center,
+        crossAxisAlignment: pw.CrossAxisAlignment.center,
+        children: [
+          if (republicanEagle != null)
+            pw.Image(
+              republicanEagle!,
+              width: height * 1.55,
+              height: height,
+              fit: pw.BoxFit.contain,
+            ),
+          if (republicanEagle != null && executiveUnitLogo != null)
+            pw.SizedBox(width: 4),
+          if (executiveUnitLogo != null)
+            pw.Image(
+              executiveUnitLogo!,
+              width: height * 1.65,
+              height: height,
+              fit: pw.BoxFit.contain,
+            ),
+        ],
+      );
+
   /// شريط المعلومات: اليوم والتاريخ والموافق والعدد واسم المشروع والمديرية وقيمة العقد.
   pw.Widget infoTable({bool fullInfo = false}) {
     pw.Widget infoLabel(String value) =>
@@ -395,19 +437,12 @@ class _TemplatePdf {
             pw.Row(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                pw.Expanded(flex: 7, child: stateBlock()),
+                pw.Expanded(flex: 6, child: stateBlock()),
                 pw.Expanded(
-                  flex: 3,
+                  flex: 4,
                   child: pw.Align(
                     alignment: pw.Alignment.centerLeft,
-                    child: logo == null
-                        ? pw.SizedBox()
-                        : pw.Image(
-                            logo!,
-                            width: 52,
-                            height: 38,
-                            fit: pw.BoxFit.contain,
-                          ),
+                    child: headerBrandMarks(height: 38),
                   ),
                 ),
               ],
@@ -507,7 +542,11 @@ class _TemplatePdf {
           child: pw.Row(
             crossAxisAlignment: pw.CrossAxisAlignment.center,
             children: [
-              pw.Expanded(flex: 4, child: stateBlock()),
+              pw.Expanded(
+                flex: 3,
+                child: pw.Center(child: headerBrandMarks(height: 42)),
+              ),
+              pw.Expanded(flex: 3, child: stateBlock()),
               pw.Expanded(
                 flex: 5,
                 child: pw.Table(
@@ -629,20 +668,24 @@ class _TemplatePdf {
   // أولاً: جدول كميات الأعمال المنفذة
   // ----------------------------------------------------------
 
-  static const List<String> _boqHeaders = <String>[
-    'م',
-    'تفاصيل وبيانات البند',
-    'الوحدة',
-    'سعر الوحدة',
-    'الكمية التعاقدية',
-    'الكمية المنفذة سابقا',
-    'الكمية المنفذة الحالية',
-    'قيمة المنفذ حاليا',
-    'الإجمالي الكلي للاعمال',
-    'أجمالي قيمة الأعمال المنفذة',
-    'نسبة الإنجاز للبند',
-    'ملاحظات',
-  ];
+  List<String> get _boqHeaders => <String>[
+        'م',
+        'تفاصيل وبيانات البند',
+        'الوحدة',
+        'سعر الوحدة التعاقدي',
+        'الكمية التعاقدية',
+        'الكمية المنفذة سابقا',
+        'الكمية المنفذة الحالية',
+        data.hasSupervisorCostSnapshot
+            ? 'صافي التكلفة الفعلية اليوم'
+            : 'قيمة المنفذ حاليا حسب العقد',
+        'الإجمالي الكلي للأعمال',
+        data.hasSupervisorCostSnapshot
+            ? 'إجمالي التكلفة الفعلية للبند'
+            : 'قيمة المنفذ حسب العقد',
+        'نسبة الإنجاز للبند',
+        'ملاحظات',
+      ];
 
   static const List<pw.TableColumnWidth> _boqWidths = <pw.TableColumnWidth>[
     pw.FlexColumnWidth(3.5),
@@ -659,6 +702,30 @@ class _TemplatePdf {
     pw.FlexColumnWidth(12),
   ];
 
+  TemplateSupervisorCostItem? _costItemFor(
+    Iterable<TemplateSupervisorCostItem> items,
+    String itemId,
+  ) {
+    if (itemId.isEmpty) return null;
+    for (final item in items) {
+      if (item.itemId == itemId) return item;
+    }
+    return null;
+  }
+
+  double? _dailyActualCostFor(String itemId) {
+    for (final change in data.supervisorCostChanges) {
+      if (change.itemId == itemId) return change.amount;
+    }
+    return _costItemFor(data.supervisorCostItems, itemId)?.actualTotal;
+  }
+
+  double? _totalActualCostFor(String itemId) =>
+      _costItemFor(data.supervisorActualCostItems, itemId)?.actualTotal;
+
+  String _costValue(double? value) =>
+      value == null ? '—' : templateMoney(value);
+
   List<String> _boqRow(TemplateBoqRow row) => <String>[
         '${row.number}',
         row.description,
@@ -667,9 +734,13 @@ class _TemplatePdf {
         templateQty(row.contractQuantity),
         templateQty(row.previousQuantity),
         templateQty(row.currentQuantity),
-        templateMoney(row.currentValue),
+        data.hasSupervisorCostSnapshot
+            ? _costValue(_dailyActualCostFor(row.itemId))
+            : templateMoney(row.currentValue),
         templateQty(row.totalQuantity),
-        templateMoney(row.totalValue),
+        data.hasSupervisorCostSnapshot
+            ? _costValue(_totalActualCostFor(row.itemId))
+            : templateMoney(row.totalValue),
         templatePercent(row.achievement * 100),
         row.notes,
       ];
@@ -704,11 +775,20 @@ class _TemplatePdf {
           children: rtlTableColumns(<pw.Widget>[
             for (var i = 0; i < _boqHeaders.length; i++)
               cell(
-                totalsRow('اجمالي قيمة الأعمال المنجزة في المشروع', <String>[
-                  templateMoney(data.totalCurrentValue),
-                  templateQty(data.totalExecutedQuantity),
-                  templateMoney(data.totalExecutedValue),
-                ])[i],
+                totalsRow(
+                  data.hasSupervisorCostSnapshot
+                      ? 'إجمالي التكاليف الفعلية المسجلة'
+                      : 'اجمالي قيمة الأعمال المنجزة في المشروع',
+                  <String>[
+                    data.hasSupervisorCostSnapshot
+                        ? templateMoney(data.supervisorCostSummary.dailyChange)
+                        : templateMoney(data.totalCurrentValue),
+                    templateQty(data.totalExecutedQuantity),
+                    data.hasSupervisorCostSnapshot
+                        ? templateMoney(data.supervisorCostSummary.actualTotal)
+                        : templateMoney(data.totalExecutedValue),
+                  ],
+                )[i],
                 isBold: true,
                 size: 8,
               ),
@@ -1102,6 +1182,17 @@ class _TemplatePdf {
 Future<pw.MemoryImage?> _loadLogo() async {
   try {
     final data = await rootBundle.load('assets/icon/roads_authority_logo.png');
+    final bytes =
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    return bytes.isEmpty ? null : pw.MemoryImage(bytes);
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<pw.MemoryImage?> _loadBrandImage(String assetPath) async {
+  try {
+    final data = await rootBundle.load(assetPath);
     final bytes =
         data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
     return bytes.isEmpty ? null : pw.MemoryImage(bytes);
