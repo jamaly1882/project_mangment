@@ -151,9 +151,22 @@ class DailyReportOutputPage extends StatelessWidget {
 }
 
 // ============================================================
-// معاينة النموذج على الشاشة
+// معاينة النموذج على الشاشة — بنفس مظهر الصفحات المطبوعة
 // ============================================================
 
+const Color _navy = Color(0xff173b68);
+const Color _orange = Color(0xffe8871e);
+const Color _border = Color(0xff596579);
+const Color _grid = Color(0xff87919e);
+const Color _bannerBg = Color(0xffd9e2f3);
+const Color _yellowBar = Color(0xfff7ecc2);
+const Color _beigeBar = Color(0xffefe9da);
+const Color _greenBar = Color(0xffddebd2);
+const Color _labelBg = Color(0xffededed);
+
+/// معاينة «نموذج التقرير الفني اليومي» كصفحات مطابقة للملف المطبوع:
+/// غلاف، ثم التقرير الفني، ثم العمالة والمعدات والمواد، ثم الصور —
+/// بنفس الترويسات والأشرطة والجداول وتوقيعات أسفل كل صفحة.
 class _TemplatePreview extends StatelessWidget {
   const _TemplatePreview({required this.data});
 
@@ -166,109 +179,48 @@ class _TemplatePreview extends StatelessWidget {
       children: [
         Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 980),
+            constraints: const BoxConstraints(maxWidth: 920),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _coverBlock(),
-                const SizedBox(height: 12),
-                _paper(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _stateBlock(),
-                      const SizedBox(height: 8),
-                      _blueBanner(
-                        'التقرير الفني اليومي و بيان العمالة والمعدات والمواد '
-                        'والتقييم العام للأعمال المنجزة والأنشطة المرافقة لسير تنفيذ المشروع',
-                      ),
-                      const SizedBox(height: 8),
-                      _infoTable(),
+                _coverPage(),
+                const SizedBox(height: 18),
+                _contentPage(
+                  banner: 'التقرير الفني اليومي و بيان العمالة والمعدات والمواد '
+                      'والتقييم العام للأعمال المنجزة والأنشطة المرافقة لسير تنفيذ المشروع',
+                  fullInfo: true,
+                  body: <Widget>[
+                    _sectionBar('أولاً : ملخص بكميات الأعمال المنفذة ونسب الإنجاز لبنود المشروع :', _yellowBar),
+                    _boqTable(),
+                    _sectionBar('ثانياً : ملخص بالأعمال التفصيلية المنفذة لبنود المشروع :', _yellowBar),
+                    _worksTable(),
+                    if (data.notes.isNotEmpty) ...<Widget>[
+                      _sectionBar('ملاحظات التقرير', _beigeBar),
+                      _textBox(data.notes),
                     ],
-                  ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                _paperSection(
-                  title: 'أولاً : ملخص بكميات الأعمال المنفذة ونسب الإنجاز لبنود المشروع :',
-                  color: const Color(0xfff8ecc2),
-                  child: _boqTable(),
-                ),
-                const SizedBox(height: 12),
-                _paperSection(
-                  title: 'ثانياً : ملخص بالأعمال التفصيلية المنفذة لبنود المشروع :',
-                  color: const Color(0xfff8ecc2),
-                  child: _worksTable(),
-                ),
-                if (data.notes.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  _paperSection(
-                    title: 'ملاحظات التقرير',
-                    color: const Color(0xffefe9da),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      child: Text(data.notes, style: const TextStyle(height: 1.6, fontSize: 12)),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                _paper(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _stateBlock(),
-                      const SizedBox(height: 8),
-                      _blueBanner(
-                        'بيان العمالة والمعدات والمواد الموردة والمحروقات وأنشطة التنفيذ اليومية',
-                      ),
-                      const SizedBox(height: 8),
-                      _compactInfoRow(),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                _paperSection(
-                  title: 'العماله والمعدات',
-                  color: const Color(0xffefe9da),
-                  child: Column(children: [
+                const SizedBox(height: 18),
+                _contentPage(
+                  banner: 'بيان العمالة والمعدات والمواد الموردة والمحروقات وأنشطة التنفيذ اليومية',
+                  body: <Widget>[
+                    _sectionBar('العماله والمعدات', _beigeBar),
                     _laborStatsTable(),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 5),
                     _equipmentTable(),
-                  ]),
+                    _sectionBar('المواد الموردة مخزنياً ومصروفاتها (يومية - سابقة - تراكمية) والمتبقي', _yellowBar),
+                    _materialsTable(),
+                    _sectionBar('بيان كميات المحروقات (الديزل - لتر): السابقة والحالية والتراكمية لجميع المعدات', _yellowBar),
+                    _fuelTable(),
+                    _sectionBar('اسماء العمالين في الموقع وساعات العمل', _greenBar),
+                    _workersTable(),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                _paperSection(
-                  title: 'المواد الموردة مخزنياً ومصروفاتها (يومية - سابقة - تراكمية) والمتبقي',
-                  color: const Color(0xfff8ecc2),
-                  child: _materialsTable(),
+                const SizedBox(height: 18),
+                _contentPage(
+                  banner: 'صور فوتوغرافية توضح الأعمال المنفذة في الموقع',
+                  body: <Widget>[_photos()],
                 ),
-                const SizedBox(height: 12),
-                _paperSection(
-                  title: 'بيان كميات المحروقات (الديزل - لتر): السابقة والحالية والتراكمية لجميع المعدات',
-                  color: const Color(0xfff8ecc2),
-                  child: _fuelTable(),
-                ),
-                const SizedBox(height: 12),
-                _paperSection(
-                  title: 'اسماء العمالين في الموقع وساعات العمل',
-                  color: const Color(0xffddebd2),
-                  child: _workersTable(),
-                ),
-                const SizedBox(height: 12),
-                _paper(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _stateBlock(),
-                      const SizedBox(height: 8),
-                      _blueBanner('صور فوتوغرافية توضح الأعمال المنفذة في الموقع'),
-                      const SizedBox(height: 8),
-                      _photos(),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                _signaturesRow(),
                 const SizedBox(height: 8),
                 Text(
                   'تم إنشاء المعاينة بتاريخ ${DateTime.now().year}/${DateTime.now().month.toString().padLeft(2, '0')}/${DateTime.now().day.toString().padLeft(2, '0')}',
@@ -284,47 +236,161 @@ class _TemplatePreview extends StatelessWidget {
   }
 
   // ----------------------------------------------------------
-  // عناصر مشتركة
+  // الصفحات والترويسات
   // ----------------------------------------------------------
 
-  Widget _paper({required Widget child}) => Container(
-        padding: const EdgeInsets.all(12),
+  /// إطار صفحة بيضاء بنفس حدود صفحات النموذج.
+  Widget _page({required List<Widget> children}) => Container(
         decoration: BoxDecoration(
           color: Colors.white,
-          border: Border.all(color: const Color(0xff596579), width: 1.1),
+          border: Border.all(color: _border, width: 1.2),
         ),
-        child: child,
+        padding: const EdgeInsets.all(9),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
       );
 
-  Widget _paperSection({required String title, required Color color, required Widget child}) =>
+  /// صفحة محتوى كاملة: الترويسة + الأقسام + التوقيعات.
+  Widget _contentPage({
+    required String banner,
+    bool fullInfo = false,
+    required List<Widget> body,
+  }) =>
+      _page(children: [
+        _pageHeader(banner: banner, fullInfo: fullInfo),
+        const SizedBox(height: 8),
+        ...body,
+        _pageFooter(),
+      ]);
+
+  /// ترويسة الصفحة: الدولة + الشعار + الشريط الأزرق + معلومات التقرير.
+  Widget _pageHeader({required String banner, bool fullInfo = false}) =>
       Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: Border.all(color: const Color(0xff596579), width: 1.1),
-        ),
+        decoration: BoxDecoration(border: Border.all(color: _border, width: .9)),
+        padding: const EdgeInsets.all(5),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Container(
-            color: color,
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-            child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-          ),
-          const SizedBox(height: 6),
-          child,
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(flex: 7, child: _stateBlock()),
+            Expanded(
+              flex: 3,
+              child: Align(alignment: Alignment.centerLeft, child: _logoImage()),
+            ),
+          ]),
+          const SizedBox(height: 3),
+          _blueBanner(banner),
+          const SizedBox(height: 3),
+          if (fullInfo) _fullInfoTable() else _compactInfoTable(),
         ]),
       );
 
-  Widget _blueBanner(String text) => Container(
-        color: const Color(0xffd9e2f3),
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-        child: Text(
-          text,
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xff173b68)),
-        ),
+  /// تذييل التوقيعات أسفل كل صفحة كما في النموذج.
+  Widget _pageFooter() => Padding(
+        padding: const EdgeInsets.only(top: 9),
+        child: Row(children: [
+          Expanded(child: _footerSignature('المهندس المنفذ', data.engineerName)),
+          const SizedBox(width: 8),
+          Expanded(child: _footerSignature('ضابط القطاع', data.sectorOfficer)),
+        ]),
       );
 
-  Widget _logoImage({double width = 56, double height = 40}) => Image.asset(
+  Widget _footerSignature(String title, String name) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        decoration: BoxDecoration(border: Border.all(color: _grid, width: .7)),
+        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text(title, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+          Text('م/ $name', style: const TextStyle(fontSize: 10)),
+        ]),
+      );
+
+  /// صفحة الغلاف: الترويسة واسم المشروع والتقرير اليومي والشعار والتوقيعات.
+  Widget _coverPage() => _page(children: [
+        Container(
+          decoration: BoxDecoration(border: Border.all(color: _border, width: .9)),
+          padding: const EdgeInsets.all(6),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            Expanded(flex: 4, child: _stateBlock()),
+            Expanded(flex: 5, child: _coverInfoTable()),
+          ]),
+        ),
+        const SizedBox(height: 26),
+        Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            border: Border.all(color: _navy, width: 1.6),
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
+            decoration: BoxDecoration(
+              border: Border.all(color: _orange, width: 1),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Column(children: [
+              Text(
+                data.projectName,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: _navy, height: 1.55),
+              ),
+              if (data.district.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text('مديرية ${data.district}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: _navy)),
+              ],
+            ]),
+          ),
+        ),
+        const SizedBox(height: 18),
+        Row(children: [
+          Expanded(child: Container(height: 2.6, color: _navy)),
+          const SizedBox(width: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 7),
+            decoration: BoxDecoration(color: _navy, borderRadius: BorderRadius.circular(18)),
+            child: const Text('التقرير اليومي', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.white)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Container(height: 2.6, color: _navy)),
+        ]),
+        const SizedBox(height: 14),
+        Center(child: _logoImage(width: 170, height: 118)),
+        const SizedBox(height: 12),
+        const Text(
+          'الوحدة التنفيذية لصيانة الطرق والأماكن العامة',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: _navy),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'محافظة ${data.governorate}',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: _orange),
+        ),
+        const SizedBox(height: 30),
+        Row(children: [
+          Expanded(child: _coverSignBox('مهندس المشروع')),
+          const SizedBox(width: 14),
+          Expanded(child: _coverSignBox('مدير المشروع')),
+        ]),
+      ]);
+
+  Widget _coverSignBox(String title) => Container(
+        height: 56,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          border: Border.all(color: _navy, width: 1),
+          borderRadius: BorderRadius.circular(3),
+        ),
+        child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: _navy)),
+      );
+
+  Widget _stateBlock() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('الجمهورية اليمنية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: _navy)),
+          Text('محافظة ${data.governorate}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: _navy)),
+          const Text('الوحدة التنفيذية لصيانة الطرق والأماكن العامة', style: TextStyle(fontSize: 11, color: _navy)),
+        ],
+      );
+
+  Widget _logoImage({double width = 58, double height = 42}) => Image.asset(
         'assets/icon/roads_authority_logo.png',
         width: width,
         height: height,
@@ -332,84 +398,37 @@ class _TemplatePreview extends StatelessWidget {
         errorBuilder: (_, __, ___) => const SizedBox.shrink(),
       );
 
-  Widget _stateBlock() => Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('الجمهورية اليمنية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xff173b68))),
-                Text('محافظة ${data.governorate}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xff173b68))),
-                const Text('الوحدة التنفيذية لصيانة الطرق والأماكن العامة', style: TextStyle(fontSize: 11, color: Color(0xff173b68))),
-              ],
-            ),
-          ),
-          _logoImage(),
-        ],
-      );
-
-  /// صفحة الغلاف كما في النموذج: اسم المشروع والتقرير اليومي والشعار.
-  Widget _coverBlock() => _paper(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _stateBlock(),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-              decoration: BoxDecoration(
-                border: Border.all(color: const Color(0xff173b68), width: 1.4),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Column(children: [
-                Text(
-                  data.projectName,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xff173b68), height: 1.5),
-                ),
-                if (data.district.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    'مديرية ${data.district}',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Color(0xff173b68)),
-                  ),
-                ],
-              ]),
-            ),
-            const SizedBox(height: 16),
-            Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 7),
-                decoration: BoxDecoration(
-                  color: const Color(0xff173b68),
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: const Text('التقرير اليومي', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.white)),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Center(child: _logoImage(width: 150, height: 104)),
-            const SizedBox(height: 12),
-            const Text(
-              'الوحدة التنفيذية لصيانة الطرق والأماكن العامة',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xff173b68)),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'محافظة ${data.governorate}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xffe8871e)),
-            ),
-          ],
+  Widget _blueBanner(String text) => Container(
+        color: _bannerBg,
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: _navy),
         ),
       );
 
-  Widget _cell(String value, {bool bold = false, Color? background, double size = 10}) =>
+  Widget _sectionBar(String title, Color color) => Container(
+        color: color,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: Color(0xff22303f))),
+      );
+
+  Widget _textBox(String value) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(border: Border.all(color: _grid, width: .7)),
+        child: Text(value, style: const TextStyle(fontSize: 10, height: 1.5)),
+      );
+
+  // ----------------------------------------------------------
+  // جداول المعلومات
+  // ----------------------------------------------------------
+
+  Widget _cell(String value, {bool bold = false, Color? background, double size = 9.5}) =>
       Container(
         color: background,
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
         child: Text(
           value.isEmpty ? '—' : value,
           textAlign: TextAlign.center,
@@ -417,65 +436,13 @@ class _TemplatePreview extends StatelessWidget {
         ),
       );
 
-  Widget _label(String value) => _cell(value, bold: true, background: const Color(0xffe7edf8), size: 10);
-
-  Widget _infoTable() => Column(children: [
-        _gridTable(
-          columnWidths: const {0: 6, 1: 11, 2: 7, 3: 12, 4: 8, 5: 12, 6: 6, 7: 10},
-          rows: [
-            TableRow(children: [
-              _label('اليوم :'),
-              _cell(data.weekday),
-              _label('التاريخ :'),
-              _cell(data.dateText),
-              _label('الموافق :'),
-              _cell(data.hijriText),
-              _label('العدد :'),
-              _cell('( ${data.reportNumber} )'),
-            ]),
-          ],
-        ),
-        _gridTable(
-          columnWidths: const {0: 12, 1: 88},
-          rows: [
-            TableRow(children: [
-              _label('اسم المشروع'),
-              _cell(data.projectName, size: 10),
-            ]),
-          ],
-        ),
-        _gridTable(
-          columnWidths: const {0: 9, 1: 26, 2: 9, 3: 22, 4: 9, 5: 13},
-          rows: [
-            TableRow(children: [
-              _label('المديرية :'),
-              _cell(data.district.isEmpty ? '—' : data.district),
-              _label('قيمة العقد'),
-              _cell(data.contractValue > 0 ? '${templateMoney(data.contractValue)} ريال' : '—'),
-              _label('مدة العقد'),
-              _cell(data.contractDuration > 0 ? '${data.contractDuration.round()} يوم' : '—'),
-            ]),
-          ],
-        ),
-      ]);
-
-  Widget _compactInfoRow() => _gridTable(
-        columnWidths: const {0: 6, 1: 11, 2: 7, 3: 12, 4: 6, 5: 10, 6: 12, 7: 36},
-        rows: [
-          TableRow(children: [
-            _label('اليوم :'),
-            _cell(data.weekday),
-            _label('التاريخ :'),
-            _cell(data.dateText),
-            _label('العدد :'),
-            _cell('( ${data.reportNumber} )'),
-            _label('اسم المشروع'),
-            _cell(data.projectName, size: 9),
-          ]),
-        ],
+  TableRow _tableRow(List<String> values, {bool bold = false, Color? bg}) =>
+      TableRow(
+        decoration: bg == null ? null : BoxDecoration(color: bg),
+        children: [for (final value in values) _cell(value, bold: bold, size: 9)],
       );
 
-  /// جدول بعرض أعمدة نسبية (بالنسبة للمئة) مع تمرير أفقي على الشاشات الضيقة.
+  /// جدول بعرض أعمدة نسبية مع تمرير أفقي على الشاشات الضيقة.
   Widget _gridTable({
     required Map<int, int> columnWidths,
     required List<TableRow> rows,
@@ -487,7 +454,7 @@ class _TemplatePreview extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(minWidth: minWidth),
         child: Table(
-          border: TableBorder.all(color: const Color(0xff87919e), width: .7),
+          border: TableBorder.all(color: _grid, width: .7),
           defaultVerticalAlignment: TableCellVerticalAlignment.middle,
           columnWidths: {
             for (final entry in columnWidths.entries)
@@ -499,23 +466,67 @@ class _TemplatePreview extends StatelessWidget {
     );
   }
 
-  List<TableRow> _tableRows(List<String> headers, List<List<String>> rows) => [
-        TableRow(
-          decoration: const BoxDecoration(color: Color(0xffedf1f7)),
-          children: [for (final header in headers) _cell(header, bold: true, size: 9)],
-        ),
-        if (rows.isEmpty)
-          TableRow(children: [
-            _cell('لا توجد بيانات مسجلة', size: 9),
-            for (var i = 1; i < headers.length; i++) _cell('—', size: 9),
+  /// جداول الصفحات الأربع حقول المعلومات كما في النموذج.
+  Widget _coverInfoTable() => Table(
+        border: TableBorder.all(color: _grid, width: .7),
+        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        columnWidths: const {0: FlexColumnWidth(1), 1: FlexColumnWidth(1.7)},
+        children: [
+          for (final row in <List<String>>[
+            <String>['اليوم :', data.weekday],
+            <String>['التاريخ :', data.dateText],
+            <String>['الموافق :', data.hijriText],
+            <String>['العدد :', '( ${data.reportNumber} )'],
           ])
-        else
-          for (final row in rows)
-            TableRow(children: [
-              for (var i = 0; i < headers.length; i++)
-                _cell(i < row.length ? row[i] : '—', size: 9),
+            TableRow(children: [_cell(row[0], bold: true), _cell(row[1])]),
+        ],
+      );
+
+  TableRow _infoRow(List<String> labelsAndValues) => TableRow(children: [
+        for (var i = 0; i < labelsAndValues.length; i++)
+          _cell(labelsAndValues[i], bold: i.isEven, background: i.isEven ? _labelBg : null),
+      ]);
+
+  /// صفوف معلومات الصفحات كما في النموذج: كل صف جدول بعرضه.
+  Widget _infoDayRow() => _gridTable(
+        columnWidths: const {0: 6, 1: 11, 2: 7, 3: 12, 4: 8, 5: 12, 6: 6, 7: 10},
+        rows: [
+          _infoRow(<String>[
+            'اليوم :', data.weekday,
+            'التاريخ :', data.dateText,
+            'الموافق :', data.hijriText,
+            'العدد :', '( ${data.reportNumber} )',
+          ]),
+        ],
+        minWidth: 880,
+      );
+
+  Widget _infoNameRow() => _gridTable(
+        columnWidths: const {0: 12, 1: 88},
+        rows: [_infoRow(<String>['اسم المشروع', data.projectName])],
+        minWidth: 880,
+      );
+
+  Widget _fullInfoTable() => Column(children: [
+        _infoDayRow(),
+        _infoNameRow(),
+        _gridTable(
+          columnWidths: const {0: 9, 1: 26, 2: 9, 3: 22, 4: 9, 5: 13},
+          rows: [
+            _infoRow(<String>[
+              'المديرية :', data.district.isEmpty ? '—' : data.district,
+              'قيمة العقد', data.contractValue > 0 ? '${templateMoney(data.contractValue)} ريال' : '—',
+              'مدة العقد', data.contractDuration > 0 ? '${data.contractDuration.round()} يوم' : '—',
             ]),
-      ];
+          ],
+          minWidth: 880,
+        ),
+      ]);
+
+  Widget _compactInfoTable() => Column(children: [
+        _infoDayRow(),
+        _infoNameRow(),
+      ]);
 
   // ----------------------------------------------------------
   // جداول النموذج
@@ -536,57 +547,59 @@ class _TemplatePreview extends StatelessWidget {
       'نسبة الإنجاز للبند',
       'ملاحظات',
     ];
-    final rows = <List<String>>[
-      for (final row in data.boqRows)
-        <String>[
-          '${row.number}',
-          row.description,
-          row.unit,
-          templateMoney(row.unitPrice),
-          templateQty(row.contractQuantity),
-          templateQty(row.previousQuantity),
-          templateQty(row.currentQuantity),
-          templateMoney(row.currentValue),
-          templateQty(row.totalQuantity),
-          templateMoney(row.totalValue),
-          templatePercent(row.achievement * 100),
-          row.notes,
-        ],
-      <String>[
-        '',
-        'اجمالي قيمة الأعمال المنجزة في المشروع',
-        '',
-        '',
-        '',
-        '',
-        '',
-        templateMoney(data.totalCurrentValue),
-        templateQty(data.totalExecutedQuantity),
-        templateMoney(data.totalExecutedValue),
-        '',
-        '',
-      ],
-      <String>[
-        '',
-        'نسبة الإنجاز',
-        '',
-        '',
-        '',
-        '',
-        '',
-        templatePercent(data.todayAchievementByValue * 100),
-        templatePercent(data.achievementByQuantity * 100),
-        templatePercent(data.achievementByValue * 100),
-        '',
-        '',
-      ],
-    ];
+    List<String> totalsRow(String label, List<String> tail) => <String>[
+          '',
+          label,
+          '',
+          '',
+          '',
+          '',
+          '',
+          ...tail,
+          '',
+          '',
+        ];
     return _gridTable(
       columnWidths: const {
         0: 35, 1: 380, 2: 55, 3: 90, 4: 105, 5: 105,
         6: 105, 7: 90, 8: 100, 9: 110, 10: 85, 11: 120,
       },
-      rows: _tableRows(headers, rows),
+      rows: [
+        _tableRow(headers, bold: true, bg: _labelBg),
+        for (final row in data.boqRows)
+          _tableRow(<String>[
+            '${row.number}',
+            row.description,
+            row.unit,
+            templateMoney(row.unitPrice),
+            templateQty(row.contractQuantity),
+            templateQty(row.previousQuantity),
+            templateQty(row.currentQuantity),
+            templateMoney(row.currentValue),
+            templateQty(row.totalQuantity),
+            templateMoney(row.totalValue),
+            templatePercent(row.achievement * 100),
+            row.notes,
+          ]),
+        _tableRow(
+          totalsRow('اجمالي قيمة الأعمال المنجزة في المشروع', <String>[
+            templateMoney(data.totalCurrentValue),
+            templateQty(data.totalExecutedQuantity),
+            templateMoney(data.totalExecutedValue),
+          ]),
+          bold: true,
+          bg: _beigeBar,
+        ),
+        _tableRow(
+          totalsRow('نسبة الإنجاز', <String>[
+            templatePercent(data.todayAchievementByValue * 100),
+            templatePercent(data.achievementByQuantity * 100),
+            templatePercent(data.achievementByValue * 100),
+          ]),
+          bold: true,
+          bg: _beigeBar,
+        ),
+      ],
       minWidth: 1380,
     );
   }
@@ -594,74 +607,74 @@ class _TemplatePreview extends StatelessWidget {
   Widget _worksTable() {
     final works = data.workRows;
     final half = (works.length + 1) ~/ 2;
-    final rows = <List<String>>[
-      for (var i = 0; i < half; i++)
-        <String>[
-          '${i + 1}',
-          works[i].description,
-          works[i].itemNumber,
-          i + half < works.length ? '${i + half + 1}' : '',
-          i + half < works.length ? works[i + half].description : '',
-          i + half < works.length ? works[i + half].itemNumber : '',
-        ],
-    ];
     return _gridTable(
       columnWidths: const {0: 40, 1: 400, 2: 80, 3: 40, 4: 400, 5: 80},
-      rows: _tableRows(
-        const ['م', 'وصف العمل', 'رقم البند', 'م', 'وصف العمل', 'رقم البند'],
-        rows,
-      ),
+      rows: [
+        _tableRow(const <String>['م', 'وصف العمل', 'رقم البند', 'م', 'وصف العمل', 'رقم البند'], bold: true, bg: _labelBg),
+        if (works.isEmpty)
+          _tableRow(const <String>['—', 'لا توجد أعمال مسجلة', '—', '—', '—', '—'])
+        else
+          for (var i = 0; i < half; i++)
+            _tableRow(<String>[
+              '${i + 1}',
+              works[i].description,
+              works[i].itemNumber,
+              i + half < works.length ? '${i + half + 1}' : '',
+              i + half < works.length ? works[i + half].description : '',
+              i + half < works.length ? works[i + half].itemNumber : '',
+            ]),
+      ],
       minWidth: 1040,
     );
   }
 
   Widget _laborStatsTable() => _gridTable(
         columnWidths: const {0: 70, 1: 30},
-        rows: _tableRows(
-          const ['البيان', 'العدد'],
-          [
-            ['عدد العمالة / الكادر التنفيذي', '${data.laborCount}'],
-            ['عدد السائقين', '${data.driversCount}'],
-            ['المعدات التي تم العمل بها', '${data.activeEquipmentCount}'],
-            ['الكادر المشرف', '${data.supervisorsCount}'],
-            ['مهندس مساح', '${data.surveyorsCount}'],
-          ],
-        ),
+        rows: [
+          _tableRow(const <String>['البيان', 'العدد'], bold: true, bg: _labelBg),
+          _tableRow(<String>['عدد العمالة / الكادر التنفيذي', '${data.laborCount}']),
+          _tableRow(<String>['عدد السائقين', '${data.driversCount}']),
+          _tableRow(<String>['المعدات التي تم العمل بها', '${data.activeEquipmentCount}']),
+          _tableRow(<String>['الكادر المشرف', '${data.supervisorsCount}']),
+          _tableRow(<String>['مهندس مساح', '${data.surveyorsCount}']),
+        ],
       );
 
   Widget _equipmentTable() => _gridTable(
         columnWidths: const {0: 60, 1: 300, 2: 240, 3: 200, 4: 100},
-        rows: _tableRows(
-          const ['م', 'المعدة', 'الوصف', 'ساعات العمل / الاستهلاك', 'الحضور'],
-          [
+        rows: [
+          _tableRow(const <String>['م', 'المعدة', 'الوصف', 'ساعات العمل / الاستهلاك', 'الحضور'], bold: true, bg: _labelBg),
+          if (data.equipment.isEmpty)
+            _tableRow(const <String>['—', 'لا توجد معدات مسجلة', '—', '—', '—'])
+          else
             for (var i = 0; i < data.equipment.length; i++)
-              [
+              _tableRow(<String>[
                 '${i + 1}',
                 data.equipment[i].name,
                 data.equipment[i].detail,
                 data.equipment[i].hours,
                 data.equipment[i].present ? 'نعم' : 'لا',
-              ],
-          ],
-        ),
+              ]),
+        ],
       );
 
   Widget _workersTable() => _gridTable(
         columnWidths: const {0: 50, 1: 280, 2: 200, 3: 110, 4: 200, 5: 120},
-        rows: _tableRows(
-          const ['م', 'الاسم', 'المهنة', 'الحضور', 'المعدة', 'ساعات العمل'],
-          [
+        rows: [
+          _tableRow(const <String>['م', 'الاسم', 'المهنة', 'الحضور', 'المعدة', 'ساعات العمل'], bold: true, bg: _greenBar),
+          if (data.workers.isEmpty)
+            _tableRow(const <String>['—', 'لا توجد بيانات عمالة مسجلة', '—', '—', '—', '—'])
+          else
             for (var i = 0; i < data.workers.length; i++)
-              [
+              _tableRow(<String>[
                 '${i + 1}',
                 data.workers[i].name,
                 data.workers[i].profession,
                 data.workers[i].present ? 'TRUE' : 'FALSE',
                 data.workers[i].equipment,
                 data.workers[i].hours,
-              ],
-          ],
-        ),
+              ]),
+        ],
       );
 
   Widget _materialsTable() {
@@ -669,44 +682,44 @@ class _TemplatePreview extends StatelessWidget {
     if (materials.isEmpty) {
       return _gridTable(
         columnWidths: const {0: 60, 1: 40},
-        rows: _tableRows(const ['البيان', 'الوحدة'], const []),
+        rows: [
+          _tableRow(const <String>['البيان', 'الوحدة'], bold: true, bg: _labelBg),
+          _tableRow(const <String>['لا توجد مواد مسجلة', '—']),
+        ],
       );
     }
-    final headers = <String>['البيان', for (final material in materials) material.name];
-    final widths = <int, int>{0: 160, for (var i = 0; i < materials.length; i++) i + 1: 90};
     List<String> valuesOf(String label, double Function(TemplateMaterialColumn) pick) =>
         <String>[label, for (final material in materials) templateQty(pick(material))];
     return _gridTable(
-      columnWidths: widths,
-      rows: _tableRows(
-        headers,
-        [
-          <String>['الوحدة', for (final material in materials) material.unit],
-          valuesOf('كميات موردة مخزنياً', (m) => m.supplied),
-          valuesOf('مصروفات سابقة', (m) => m.previous),
-          valuesOf('مصروفات يومية', (m) => m.daily),
-          valuesOf('مصروفات تراكمية', (m) => m.cumulative),
-          valuesOf('المتبقي بالمخزن', (m) => m.remaining),
-        ],
-      ),
+      columnWidths: <int, int>{0: 160, for (var i = 0; i < materials.length; i++) i + 1: 90},
+      rows: [
+        _tableRow(<String>['البيان', for (final material in materials) material.name], bold: true, bg: _labelBg),
+        _tableRow(<String>['الوحدة', for (final material in materials) material.unit], bold: true, bg: _labelBg),
+        _tableRow(valuesOf('كميات موردة مخزنياً', (m) => m.supplied)),
+        _tableRow(valuesOf('مصروفات سابقة', (m) => m.previous)),
+        _tableRow(valuesOf('مصروفات يومية', (m) => m.daily)),
+        _tableRow(valuesOf('مصروفات تراكمية', (m) => m.cumulative)),
+        _tableRow(valuesOf('المتبقي بالمخزن', (m) => m.remaining)),
+      ],
       minWidth: 160.0 + 90.0 * materials.length,
     );
   }
 
   Widget _fuelTable() => _gridTable(
         columnWidths: const {0: 400, 1: 200, 2: 200, 3: 200},
-        rows: _tableRows(
-          const ['المعدة', 'السابقة (لتر)', 'الحالية (لتر)', 'التراكمية (لتر)'],
-          [
+        rows: [
+          _tableRow(const <String>['المعدة', 'السابقة (لتر)', 'الحالية (لتر)', 'التراكمية (لتر)'], bold: true, bg: _labelBg),
+          if (data.fuelRows.isEmpty)
+            _tableRow(const <String>['لا توجد كميات محروقات مسجلة', '—', '—', '—'])
+          else
             for (final row in data.fuelRows)
-              [
+              _tableRow(<String>[
                 row.equipment,
                 templateQty(row.previous),
                 templateQty(row.current),
                 templateQty(row.cumulative),
-              ],
-          ],
-        ),
+              ]),
+        ],
       );
 
   Widget _photos() {
@@ -723,36 +736,18 @@ class _TemplatePreview extends StatelessWidget {
       itemCount: urls.length,
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
-        crossAxisSpacing: 6,
-        mainAxisSpacing: 6,
+        crossAxisSpacing: 8,
+        mainAxisSpacing: 8,
         childAspectRatio: 1.5,
       ),
-      itemBuilder: (context, index) => Image.network(
-        urls[index],
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined)),
+      itemBuilder: (context, index) => Container(
+        decoration: BoxDecoration(border: Border.all(color: _border, width: .8)),
+        child: Image.network(
+          urls[index],
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined)),
+        ),
       ),
     );
   }
-
-  Widget _signaturesRow() => Row(children: [
-        Expanded(child: _signatureCell('المهندس المنفذ', data.engineerName)),
-        const SizedBox(width: 10),
-        Expanded(child: _signatureCell('ضابط القطاع', data.sectorOfficer)),
-      ]);
-
-  Widget _signatureCell(String title, String name) => Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: Border.all(color: const Color(0xff87919e)),
-        ),
-        child: Column(children: [
-          Text(title, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 6),
-          Text('م/ $name', style: const TextStyle(fontSize: 11)),
-          const Divider(height: 16),
-          const Text('الاسم والتوقيع', style: TextStyle(fontSize: 9, color: AppColors.textSecondary)),
-        ]),
-      );
 }
