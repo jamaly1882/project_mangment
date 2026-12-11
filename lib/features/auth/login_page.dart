@@ -28,11 +28,9 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void>? _firebaseReady;
 
-  firebase_auth.FirebaseAuth get _auth =>
-      firebase_auth.FirebaseAuth.instance;
+  dynamic get _auth => firebase_auth.FirebaseAuth.instance;
 
-  cloud_firestore.FirebaseFirestore get _firestore =>
-      cloud_firestore.FirebaseFirestore.instance;
+  dynamic get _firestore => cloud_firestore.FirebaseFirestore.instance;
 
   Future<void> _prepareFirebase() async {
     final pending = _firebaseReady;
@@ -257,14 +255,12 @@ class _LoginPageState extends State<LoginPage> {
       // Firebase Authentication
       // ========================================================
 
-      final firebase_auth.UserCredential credential =
-          await _auth.signInWithEmailAndPassword(
+      final credential = await _auth.signInWithEmailAndPassword(
         email: authEmail,
         password: password,
       );
 
-      final firebase_auth.User? firebaseUser =
-          credential.user;
+      final firebaseUser = credential.user;
 
       // ========================================================
       // التحقق من المستخدم
@@ -314,12 +310,10 @@ class _LoginPageState extends State<LoginPage> {
       // users/{Firebase Auth UID}
       // ========================================================
 
-      final cloud_firestore.DocumentSnapshot<
-          Map<String, dynamic>> userDoc =
-          await _firestore
-              .collection('users')
-              .doc(firebaseUser.uid)
-              .get();
+      final userDoc = await _firestore
+          .collection('users')
+          .doc(firebaseUser.uid)
+          .get();
 
       // ========================================================
       // لا توجد بيانات للمستخدم
@@ -400,87 +394,56 @@ class _LoginPageState extends State<LoginPage> {
       );
 
       return;
-    }
-
-    // ============================================================
-    // أخطاء Firebase Authentication
-    // ============================================================
-
-    on firebase_auth.FirebaseAuthException catch (e) {
-      debugPrint(
-        'Firebase Auth Error: ${e.code}',
-      );
-
-      debugPrint(
-        'Firebase Auth Message: ${e.message}',
-      );
-
-      String message;
-
-      switch (e.code) {
-        case 'invalid-credential':
-          message =
-              'اسم المستخدم أو كلمة المرور غير صحيحة';
-          break;
-
-        case 'user-not-found':
-          message =
-              'المستخدم غير موجود';
-          break;
-
-        case 'wrong-password':
-          message =
-              'كلمة المرور غير صحيحة';
-          break;
-
-        case 'invalid-email':
-          message =
-              'البريد الإلكتروني غير صحيح';
-          break;
-
-        case 'user-disabled':
-          message =
-              'حساب المستخدم معطل';
-          break;
-
-        case 'too-many-requests':
-          message =
-              'تم إجراء محاولات كثيرة، حاول لاحقاً';
-          break;
-
-        case 'network-request-failed':
-          message =
-              'تأكد من اتصال الإنترنت';
-          break;
-
-        default:
-          message =
-              'حدث خطأ أثناء تسجيل الدخول: '
-              '${e.message ?? e.code}';
+    } catch (e) {
+      // لا يمكن استخدام FirebaseAuthException كنوع هنا لأن firebase_auth
+      // محمّل مؤجلاً. نقرأ خصائص خطأ Firebase ديناميكياً بعد تحميل المكتبة.
+      String? code = null;
+      String? authMessage = null;
+      try {
+        final dynamic authError = e;
+        code = authError.code?.toString();
+        authMessage = authError.message?.toString();
+      } on NoSuchMethodError {
+        // الخطأ ليس من Firebase Authentication.
       }
 
-      _showMessage(message);
-    }
+      if (code == null) {
+        debugPrint('Login Error: $e');
+        _showMessage('حدث خطأ غير متوقع: $e');
+      } else {
+        debugPrint('Firebase Auth Error: $code');
+        debugPrint('Firebase Auth Message: $authMessage');
 
-    // ============================================================
-    // أي خطأ آخر
-    // ============================================================
+        String message;
+        switch (code) {
+          case 'invalid-credential':
+            message = 'اسم المستخدم أو كلمة المرور غير صحيحة';
+            break;
+          case 'user-not-found':
+            message = 'المستخدم غير موجود';
+            break;
+          case 'wrong-password':
+            message = 'كلمة المرور غير صحيحة';
+            break;
+          case 'invalid-email':
+            message = 'البريد الإلكتروني غير صحيح';
+            break;
+          case 'user-disabled':
+            message = 'حساب المستخدم معطل';
+            break;
+          case 'too-many-requests':
+            message = 'تم إجراء محاولات كثيرة، حاول لاحقاً';
+            break;
+          case 'network-request-failed':
+            message = 'تأكد من اتصال الإنترنت';
+            break;
+          default:
+            message = 'حدث خطأ أثناء تسجيل الدخول: ${authMessage ?? code}';
+        }
 
-    catch (e) {
-      debugPrint(
-        'Login Error: $e',
-      );
-
-      _showMessage(
-        'حدث خطأ غير متوقع: $e',
-      );
-    }
-
-    // ============================================================
-    // إيقاف التحميل
-    // ============================================================
-
-    finally {
+        _showMessage(message);
+      }
+    } finally {
       if (mounted) {
         setState(() {
           _loading = false;
