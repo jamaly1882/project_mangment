@@ -457,30 +457,9 @@ class _PreviewBody extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _brandMarks(height: 42),
+          ReportPageMasthead(governorate: draft.governorate, height: 58),
           const SizedBox(height: 6),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                flex: 4,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('الجمهورية اليمنية',
-                        style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            color: _navy)),
-                    const SizedBox(height: 4),
-                    Text('محافظة ${draft.governorate}',
-                        style: const TextStyle(fontSize: 11, color: _navy)),
-                  ],
-                ),
-              ),
-              Expanded(flex: 5, child: _coverInfoTable()),
-            ],
-          ),
+          _coverInfoTable(),
           const SizedBox(height: 26),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
@@ -546,25 +525,6 @@ class _PreviewBody extends StatelessWidget {
     );
   }
 
-  Widget _brandMarks({double height = 34}) => Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Image.asset(
-            'assets/icon/yemen_republic_eagle.png',
-            width: height * 1.65,
-            height: height,
-            fit: BoxFit.contain,
-          ),
-          const SizedBox(width: 6),
-          Image.asset(
-            'assets/icon/executive_unit_logo.png',
-            width: height * 1.65,
-            height: height,
-            fit: BoxFit.contain,
-          ),
-        ],
-      );
-
   Widget _coverInfoTable() {
     TableRow row(String label, String value) => TableRow(children: [
           _cell(label, bold: true, bg: _labelBg),
@@ -619,30 +579,7 @@ class _PreviewBody extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Expanded(
-                flex: 7,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('الجمهورية اليمنية',
-                        style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: _navy)),
-                    Text('الوحدة التنفيذية لصيانة الطرق والأماكن العامة',
-                        style: TextStyle(fontSize: 9)),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsetsDirectional.only(start: 6),
-                child: _brandMarks(height: 30),
-              ),
-            ],
-          ),
+          ReportPageMasthead(governorate: draft.governorate, height: 48),
           const SizedBox(height: 4),
           Container(
             color: _bannerBg,

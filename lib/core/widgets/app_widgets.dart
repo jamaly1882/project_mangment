@@ -431,7 +431,86 @@ class AppPageHeader extends StatelessWidget {
   }
 }
 
-/// Compact brand strip for report app bars and cover headers.
+/// Three-part official masthead used at the beginning of every report page.
+/// The road-unit mark sits to the left, the republican eagle is centered, and
+/// the government identification is aligned to the right.
+class ReportPageMasthead extends StatelessWidget {
+  const ReportPageMasthead({
+    super.key,
+    this.governorate = '',
+    this.height = 54,
+  });
+
+  final String governorate;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'شعار الوحدة التنفيذية والنسر الجمهوري ورأسية التقرير',
+        child: SizedBox(
+          height: height,
+          child: Row(
+            textDirection: TextDirection.ltr,
+            children: [
+              Expanded(
+                flex: 3,
+                child: Center(
+                  child: Image.asset(
+                    'assets/icon/executive_unit_logo.png',
+                    width: height * 1.65,
+                    height: height,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: 2,
+                child: Center(
+                  child: Image.asset(
+                    'assets/icon/yemen_republic_eagle.png',
+                    width: height * 1.65,
+                    height: height,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: 4,
+                child: Directionality(
+                  textDirection: TextDirection.rtl,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      const Text(
+                        'الجمهورية اليمنية',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 10),
+                      ),
+                      if (governorate.trim().isNotEmpty)
+                        Text(
+                          'محافظة ${governorate.trim()}',
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 8.5),
+                        ),
+                      const Text(
+                        'الوحدة التنفيذية لصيانة الطرق والأماكن العامة',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(fontSize: 8),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+}
+
+/// Compact brand strip for report app bars.
 class ReportIdentityMarks extends StatelessWidget {
   const ReportIdentityMarks({super.key, this.height = 30});
 
