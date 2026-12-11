@@ -160,14 +160,92 @@ class TemplateEquipmentRow {
   final bool present;
 }
 
+/// تكلفة فعلية سجّلها المشرف على بند من بنود المشروع.
+class TemplateSupervisorCostLine {
+  const TemplateSupervisorCostLine({
+    required this.category,
+    required this.description,
+    required this.unit,
+    required this.quantityDescription,
+    required this.cost,
+  });
+
+  final String category;
+  final String description;
+  final String unit;
+  final String quantityDescription;
+  final double cost;
+}
+
+/// بند له تكلفة فعلية مسجلة من المشرف وقت حفظ التقرير.
+class TemplateSupervisorCostItem {
+  const TemplateSupervisorCostItem({
+    required this.itemId,
+    required this.itemName,
+    required this.itemCode,
+    required this.unit,
+    required this.executedQuantity,
+    required this.actualTotal,
+    required this.supervisorName,
+    required this.lines,
+  });
+
+  final String itemId;
+  final String itemName;
+  final String itemCode;
+  final String unit;
+  final double executedQuantity;
+  final double actualTotal;
+  final String supervisorName;
+  final List<TemplateSupervisorCostLine> lines;
+}
+
+/// صافي حركة تكلفة المشرف على بند في يوم التقرير.
+class TemplateSupervisorCostChange {
+  const TemplateSupervisorCostChange({
+    required this.itemId,
+    required this.itemName,
+    required this.amount,
+  });
+
+  final String itemId;
+  final String itemName;
+  final double amount;
+}
+
+/// ملخص التكلفة الفعلية المحفوظة مع التقرير.
+class TemplateSupervisorCostSummary {
+  const TemplateSupervisorCostSummary({
+    this.dailyChange = 0,
+    this.priceChange = 0,
+    this.actualTotal = 0,
+    this.plannedTotal = 0,
+    this.recordedCount = 0,
+    this.dailyRecordedCount = 0,
+    this.pendingCount = 0,
+    this.lineCount = 0,
+  });
+
+  final double dailyChange;
+  final double priceChange;
+  final double actualTotal;
+  final double plannedTotal;
+  final int recordedCount;
+  final int dailyRecordedCount;
+  final int pendingCount;
+  final int lineCount;
+
+  double get variance => actualTotal - plannedTotal;
+}
+
 // ============================================================
 // حمولات بيانات النموذج
 // ============================================================
 
 /// كل بيانات «نموذج التقرير الفني اليومي» محسوبة من مخزن Firestore.
 ///
-/// تُبنى مرة واحدة من تقرير محفوظ (`daily_site_reports`) مع بنود المشروع
-/// وحركة التنفيذ (`items` + `item_executions`) لملء جدول الكميات ونسب الإنجاز.
+/// تُبنى من تقرير محفوظ (`daily_site_reports`) وبنود المشروع وحركة التنفيذ
+/// لملء جدول الكميات، مع لقطة تكاليف المشرف والصور المحفوظة وقت التقرير.
 class DailyReportTemplateData {
   const DailyReportTemplateData({
     required this.reportId,
@@ -198,6 +276,10 @@ class DailyReportTemplateData {
     required this.supervisorsCount,
     required this.surveyorsCount,
     required this.hasProjectData,
+    this.supervisorCostItems = const <TemplateSupervisorCostItem>[],
+    this.supervisorCostChanges = const <TemplateSupervisorCostChange>[],
+    this.supervisorCostSummary = const TemplateSupervisorCostSummary(),
+    this.hasSupervisorCostSnapshot = false,
   });
 
   final String reportId;
@@ -256,6 +338,12 @@ class DailyReportTemplateData {
 
   /// هل توفرت بيانات المشروع (المديرية وقيمة العقد)؟
   final bool hasProjectData;
+
+  /// لقطة تكاليف المشرف الفعلية المحفوظة مع التقرير.
+  final List<TemplateSupervisorCostItem> supervisorCostItems;
+  final List<TemplateSupervisorCostChange> supervisorCostChanges;
+  final TemplateSupervisorCostSummary supervisorCostSummary;
+  final bool hasSupervisorCostSnapshot;
 
   /// مجموع قيمة الأعمال المنجزة في المشروع (ريال).
   double get totalExecutedValue {
@@ -494,6 +582,79 @@ class DailyReportTemplateData {
       ));
     }
 
+    // لقطة التكاليف الفعلية التي حفظها المشرف عند إنشاء التقرير.
+    final supervisorCostItems = <TemplateSupervisorCostItem>[];
+    for (final row in _rows(report['supervisorCostItems'])) {
+      final lines = <TemplateSupervisorCostLine>[
+        for (final line in _rows(row['lines']))
+          TemplateSupervisorCostLine(
+            category: _text(line['category'], fallback: 'تكاليف أخرى'),
+            description: _text(line['description'], fallback: 'تكلفة مسجلة'),
+            unit: _text(line['unit']),
+            quantityDescription: _text(line['quantityDescription']),
+            cost: ProjectCosts.nonNegative(line['cost']),
+          ),
+      ];
+      supervisorCostItems.add(TemplateSupervisorCostItem(
+        itemId: _text(row['itemId']),
+        itemName: _text(row['itemName'], fallback: 'بند بدون اسم'),
+        itemCode: _text(row['itemCode']),
+        unit: _text(row['unit']),
+        executedQuantity: ProjectCosts.nonNegative(row['executedQuantity']),
+        actualTotal: ProjectCosts.nonNegative(row['actualTotal']),
+        supervisorName: _text(row['supervisorName'], fallback: '—'),
+        lines: lines,
+      ));
+    }
+
+    final supervisorCostChanges = <TemplateSupervisorCostChange>[
+      for (final row in _rows(report['supervisorCostChanges']))
+        TemplateSupervisorCostChange(
+          itemId: _text(row['itemId']),
+          itemName: _text(row['itemName'], fallback: 'بند بدون اسم'),
+          amount: ProjectCosts.toDouble(row['amount']),
+        ),
+    ];
+    final rawCostSummary = report['supervisorCostSummary'];
+    final costSummary = rawCostSummary is Map
+        ? Map<String, dynamic>.from(rawCostSummary)
+        : const <String, dynamic>{};
+    final hasSupervisorCostSnapshot = rawCostSummary is Map ||
+        report['supervisorCostItems'] is List ||
+        report['supervisorCostChanges'] is List;
+    final itemActualTotal = supervisorCostItems.fold<double>(
+      0,
+      (sum, item) => sum + item.actualTotal,
+    );
+    final dailyChangeTotal = supervisorCostChanges.fold<double>(
+      0,
+      (sum, change) => sum + change.amount,
+    );
+    final supervisorCostSummary = TemplateSupervisorCostSummary(
+      dailyChange: costSummary.containsKey('dailyChange')
+          ? ProjectCosts.toDouble(costSummary['dailyChange'])
+          : dailyChangeTotal,
+      priceChange: ProjectCosts.toDouble(costSummary['priceChange']),
+      actualTotal: costSummary.containsKey('actualTotal')
+          ? ProjectCosts.nonNegative(costSummary['actualTotal'])
+          : itemActualTotal,
+      plannedTotal: ProjectCosts.nonNegative(costSummary['plannedTotal']),
+      recordedCount: ProjectCosts.toDouble(
+        costSummary['recordedCount'] ?? supervisorCostItems.length,
+      ).round(),
+      dailyRecordedCount: ProjectCosts.toDouble(
+        costSummary['dailyRecordedCount'] ?? supervisorCostItems.length,
+      ).round(),
+      pendingCount: ProjectCosts.toDouble(costSummary['pendingCount']).round(),
+      lineCount: ProjectCosts.toDouble(
+        costSummary['lineCount'] ??
+            supervisorCostItems.fold<int>(
+              0,
+              (sum, item) => sum + item.lines.length,
+            ),
+      ).round(),
+    );
+
     // العدد: تسلسل التقرير بين تقارير المشروع بترتيب التاريخ.
     var reportNumber = 1;
     if ((report['reportNumber'] ?? 0) is num &&
@@ -575,6 +736,10 @@ class DailyReportTemplateData {
       surveyorsCount:
           workers.where((row) => row.profession.contains('مساح')).length,
       hasProjectData: projectData.isNotEmpty,
+      supervisorCostItems: supervisorCostItems,
+      supervisorCostChanges: supervisorCostChanges,
+      supervisorCostSummary: supervisorCostSummary,
+      hasSupervisorCostSnapshot: hasSupervisorCostSnapshot,
     );
   }
 

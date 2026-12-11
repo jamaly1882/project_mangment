@@ -1,6 +1,7 @@
 import 'package:azal/core/services/unit_analysis_seed.dart';
 import 'package:azal/core/utils/cost_lines.dart';
 import 'package:azal/features/assignment/daily_cost_pdf_page.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -20,6 +21,24 @@ void main() {
     expect(pdf, contains('Amiri-Bold'));
     // النص أصبح متجهياً قابلاً للطباعة الحادة بدلاً من صور سطور مرسومة.
     expect(pdf, isNot(matches(RegExp(r'/Subtype\s*/Image'))));
+  });
+
+  test('يضيف صور الموقع إلى تقرير التكاليف المنفصل', () async {
+    final image = await rootBundle.load('assets/icon/roads_authority_logo.png');
+    final photo = image.buffer.asUint8List(
+      image.offsetInBytes,
+      image.lengthInBytes,
+    );
+    final bytes = await buildDailyCostPdf(
+      projectName: 'مشروع تجريبي',
+      items: const [],
+      generatedAt: DateTime(2026, 12, 8),
+      reportDate: DateTime(2026, 12, 8),
+      sitePhotos: [photo],
+    );
+    final pdf = String.fromCharCodes(bytes);
+    expect(pdf, startsWith('%PDF-'));
+    expect(pdf, contains('/Subtype /Image'));
   });
 
   test('ينشئ تقريراً متعدد الصفحات للبنود والتكاليف الفعلية', () async {
