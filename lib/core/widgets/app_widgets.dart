@@ -1,8 +1,11 @@
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
+import '../utils/app_tap_feedback.dart';
 
 // ============================================================
 // App Widgets
@@ -256,10 +259,11 @@ class AppScaffold extends StatelessWidget {
           leading: shouldShowBackButton
               ? IconButton(
                   tooltip: 'رجوع',
+                  enableFeedback: false,
                   icon: const Icon(
                     Icons.arrow_forward,
                   ),
-                  onPressed: onBack ??
+                  onPressed: AppTapFeedback.withTap(onBack ??
                       () {
                         if (Navigator.of(
                           context,
@@ -268,7 +272,7 @@ class AppScaffold extends StatelessWidget {
                             context,
                           ).pop();
                         }
-                      },
+                      }),
                 )
               : null,
 
@@ -570,8 +574,8 @@ class AppCard extends StatelessWidget {
       child: onTap == null
           ? content
           : InkWell(
-              onTap: onTap,
-              enableFeedback: true,
+              onTap: AppTapFeedback.withTap(onTap),
+              enableFeedback: false,
               borderRadius: BorderRadius.circular(18),
               child: content,
             ),
@@ -780,8 +784,8 @@ class AppButton extends StatelessWidget {
 
     if (icon != null) {
       button = ElevatedButton.icon(
-        onPressed:
-            loading ? null : onPressed,
+        onPressed: AppTapFeedback.withTap(loading ? null : onPressed),
+        style: ElevatedButton.styleFrom(enableFeedback: false),
         icon: loading
             ? const SizedBox(
                 width: 18,
@@ -800,8 +804,8 @@ class AppButton extends StatelessWidget {
       );
     } else {
       button = ElevatedButton(
-        onPressed:
-            loading ? null : onPressed,
+        onPressed: AppTapFeedback.withTap(loading ? null : onPressed),
+        style: ElevatedButton.styleFrom(enableFeedback: false),
         child: loading
             ? const SizedBox(
                 width: 20,
@@ -870,7 +874,8 @@ class AppOutlinedButton extends StatelessWidget {
 
     if (icon != null) {
       button = OutlinedButton.icon(
-        onPressed: onPressed,
+        onPressed: AppTapFeedback.withTap(onPressed),
+        style: OutlinedButton.styleFrom(enableFeedback: false),
         icon: Icon(icon),
         label: Text(
           buttonText,
@@ -879,7 +884,8 @@ class AppOutlinedButton extends StatelessWidget {
       );
     } else {
       button = OutlinedButton(
-        onPressed: onPressed,
+        onPressed: AppTapFeedback.withTap(onPressed),
+        style: OutlinedButton.styleFrom(enableFeedback: false),
         child: Text(
           buttonText,
           textAlign: TextAlign.center,
@@ -1812,24 +1818,26 @@ class AppDrawer
                       CrossAxisAlignment
                           .start,
                   children: [
-                    CircleAvatar(
-                      radius: 28,
-                      backgroundColor:
-                          Colors.white,
-                      child: Text(
-                        userName.isNotEmpty
-                            ? userName
-                                .characters
-                                .first
-                            : 'م',
-                        style:
-                            const TextStyle(
-                          fontSize: 24,
-                          fontWeight:
-                              FontWeight.bold,
-                          color:
-                              AppColors
-                                  .primary,
+                    Container(
+                      width: 58,
+                      height: 58,
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Image.asset(
+                        'assets/icon/executive_unit_logo.png',
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => Center(
+                          child: Text(
+                            userName.isNotEmpty ? userName.characters.first : 'م',
+                            style: const TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.primary,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -1943,7 +1951,9 @@ class AppDrawer
                           ),
                         ),
 
+                        enableFeedback: false,
                         onTap: () {
+                          AppTapFeedback.playTap();
                           Navigator.pop(
                             context,
                           );
@@ -1956,9 +1966,39 @@ class AppDrawer
                 ),
               ),
 
+              ValueListenableBuilder<bool>(
+                valueListenable: AppTapFeedback.soundEnabled,
+                builder: (context, enabled, _) => ListTile(
+                  enableFeedback: false,
+                  leading: Icon(
+                    enabled ? Icons.volume_up_outlined : Icons.volume_off_outlined,
+                    color: AppColors.primary,
+                  ),
+                  title: const Text(
+                    'صوت النقر',
+                    textAlign: TextAlign.right,
+                  ),
+                  subtitle: Text(
+                    enabled ? 'مفعّل' : 'متوقف',
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 11,
+                    ),
+                  ),
+                  trailing: Switch(
+                    value: enabled,
+                    onChanged: (value) {
+                      unawaited(AppTapFeedback.setEnabled(value));
+                    },
+                  ),
+                ),
+              ),
+
               const Divider(),
 
               ListTile(
+                enableFeedback: false,
                 leading: const Icon(
                   Icons.logout,
                   color:
@@ -1977,7 +2017,7 @@ class AppDrawer
                   ),
                 ),
 
-                onTap: onLogout,
+                onTap: AppTapFeedback.withTap(onLogout),
               ),
             ],
           ),

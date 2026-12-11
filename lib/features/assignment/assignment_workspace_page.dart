@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/app_tap_feedback.dart';
 import '../admin/issues_page.dart';
 import 'assignment_details_page.dart';
 import 'daily_report_launcher_page.dart';
@@ -1004,30 +1005,30 @@ class _SupervisorMenuBar extends StatelessWidget {
     int badgeCount = 0,
   }) {
     return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
+      onTap: AppTapFeedback.withTap(onTap),
+      enableFeedback: false,
+      borderRadius: BorderRadius.circular(16),
       child: Container(
-        padding: const EdgeInsets.all(10),
+        constraints: const BoxConstraints(minHeight: 82),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
         decoration: BoxDecoration(
-          color: active
-              ? color.withValues(alpha: 0.12)
-              : Theme.of(context).cardColor,
-          borderRadius: BorderRadius.circular(12),
+          color: active ? color.withValues(alpha: 0.09) : AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: active ? color : Colors.grey.shade300,
-            width: active ? 1.5 : 1,
+            color: active ? color.withValues(alpha: 0.65) : AppColors.border,
+            width: active ? 1.4 : 1,
           ),
         ),
         child: Row(
           children: [
             Container(
-              width: 36,
-              height: 36,
+              width: 42,
+              height: 42,
               decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(10),
+                color: color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(13),
               ),
-              child: Icon(icon, color: color, size: 20),
+              child: Icon(icon, color: color, size: 22),
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -1040,7 +1041,7 @@ class _SupervisorMenuBar extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
-                      fontSize: 12.5,
+                      fontSize: 13,
                     ),
                   ),
                   Text(
@@ -1072,6 +1073,12 @@ class _SupervisorMenuBar extends StatelessWidget {
                   ),
                 ),
               ),
+            const SizedBox(width: 6),
+            Icon(
+              Icons.chevron_left_rounded,
+              size: 19,
+              color: active ? color : AppColors.textLight,
+            ),
           ],
         ),
       ),
