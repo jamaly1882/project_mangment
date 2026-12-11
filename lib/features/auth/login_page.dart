@@ -62,13 +62,17 @@ class _LoginPageState extends State<LoginPage> {
   void initState() {
     super.initState();
 
-    // ابدأ تحميل Firebase بعد أول إطار حتى لا يؤخر شاشة الدخول/البدء.
+    // اترك للمتصفح وقتاً لعرض إطار الدخول وإخفاء شاشة HTML أولاً،
+    // ثم حمّل Firebase بالخلفية. عند الضغط على الدخول يبدأ التحميل فوراً إن لم يكتمل.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(
-        _prepareFirebase().catchError((Object error) {
-          debugPrint('FIREBASE PRELOAD ERROR: $error');
-        }),
-      );
+      Timer(const Duration(milliseconds: 800), () {
+        if (!mounted) return;
+        unawaited(
+          _prepareFirebase().catchError((Object error) {
+            debugPrint('FIREBASE PRELOAD ERROR: $error');
+          }),
+        );
+      });
     });
   }
 

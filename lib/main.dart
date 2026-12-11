@@ -12,14 +12,17 @@ void main() {
   // تبقى شاشة البدء ظاهرة أثناء تهيئة Firebase أو Supabase.
   runApp(const MyApp());
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    unawaited(
-      supabase_storage
-          .loadLibrary()
-          .then<void>((_) => supabase_storage.SupabaseStorageService.initialize())
-          .catchError((Object e) {
-        debugPrint('SUPABASE INITIALIZATION ERROR: $e');
-      }),
-    );
+    // لا تبدأ تحميل Supabase أثناء أول رسم للواجهة؛ فهو لا يلزم لتسجيل الدخول.
+    Timer(const Duration(seconds: 2), () {
+      unawaited(
+        supabase_storage
+            .loadLibrary()
+            .then<void>((_) => supabase_storage.SupabaseStorageService.initialize())
+            .catchError((Object e) {
+          debugPrint('SUPABASE INITIALIZATION ERROR: $e');
+        }),
+      );
+    });
   });
 }
 
