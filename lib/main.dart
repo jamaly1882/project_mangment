@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 
 import 'core/services/supabase_storage_service.dart' deferred as supabase_storage;
 import 'core/theme/app_theme.dart';
+import 'core/utils/app_tap_feedback.dart';
 import 'features/auth/login_page.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await AppTapFeedback.loadPreference();
 
   // Render the sign-in screen first; nonessential storage initialization starts
   // after the first frame so the app feels immediate on slower devices.
