@@ -11,9 +11,10 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.enums import TA_RIGHT, TA_CENTER, TA_LEFT
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.lib.utils import ImageReader
 from reportlab.platypus import (BaseDocTemplate, PageTemplate, Frame, Paragraph,
                                 Spacer, Table, TableStyle, KeepTogether, PageBreak,
-                                HRFlowable, ListFlowable, ListItem)
+                                HRFlowable, ListFlowable, ListItem, Image)
 
 B1, B2 = "\x01", "\x02"          # علامتا العريض بعد التشكيل
 _reshaper = arabic_reshaper.ArabicReshaper(
@@ -25,6 +26,8 @@ ROOT = "/home/user/project_mangment"
 FONTS = os.path.join(ROOT, "assets/fonts")
 OUT = os.path.join(ROOT, "docs/التقرير-النهائي.pdf")
 MD = os.path.join(ROOT, "docs/التقرير-النهائي.md")
+LOGO = os.path.join(ROOT, "docs/logo/roads_authority_logo.png")
+TEAL = colors.HexColor("#0F4C5C")
 
 pdfmetrics.registerFont(TTFont("Amiri", os.path.join(FONTS, "Amiri-Regular.ttf")))
 pdfmetrics.registerFont(TTFont("Amiri-Bold", os.path.join(FONTS, "Amiri-Bold.ttf")))
@@ -195,18 +198,31 @@ def ar_page(n):
     return shape("صفحة " + str(n).translate(str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")))
 
 
+_logo_img = ImageReader(LOGO)
+
+
 def decorate(canv, doc):
     canv.saveState()
     w, h = A4
-    canv.setFillColor(GREEN)
-    canv.rect(0, h - 12 * mm, w, 12 * mm, stroke=0, fill=1)
+    canv.setFillColor(TEAL)
+    canv.rect(0, h - 14 * mm, w, 14 * mm, stroke=0, fill=1)
+    # الشعار داخل الشريط العلوي (يمين الصفحة)
+    lh = 8.6 * mm
+    lw = lh * _logo_img.getSize()[0] / _logo_img.getSize()[1]
+    # خلفية بيضاء صغيرة للشعار حتى تظهر ألوانه بوضوح على الشريط الداكن
+    canv.setFillColor(colors.white)
+    canv.roundRect(w - 15.5 * mm - lw - 1.1 * mm, h - 13.1 * mm,
+                   lw + 2.2 * mm, lh + 2.2 * mm, 1.4 * mm, stroke=0, fill=1)
+    canv.drawImage(_logo_img, w - 16 * mm - lw, h - 12 * mm, lw, lh,
+                   mask="auto", preserveAspectRatio=True)
     canv.setFillColor(colors.white)
     canv.setFont("Amiri-Bold", 9)
-    canv.drawRightString(w - 15 * mm, h - 8 * mm, shape("نظام إدارة المشاريع — azal"))
+    canv.drawRightString(w - 16 * mm - lw - 4 * mm, h - 8.2 * mm,
+                         shape("نظام إدارة المشاريع — azal"))
     canv.setFont("Amiri", 8)
-    canv.drawString(15 * mm, h - 8 * mm, shape("التقرير النهائي"))
+    canv.drawString(15 * mm, h - 8.2 * mm, shape("التقرير النهائي"))
     canv.setStrokeColor(GOLD); canv.setLineWidth(1.4)
-    canv.line(15 * mm, h - 13.4 * mm, w - 15 * mm, h - 13.4 * mm)
+    canv.line(15 * mm, h - 15.2 * mm, w - 15 * mm, h - 15.2 * mm)
     canv.setStrokeColor(LINE); canv.setLineWidth(0.6)
     canv.line(15 * mm, 14 * mm, w - 15 * mm, 14 * mm)
     canv.setFillColor(GREY); canv.setFont("Amiri", 8)
@@ -218,7 +234,7 @@ def decorate(canv, doc):
 class Doc(BaseDocTemplate):
     def __init__(self, fn, **kw):
         super().__init__(fn, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm,
-                         topMargin=20 * mm, bottomMargin=18 * mm,
+                         topMargin=21 * mm, bottomMargin=18 * mm,
                          title="التقرير النهائي — نظام إدارة المشاريع azal",
                          author="فريق azal", **kw)
         f = Frame(self.leftMargin, self.bottomMargin, self.width, self.height, id="n")
@@ -394,7 +410,13 @@ def parse(md):
 md = open(MD, encoding="utf-8").read()
 
 # ----------------------------- الغلاف -----------------------------
-cover = [Spacer(1, 20 * mm)]
+cover = [Spacer(1, 6 * mm)]
+_logo = Image(LOGO)
+_lw = 46 * mm
+_logo.drawWidth = _lw
+_logo.drawHeight = _lw * _logo.imageHeight / _logo.imageWidth
+cover.append(_logo)
+cover.append(Spacer(1, 4 * mm))
 for t, sz in [("الجمهورية اليمنية", 12),
               ("الوحدة التنفيذية لصيانة الطرق والأماكن العامة", 12)]:
     cover.append(Paragraph(shape(t), style("c" + t, sz, 19, alignment=TA_CENTER,
@@ -451,6 +473,51 @@ for n, sec in enumerate(re.findall(r"^## (.+)$", md, re.M)):
                                textColor=colors.HexColor("#243B2E"))))
 toc.append(PageBreak())
 
+# ----------------------------- صفحة الاعتماد -----------------------------
+sign = [PageBreak(), Spacer(1, 10 * mm),
+        Paragraph(shape("اعتماد التقرير"), S["h1"]),
+        HRFlowable(width="100%", thickness=1, color=GOLD, spaceBefore=2, spaceAfter=12)]
+
+sig_logo = Image(LOGO)
+sig_logo.drawWidth = 21 * mm
+sig_logo.drawHeight = 21 * mm * sig_logo.imageHeight / sig_logo.imageWidth
+
+sign.append(sig_logo)
+sign.append(Spacer(1, 4 * mm))
+sign.append(Paragraph(shape("الوحدة التنفيذية لصيانة الطرق والأماكن العامة"),
+                      style("sl", 11.5, 18, alignment=TA_CENTER, textColor=GREEN)))
+sign.append(Paragraph(shape("نظام إدارة المشاريع — azal"),
+                      style("sl2", 10.5, 16, alignment=TA_CENTER, textColor=GREY)))
+sign.append(Spacer(1, 14 * mm))
+
+SIG_TITLES = ["مدير إدارة المشاريع", "المدير المالي", "المشرف الرئيسي (المدير)"]
+cells = []
+for t in SIG_TITLES:
+    cells.append([
+        Paragraph(shape("الاسم: ................................"),
+                  style("sg1", 10, 17, alignment=TA_CENTER)),
+        Spacer(1, 12 * mm),
+        Paragraph(shape("التوقيع: ................................"),
+                  style("sg2", 10, 17, alignment=TA_CENTER)),
+        Spacer(1, 7 * mm),
+        Paragraph(shape(t), style("sg3", 10.5, 17, alignment=TA_CENTER,
+                                  textColor=GREEN)),
+    ])
+grid = Table([[cells[0], cells[1], cells[2]]],
+             colWidths=[PAGE_W / 3] * 3, hAlign="CENTER", rowHeights=[48 * mm])
+grid.setStyle(TableStyle([
+    ("GRID", (0, 0), (-1, -1), 0.4, LINE),
+    ("BACKGROUND", (0, 0), (-1, -1), GREEN_L),
+    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ("TOPPADDING", (0, 0), (-1, -1), 6),
+]))
+sign.append(grid)
+sign.append(Spacer(1, 16 * mm))
+sign.append(Paragraph(shape("ختم الجهة"), style("st2", 10, 16, alignment=TA_CENTER,
+                                               textColor=GREY)))
+sign.append(Spacer(1, 26 * mm))
+sign.append(HRFlowable(width="45%", thickness=0.8, color=LINE, hAlign="CENTER"))
+
 doc = Doc(OUT)
-doc.build(cover + toc + parse(md))
+doc.build(cover + toc + parse(md) + sign)
 print("OK", OUT, os.path.getsize(OUT), "bytes")
