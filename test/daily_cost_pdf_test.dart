@@ -19,12 +19,8 @@ void main() {
     // قد تسبق اسم الخط بادئة subset مثل ABCDEF+Amiri-Regular.
     expect(pdf, contains('Amiri-Regular'));
     expect(pdf, contains('Amiri-Bold'));
-    // النص يبقى متجهياً، بينما تُضمّن صورتا الشعار في ترويسة كل صفحة.
+    // النص يبقى متجهياً، ويُضمّن النسر الجمهوري في رأس الصفحة.
     expect(pdf, contains('/Subtype /Image'));
-    expect(
-      RegExp(r'/Subtype\s*/Image').allMatches(pdf).length,
-      greaterThanOrEqualTo(2),
-    );
   });
 
   test('يضيف صور الموقع إلى تقرير التكاليف المنفصل', () async {

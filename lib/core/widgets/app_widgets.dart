@@ -438,46 +438,43 @@ class ReportPageMasthead extends StatelessWidget {
   const ReportPageMasthead({
     super.key,
     this.governorate = '',
-    this.height = 54,
+    this.weekday = '',
+    this.dateText = '',
+    this.hijriText = '',
+    this.reportNumber = 0,
+    this.height = 96,
   });
 
   final String governorate;
+  final String weekday;
+  final String dateText;
+  final String hijriText;
+  final int reportNumber;
   final double height;
 
   @override
   Widget build(BuildContext context) => Semantics(
-        label: 'شعار الوحدة التنفيذية والنسر الجمهوري ورأسية التقرير',
+        label: 'جدول بيانات التقرير والنسر الجمهوري وبيانات الجمهورية اليمنية',
         child: SizedBox(
           height: height,
           child: Row(
             textDirection: TextDirection.ltr,
             children: [
+              Expanded(flex: 3, child: _reportMetaTable()),
               Expanded(
-                flex: 3,
-                child: Center(
-                  child: Image.asset(
-                    'assets/icon/executive_unit_logo.png',
-                    width: height * 1.65,
-                    height: height,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                  ),
-                ),
-              ),
-              Expanded(
-                flex: 2,
+                flex: 4,
                 child: Center(
                   child: Image.asset(
                     'assets/icon/yemen_republic_eagle.png',
                     width: height * 1.65,
-                    height: height,
+                    height: height * 0.92,
                     fit: BoxFit.contain,
                     errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                   ),
                 ),
               ),
               Expanded(
-                flex: 4,
+                flex: 3,
                 child: Directionality(
                   textDirection: TextDirection.rtl,
                   child: Column(
@@ -496,7 +493,7 @@ class ReportPageMasthead extends StatelessWidget {
                           style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 8.5),
                         ),
                       const Text(
-                        'الوحدة التنفيذية لصيانة الطرق والأماكن العامة',
+                        'الوحدة التنفيذية لصيانة الطرق\nوالأماكن العامة',
                         textAlign: TextAlign.right,
                         style: TextStyle(fontSize: 8),
                       ),
@@ -508,6 +505,43 @@ class ReportPageMasthead extends StatelessWidget {
           ),
         ),
       );
+
+  Widget _reportMetaTable() {
+    final rows = <List<String>>[
+      <String>[weekday, 'اليوم :'],
+      <String>[dateText, 'التاريخ :'],
+      <String>[hijriText, 'الموافق :'],
+      <String>[reportNumber == 0 ? '—' : '( $reportNumber )', 'العدد :'],
+    ];
+    return Table(
+      textDirection: TextDirection.ltr,
+      border: TableBorder.all(color: const Color(0xff87919e), width: 0.6),
+      defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+      columnWidths: const <int, TableColumnWidth>{
+        0: FlexColumnWidth(1),
+        1: FlexColumnWidth(1),
+      },
+      children: [
+        for (final row in rows)
+          TableRow(children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+              alignment: Alignment.center,
+              color: row == rows.last ? const Color(0xfffffbef) : null,
+              child: Text(row[0], textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 8, fontWeight: FontWeight.w600)),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+              alignment: Alignment.center,
+              color: const Color(0xfff0f0f0),
+              child: Text(row[1], textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 8, fontWeight: FontWeight.w600)),
+            ),
+          ]),
+      ],
+    );
+  }
 }
 
 /// Compact brand strip for report app bars.
