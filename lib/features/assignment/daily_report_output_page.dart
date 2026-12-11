@@ -398,13 +398,7 @@ class _TemplatePreview extends StatelessWidget {
         decoration: BoxDecoration(border: Border.all(color: _border, width: .9)),
         padding: const EdgeInsets.all(5),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-            Expanded(flex: 7, child: _stateBlock()),
-            Padding(
-              padding: const EdgeInsetsDirectional.only(start: 6),
-              child: _brandMarks(height: 32),
-            ),
-          ]),
+          ReportPageMasthead(governorate: data.governorate, height: 52),
           const SizedBox(height: 3),
           _blueBanner(banner),
           const SizedBox(height: 3),
@@ -437,12 +431,9 @@ class _TemplatePreview extends StatelessWidget {
           decoration: BoxDecoration(border: Border.all(color: _border, width: .9)),
           padding: const EdgeInsets.all(6),
           child: Column(children: [
-            _brandMarks(height: 42),
+            ReportPageMasthead(governorate: data.governorate, height: 54),
             const SizedBox(height: 6),
-            Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-              Expanded(flex: 4, child: _stateBlock()),
-              Expanded(flex: 5, child: _coverInfoTable()),
-            ]),
+            _coverInfoTable(),
           ]),
         ),
         const SizedBox(height: 26),
@@ -515,40 +506,12 @@ class _TemplatePreview extends StatelessWidget {
         child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: _navy)),
       );
 
-  Widget _stateBlock() => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('الجمهورية اليمنية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: _navy)),
-          Text('محافظة ${data.governorate}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: _navy)),
-          const Text('الوحدة التنفيذية لصيانة الطرق والأماكن العامة', style: TextStyle(fontSize: 11, color: _navy)),
-        ],
-      );
-
   Widget _logoImage({double width = 58, double height = 42}) => Image.asset(
         'assets/icon/roads_authority_logo.png',
         width: width,
         height: height,
         fit: BoxFit.contain,
         errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-      );
-
-  Widget _brandMarks({double height = 34}) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Image.asset(
-            'assets/icon/yemen_republic_eagle.png',
-            width: height * 1.65,
-            height: height,
-            fit: BoxFit.contain,
-          ),
-          const SizedBox(width: 6),
-          Image.asset(
-            'assets/icon/executive_unit_logo.png',
-            width: height * 1.65,
-            height: height,
-            fit: BoxFit.contain,
-          ),
-        ],
       );
 
   Widget _blueBanner(String text) => Container(

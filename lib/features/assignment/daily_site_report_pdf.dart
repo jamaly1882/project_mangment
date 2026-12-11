@@ -318,27 +318,38 @@ class _TemplatePdf {
         ],
       );
 
-  /// شعارا الجمهورية والوحدة التنفيذية كما وردا في ملف النموذج المرجعي.
-  pw.Widget headerBrandMarks({double height = 40}) => pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.center,
+  /// ترويسة النموذج كما في الملف المرجعي: شعار الوحدة يساراً، النسر وسطاً،
+  /// وبيانات الجمهورية والمحافظة يميناً.
+  pw.Widget pageMasthead({double height = 40}) => pw.Row(
         crossAxisAlignment: pw.CrossAxisAlignment.center,
         children: [
-          if (republicanEagle != null)
-            pw.Image(
-              republicanEagle!,
-              width: height * 1.55,
-              height: height,
-              fit: pw.BoxFit.contain,
+          pw.Expanded(flex: 4, child: stateBlock()),
+          pw.Expanded(
+            flex: 2,
+            child: pw.Center(
+              child: republicanEagle == null
+                  ? pw.SizedBox(height: height)
+                  : pw.Image(
+                      republicanEagle!,
+                      width: height * 1.65,
+                      height: height,
+                      fit: pw.BoxFit.contain,
+                    ),
             ),
-          if (republicanEagle != null && executiveUnitLogo != null)
-            pw.SizedBox(width: 4),
-          if (executiveUnitLogo != null)
-            pw.Image(
-              executiveUnitLogo!,
-              width: height * 1.65,
-              height: height,
-              fit: pw.BoxFit.contain,
+          ),
+          pw.Expanded(
+            flex: 4,
+            child: pw.Center(
+              child: executiveUnitLogo == null
+                  ? pw.SizedBox(height: height)
+                  : pw.Image(
+                      executiveUnitLogo!,
+                      width: height * 1.75,
+                      height: height,
+                      fit: pw.BoxFit.contain,
+                    ),
             ),
+          ),
         ],
       );
 
@@ -434,19 +445,7 @@ class _TemplatePdf {
         child: pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
-            pw.Row(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Expanded(flex: 6, child: stateBlock()),
-                pw.Expanded(
-                  flex: 4,
-                  child: pw.Align(
-                    alignment: pw.Alignment.centerLeft,
-                    child: headerBrandMarks(height: 38),
-                  ),
-                ),
-              ],
-            ),
+            pageMasthead(height: 40),
             pw.SizedBox(height: 3),
             pw.Container(
               color: _bannerBlue,
@@ -533,36 +532,29 @@ class _TemplatePdf {
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.stretch,
       children: [
-        // الترويسة العليا: الدولة + بيانات التقرير.
+        // الترويسة الرسمية نفسها في الغلاف وكل الصفحات التالية.
         pw.Container(
           decoration: pw.BoxDecoration(
             border: pw.Border.all(color: _borderColor, width: .9),
           ),
           padding: const pw.EdgeInsets.all(6),
-          child: pw.Row(
-            crossAxisAlignment: pw.CrossAxisAlignment.center,
+          child: pw.Column(
             children: [
-              pw.Expanded(
-                flex: 3,
-                child: pw.Center(child: headerBrandMarks(height: 42)),
-              ),
-              pw.Expanded(flex: 3, child: stateBlock()),
-              pw.Expanded(
-                flex: 5,
-                child: pw.Table(
-                  border: pw.TableBorder.all(color: _gridColor, width: .55),
-                  columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
-                    pw.FlexColumnWidth(9),
-                    pw.FlexColumnWidth(14),
-                  ]),
-                  defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
-                  children: [
-                    coverInfoRow('اليوم :', data.weekday),
-                    coverInfoRow('التاريخ :', data.dateText),
-                    coverInfoRow('الموافق :', data.hijriText),
-                    coverInfoRow('العدد :', '( ${data.reportNumber} )'),
-                  ],
-                ),
+              pageMasthead(height: 42),
+              pw.SizedBox(height: 4),
+              pw.Table(
+                border: pw.TableBorder.all(color: _gridColor, width: .55),
+                columnWidths: rtlTableColumnWidths(const <pw.TableColumnWidth>[
+                  pw.FlexColumnWidth(9),
+                  pw.FlexColumnWidth(14),
+                ]),
+                defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+                children: [
+                  coverInfoRow('اليوم :', data.weekday),
+                  coverInfoRow('التاريخ :', data.dateText),
+                  coverInfoRow('الموافق :', data.hijriText),
+                  coverInfoRow('العدد :', '( ${data.reportNumber} )'),
+                ],
               ),
             ],
           ),

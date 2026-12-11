@@ -76,13 +76,21 @@ class _DailyCostProjectPageState extends State<DailyCostProjectPage> {
     }
     final docs = ids.isEmpty
         ? (await db.collection('projects').get()).docs
-            .map((d) => _Project(d.id, _name(d.data())))
+            .map((d) => _Project(
+                  d.id,
+                  _name(d.data()),
+                  governorate: _governorate(d.data()),
+                ))
             .toList()
         : (await Future.wait(
             ids.map((id) => db.collection('projects').doc(id).get()),
           ))
             .where((d) => d.exists)
-            .map((d) => _Project(d.id, _name(d.data()!)))
+            .map((d) => _Project(
+                  d.id,
+                  _name(d.data()!),
+                  governorate: _governorate(d.data()!),
+                ))
             .toList();
     docs.sort((a, b) => a.name.compareTo(b.name));
     return docs;
@@ -92,6 +100,9 @@ class _DailyCostProjectPageState extends State<DailyCostProjectPage> {
     final name = (data['name'] ?? data['projectName'] ?? '').toString().trim();
     return name.isEmpty ? 'مشروع بدون اسم' : name;
   }
+
+  static String _governorate(Map<String, dynamic> data) =>
+      (data['governorateName'] ?? data['governorate'] ?? '').toString().trim();
 
   @override
   Widget build(BuildContext context) => Directionality(
@@ -151,6 +162,7 @@ class _DailyCostProjectPageState extends State<DailyCostProjectPage> {
                             builder: (_) => DailyCostPdfPage(
                               projectId: project.id,
                               projectName: project.name,
+                              governorate: project.governorate,
                             ),
                           ),
                         ),
@@ -183,9 +195,10 @@ class _DailyCostProjectPageState extends State<DailyCostProjectPage> {
 }
 
 class _Project {
-  const _Project(this.id, this.name);
+  const _Project(this.id, this.name, {this.governorate = ''});
   final String id;
   final String name;
+  final String governorate;
 }
 
 class DailyCostPdfPage extends StatefulWidget {
@@ -193,10 +206,12 @@ class DailyCostPdfPage extends StatefulWidget {
     super.key,
     required this.projectId,
     required this.projectName,
+    this.governorate = '',
   });
 
   final String projectId;
   final String projectName;
+  final String governorate;
 
   @override
   State<DailyCostPdfPage> createState() => _DailyCostPdfPageState();
@@ -706,6 +721,7 @@ class _DailyCostPdfPageState extends State<DailyCostPdfPage> {
                                     'تقرير تكاليف المشرف - ${widget.projectName}.pdf',
                                 build: (format) => buildDailyCostPdf(
                                   projectName: widget.projectName,
+                                  governorate: widget.governorate,
                                   items: data.items,
                                   generatedAt: _generatedAt,
                                   format: format,
@@ -763,6 +779,7 @@ class _DailyCostPdfPageState extends State<DailyCostPdfPage> {
 /// صور الموقع المتاحة لذلك اليوم في صفحات مستقلة في نهاية التقرير.
 Future<Uint8List> buildDailyCostPdf({
   required String projectName,
+  String governorate = '',
   required List<Map<String, dynamic>> items,
   required DateTime generatedAt,
   PdfPageFormat format = PdfPageFormat.a4,
@@ -810,6 +827,7 @@ Future<Uint8List> buildDailyCostPdf({
       header: (_) => _dailyCostPageHeader(
         fonts: fonts,
         projectName: name,
+        governorate: governorate,
         reportDate: start,
         republicanEagle: republicanEagle,
         executiveUnitLogo: executiveUnitLogo,
@@ -897,6 +915,7 @@ Future<Uint8List> buildDailyCostPdf({
     doc: doc,
     fonts: fonts,
     projectName: name,
+    governorate: governorate,
     reportDate: start,
     format: format,
     photos: sitePhotos,
@@ -909,6 +928,7 @@ Future<Uint8List> buildDailyCostPdf({
 pw.Widget _dailyCostPageHeader({
   required ArabicPdfFonts fonts,
   required String projectName,
+  required String governorate,
   required DateTime reportDate,
   required pw.MemoryImage? republicanEagle,
   required pw.MemoryImage? executiveUnitLogo,
@@ -920,55 +940,66 @@ pw.Widget _dailyCostPageHeader({
       decoration: pw.BoxDecoration(
         border: pw.Border.all(color: _costBorderColor, width: .6),
       ),
-      child: pw.Row(
-        crossAxisAlignment: pw.CrossAxisAlignment.center,
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         children: [
-          pw.Expanded(
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-              children: [
-                fonts.text(title, size: 10.5, isBold: true),
-                fonts.text(
-                  'المشروع: $projectName    —    يوم التقرير: ${formatPdfDate(reportDate)}',
-                  size: 8,
-                  color: ArabicPdfFonts.mutedColor,
+          // RTL order: government text at right, eagle centered, unit mark left.
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.center,
+            children: [
+              pw.Expanded(flex: 4, child: _dailyCostStateBlock(fonts, governorate)),
+              pw.Expanded(
+                flex: 2,
+                child: pw.Center(
+                  child: republicanEagle == null
+                      ? pw.SizedBox(height: 34)
+                      : pw.Image(
+                          republicanEagle,
+                          width: 58,
+                          height: 35,
+                          fit: pw.BoxFit.contain,
+                        ),
                 ),
-              ],
-            ),
+              ),
+              pw.Expanded(
+                flex: 4,
+                child: pw.Center(
+                  child: executiveUnitLogo == null
+                      ? pw.SizedBox(height: 34)
+                      : pw.Image(
+                          executiveUnitLogo,
+                          width: 61,
+                          height: 37,
+                          fit: pw.BoxFit.contain,
+                        ),
+                ),
+              ),
+            ],
           ),
-          pw.SizedBox(width: 8),
-          _dailyCostBrandMarks(
-            republicanEagle: republicanEagle,
-            executiveUnitLogo: executiveUnitLogo,
+          pw.SizedBox(height: 3),
+          fonts.text(title, size: 9.5, isBold: true, align: pw.TextAlign.center),
+          fonts.text(
+            'المشروع: $projectName    —    يوم التقرير: ${formatPdfDate(reportDate)}',
+            size: 7.5,
+            color: ArabicPdfFonts.mutedColor,
+            align: pw.TextAlign.center,
           ),
         ],
       ),
     );
 
-pw.Widget _dailyCostBrandMarks({
-  required pw.MemoryImage? republicanEagle,
-  required pw.MemoryImage? executiveUnitLogo,
-}) =>
-    pw.Row(
-      mainAxisSize: pw.MainAxisSize.min,
-      crossAxisAlignment: pw.CrossAxisAlignment.center,
+pw.Widget _dailyCostStateBlock(ArabicPdfFonts fonts, String governorate) =>
+    pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.end,
       children: [
-        if (republicanEagle != null)
-          pw.Image(
-            republicanEagle,
-            width: 48,
-            height: 32,
-            fit: pw.BoxFit.contain,
-          ),
-        if (republicanEagle != null && executiveUnitLogo != null)
-          pw.SizedBox(width: 3),
-        if (executiveUnitLogo != null)
-          pw.Image(
-            executiveUnitLogo,
-            width: 52,
-            height: 32,
-            fit: pw.BoxFit.contain,
-          ),
+        fonts.text('الجمهورية اليمنية', size: 9, isBold: true, align: pw.TextAlign.right),
+        if (governorate.trim().isNotEmpty)
+          fonts.text('محافظة ${governorate.trim()}', size: 8, align: pw.TextAlign.right),
+        fonts.text(
+          'الوحدة التنفيذية لصيانة الطرق والأماكن العامة',
+          size: 7,
+          align: pw.TextAlign.right,
+        ),
       ],
     );
 
@@ -992,6 +1023,7 @@ void _appendSitePhotoPages({
   required pw.Document doc,
   required ArabicPdfFonts fonts,
   required String projectName,
+  required String governorate,
   required DateTime reportDate,
   required PdfPageFormat format,
   required List<Uint8List> photos,
@@ -1012,6 +1044,7 @@ void _appendSitePhotoPages({
       _dailyCostPageHeader(
         fonts: fonts,
         projectName: projectName,
+        governorate: governorate,
         reportDate: reportDate,
         republicanEagle: republicanEagle,
         executiveUnitLogo: executiveUnitLogo,
