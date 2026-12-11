@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
@@ -74,18 +76,91 @@ class DailyReportArchivePage extends StatelessWidget {
 }
 
 /// عرض «نموذج التقرير الفني اليومي» بنفس جداول الملف المطبوع.
-class DailyReportOutputPage extends StatelessWidget {
+class DailyReportOutputPage extends StatefulWidget {
   const DailyReportOutputPage({super.key, required this.reportId});
 
   final String reportId;
 
+  @override
+  State<DailyReportOutputPage> createState() => _DailyReportOutputPageState();
+}
+
+class _DailyReportOutputPageState extends State<DailyReportOutputPage> {
+  static const Duration _loadTimeout = Duration(seconds: 60);
+
+  late Future<DailyReportTemplateData> _reportFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _reportFuture = _loadWithTimeout();
+  }
+
+  @override
+  void didUpdateWidget(covariant DailyReportOutputPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.reportId != widget.reportId) {
+      _reportFuture = _loadWithTimeout();
+    }
+  }
+
+  Future<DailyReportTemplateData> _loadWithTimeout() =>
+      _load().timeout(_loadTimeout);
+
   Future<DailyReportTemplateData> _load() async {
     final snapshot = await FirebaseFirestore.instance
         .collection('daily_site_reports')
-        .doc(reportId)
+        .doc(widget.reportId)
         .get();
     if (!snapshot.exists) throw StateError('التقرير غير موجود');
-    return DailyReportTemplateData.load(snapshot.data() ?? <String, dynamic>{}, reportId);
+    return DailyReportTemplateData.load(
+      snapshot.data() ?? <String, dynamic>{},
+      widget.reportId,
+    );
+  }
+
+  void _retryLoad() {
+    setState(() {
+      _reportFuture = _loadWithTimeout();
+    });
+  }
+
+  String _loadErrorMessage(Object? error) {
+    if (error is TimeoutException) {
+      return 'انتهت مهلة تحميل التقرير بعد دقيقة. تحقق من اتصال الإنترنت ثم أعد المحاولة.';
+    }
+    if (error is StateError && error.message == 'التقرير غير موجود') {
+      return 'لم يتم العثور على التقرير المطلوب.';
+    }
+    return 'تعذر تحميل بيانات التقرير. تحقق من اتصال الإنترنت وصلاحية الوصول، ثم أعد المحاولة.';
+  }
+
+  Widget _loadError(Object? error) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline, color: AppColors.danger, size: 42),
+            const SizedBox(height: 12),
+            const Text(
+              'تعذر تحميل التقرير الفني اليومي',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            Text(_loadErrorMessage(error), textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _retryLoad,
+              icon: const Icon(Icons.refresh),
+              label: const Text('إعادة المحاولة'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _printPdf(BuildContext context, DailyReportTemplateData data) async {
@@ -118,14 +193,17 @@ class DailyReportOutputPage extends StatelessWidget {
                 tooltip: 'طباعة أو حفظ PDF',
                 icon: const Icon(Icons.picture_as_pdf_outlined),
                 onPressed: () async {
-                  final messenger = ScaffoldMessenger.of(context);
                   try {
-                    final data = await _load();
+                    final data = await _reportFuture;
                     if (!context.mounted) return;
                     await _printPdf(context, data);
                   } catch (error) {
-                    messenger.showSnackBar(SnackBar(
-                      content: Text('تعذر فتح التقرير: $error', textDirection: TextDirection.rtl),
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(
+                        _loadErrorMessage(error),
+                        textDirection: TextDirection.rtl,
+                      ),
                     ));
                   }
                 },
@@ -134,13 +212,22 @@ class DailyReportOutputPage extends StatelessWidget {
           ],
         ),
         body: FutureBuilder<DailyReportTemplateData>(
-          future: _load(),
+          future: _reportFuture,
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
+              return const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(),
+                    SizedBox(height: 12),
+                    Text('جاري تحميل التقرير الفني اليومي...'),
+                  ],
+                ),
+              );
             }
             if (snapshot.hasError || !snapshot.hasData) {
-              return const Center(child: Text('تعذر فتح التقرير المطلوب.'));
+              return _loadError(snapshot.error);
             }
             return _TemplatePreview(data: snapshot.data!);
           },
