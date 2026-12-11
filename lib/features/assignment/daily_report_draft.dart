@@ -200,6 +200,7 @@ class DailyReportDraft {
       }
       boqRows.add(DailyReportBoqRow(
         number: i + 1,
+        itemId: itemId,
         description: _itemName(item),
         unit: _text(item['unit'], fallback: '—'),
         unitPrice: _unitPrice(item),
@@ -455,6 +456,7 @@ class DailyReportDraft {
 class DailyReportBoqRow {
   const DailyReportBoqRow({
     required this.number,
+    this.itemId = '',
     required this.description,
     required this.unit,
     required this.unitPrice,
@@ -465,6 +467,7 @@ class DailyReportBoqRow {
   });
 
   final int number;
+  final String itemId;
   final String description;
   final String unit;
   final double unitPrice;

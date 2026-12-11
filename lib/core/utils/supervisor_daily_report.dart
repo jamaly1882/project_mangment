@@ -93,23 +93,15 @@ Map<String, dynamic> buildSupervisorDailyReportSnapshot({
     endExclusive: endExclusive,
   );
 
-  final taskCosts = <Map<String, dynamic>>[];
-  final dailyRecords = report.recorded.where((record) {
-    final recordedAt = record.recordedAt;
-    final savedOnReportDate = recordedAt != null &&
-        !recordedAt.isBefore(start) && recordedAt.isBefore(endExclusive);
-    return savedOnReportDate || record.dayChange.abs() > 0.005;
-  });
-  for (final record in dailyRecords) {
+  Map<String, dynamic> snapshotCostItem(SupervisorItemCostRecord record) {
     final lines = <Map<String, dynamic>>[];
     for (final schema in CostLineSchema.ordered) {
       for (final line in record.recordedLines[schema.kind]) {
         final label = CostLineSchema.text(line, schema.titleKey);
-        final unit = CostLineSchema.text(line, 'unit');
         lines.add(<String, dynamic>{
           'category': schema.title,
           'description': label.isEmpty ? schema.rowTitle : label,
-          'unit': unit,
+          'unit': CostLineSchema.text(line, 'unit'),
           'quantityDescription': schema.describeRecordedQuantity(line),
           'cost': schema.costOf(line),
         });
@@ -125,7 +117,7 @@ Map<String, dynamic> buildSupervisorDailyReportSnapshot({
         'cost': entry.value,
       });
     }
-    taskCosts.add(<String, dynamic>{
+    return <String, dynamic>{
       'itemId': record.itemId,
       'itemName': record.name,
       'itemCode': record.code,
@@ -135,8 +127,29 @@ Map<String, dynamic> buildSupervisorDailyReportSnapshot({
       'supervisorName': record.supervisorName,
       'recordedAt': record.recordedAt?.toIso8601String(),
       'lines': lines,
-    });
+    };
   }
+
+  // A compact per-item balance avoids duplicating every historical cost line
+  // in each saved report document; detailed lines are kept for the report day.
+  final allActualCostItems = <Map<String, dynamic>>[
+    for (final record in report.recorded)
+      <String, dynamic>{
+        'itemId': record.itemId,
+        'itemName': record.name,
+        'itemCode': record.code,
+        'actualTotal': record.actualTotal,
+      },
+  ];
+  final dailyRecords = report.recorded.where((record) {
+    final recordedAt = record.recordedAt;
+    final savedOnReportDate = recordedAt != null &&
+        !recordedAt.isBefore(start) && recordedAt.isBefore(endExclusive);
+    return savedOnReportDate || record.dayChange.abs() > 0.005;
+  });
+  final taskCosts = <Map<String, dynamic>>[
+    for (final record in dailyRecords) snapshotCostItem(record),
+  ];
 
   final changeItems = <Map<String, dynamic>>[];
   final itemNames = <String, String>{
@@ -166,6 +179,7 @@ Map<String, dynamic> buildSupervisorDailyReportSnapshot({
 
   return <String, dynamic>{
     'supervisorCostItems': taskCosts,
+    'supervisorActualCostItems': allActualCostItems,
     'supervisorCostChanges': changeItems,
     'supervisorCostSummary': <String, dynamic>{
       'dailyChange': report.supervisorChange,

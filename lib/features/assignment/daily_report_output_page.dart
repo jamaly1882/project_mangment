@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_widgets.dart';
 import 'daily_report_template_data.dart';
 import 'daily_site_report_pdf.dart';
 
@@ -187,6 +188,13 @@ class _DailyReportOutputPageState extends State<DailyReportOutputPage> {
         appBar: AppBar(
           title: const Text('التقرير الفني اليومي'),
           centerTitle: true,
+          bottom: const PreferredSize(
+            preferredSize: Size.fromHeight(38),
+            child: Padding(
+              padding: EdgeInsets.only(bottom: 5),
+              child: ReportIdentityMarks(height: 31),
+            ),
+          ),
           actions: [
             Builder(
               builder: (context) => IconButton(
@@ -299,11 +307,11 @@ class _TemplatePreview extends StatelessWidget {
                       )
                     else ...<Widget>[
                       _textBox(
-                        'يعرض هذا البيان التكاليف الفعلية التي سجلها مشرف المشروع. '
-                        'قيم جدول الكميات في الصفحة السابقة محسوبة وفق أسعار العقد، '
-                        'وأثر تحديث الأسعار أدناه معروض بشكل منفصل. تفاصيل البنود هنا '
-                        'للبنود التي شهدت تسجيلاً في يوم التقرير، وقيمها هي الفعلي المسجل '
-                        'على هذه البنود وقت حفظ التقرير؛ أما صافي التغيير اليومي فمفصل أدناه.',
+                        'يعرض هذا البيان تكاليف التنفيذ الفعلية التي سجلها مشرف المشروع. '
+                        'خانات التكلفة في جدول البنود السابق مأخوذة من هذه الإدخالات، '
+                        'بينما بقيت الكميات وسعر الوحدة ونسبة الإنجاز مرجعاً تعاقدياً. '
+                        'تفاصيل التكلفة أدناه مرتبطة بالبند والمشرف، وأثر تحديث الأسعار '
+                        'معروض بشكل منفصل عن تغييرات المشرف.'
                       ),
                       _sectionBar('ملخص تكاليف المشرف', _beigeBar),
                       _supervisorCostSummaryTable(),
@@ -390,11 +398,11 @@ class _TemplatePreview extends StatelessWidget {
         decoration: BoxDecoration(border: Border.all(color: _border, width: .9)),
         padding: const EdgeInsets.all(5),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
             Expanded(flex: 7, child: _stateBlock()),
-            Expanded(
-              flex: 3,
-              child: Align(alignment: Alignment.centerLeft, child: _logoImage()),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 6),
+              child: _brandMarks(height: 32),
             ),
           ]),
           const SizedBox(height: 3),
@@ -428,9 +436,13 @@ class _TemplatePreview extends StatelessWidget {
         Container(
           decoration: BoxDecoration(border: Border.all(color: _border, width: .9)),
           padding: const EdgeInsets.all(6),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-            Expanded(flex: 4, child: _stateBlock()),
-            Expanded(flex: 5, child: _coverInfoTable()),
+          child: Column(children: [
+            _brandMarks(height: 42),
+            const SizedBox(height: 6),
+            Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+              Expanded(flex: 4, child: _stateBlock()),
+              Expanded(flex: 5, child: _coverInfoTable()),
+            ]),
           ]),
         ),
         const SizedBox(height: 26),
@@ -520,6 +532,25 @@ class _TemplatePreview extends StatelessWidget {
         errorBuilder: (_, __, ___) => const SizedBox.shrink(),
       );
 
+  Widget _brandMarks({double height = 34}) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Image.asset(
+            'assets/icon/yemen_republic_eagle.png',
+            width: height * 1.65,
+            height: height,
+            fit: BoxFit.contain,
+          ),
+          const SizedBox(width: 6),
+          Image.asset(
+            'assets/icon/executive_unit_logo.png',
+            width: height * 1.65,
+            height: height,
+            fit: BoxFit.contain,
+          ),
+        ],
+      );
+
   Widget _blueBanner(String text) => Container(
         color: _bannerBg,
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
@@ -546,6 +577,9 @@ class _TemplatePreview extends StatelessWidget {
   // ----------------------------------------------------------
   // جداول المعلومات
   // ----------------------------------------------------------
+
+  String _moneyOrDash(double? value) =>
+      value == null ? '—' : templateMoney(value);
 
   Widget _cell(String value, {bool bold = false, Color? background, double size = 9.5}) =>
       Container(
@@ -655,17 +689,21 @@ class _TemplatePreview extends StatelessWidget {
   // ----------------------------------------------------------
 
   Widget _boqTable() {
-    const headers = <String>[
+    final headers = <String>[
       'م',
       'تفاصيل وبيانات البند',
       'الوحدة',
-      'سعر الوحدة',
+      'سعر الوحدة التعاقدي',
       'الكمية التعاقدية',
       'الكمية المنفذة سابقا',
       'الكمية المنفذة الحالية',
-      'قيمة المنفذ حاليا',
-      'الإجمالي الكلي للاعمال',
-      'أجمالي قيمة الأعمال المنفذة',
+      data.hasSupervisorCostSnapshot
+          ? 'صافي التكلفة الفعلية اليوم'
+          : 'قيمة المنفذ حاليا حسب العقد',
+      'الإجمالي الكلي للأعمال',
+      data.hasSupervisorCostSnapshot
+          ? 'إجمالي التكلفة الفعلية للبند'
+          : 'قيمة المنفذ حسب العقد',
       'نسبة الإنجاز للبند',
       'ملاحظات',
     ];
@@ -697,18 +735,31 @@ class _TemplatePreview extends StatelessWidget {
             templateQty(row.contractQuantity),
             templateQty(row.previousQuantity),
             templateQty(row.currentQuantity),
-            templateMoney(row.currentValue),
+            data.hasSupervisorCostSnapshot
+                ? _moneyOrDash(data.dailySupervisorCostForItem(row.itemId))
+                : templateMoney(row.currentValue),
             templateQty(row.totalQuantity),
-            templateMoney(row.totalValue),
+            data.hasSupervisorCostSnapshot
+                ? _moneyOrDash(data.supervisorActualCostForItem(row.itemId))
+                : templateMoney(row.totalValue),
             templatePercent(row.achievement * 100),
             row.notes,
           ]),
         _tableRow(
-          totalsRow('اجمالي قيمة الأعمال المنجزة في المشروع', <String>[
-            templateMoney(data.totalCurrentValue),
-            templateQty(data.totalExecutedQuantity),
-            templateMoney(data.totalExecutedValue),
-          ]),
+          totalsRow(
+            data.hasSupervisorCostSnapshot
+                ? 'إجمالي التكاليف الفعلية المسجلة'
+                : 'اجمالي قيمة الأعمال المنجزة في المشروع',
+            <String>[
+              data.hasSupervisorCostSnapshot
+                  ? templateMoney(data.supervisorCostSummary.dailyChange)
+                  : templateMoney(data.totalCurrentValue),
+              templateQty(data.totalExecutedQuantity),
+              data.hasSupervisorCostSnapshot
+                  ? templateMoney(data.supervisorCostSummary.actualTotal)
+                  : templateMoney(data.totalExecutedValue),
+            ],
+          ),
           bold: true,
           bg: _beigeBar,
         ),

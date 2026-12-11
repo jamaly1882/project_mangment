@@ -277,6 +277,7 @@ class DailyReportTemplateData {
     required this.surveyorsCount,
     required this.hasProjectData,
     this.supervisorCostItems = const <TemplateSupervisorCostItem>[],
+    this.supervisorActualCostItems = const <TemplateSupervisorCostItem>[],
     this.supervisorCostChanges = const <TemplateSupervisorCostChange>[],
     this.supervisorCostSummary = const TemplateSupervisorCostSummary(),
     this.hasSupervisorCostSnapshot = false,
@@ -340,10 +341,36 @@ class DailyReportTemplateData {
   final bool hasProjectData;
 
   /// لقطة تكاليف المشرف الفعلية المحفوظة مع التقرير.
+  /// تكاليف المشرف التي تغيّرت أو سُجلت في يوم التقرير.
   final List<TemplateSupervisorCostItem> supervisorCostItems;
+
+  /// آخر إجمالي فعلي مسجل على كل بند؛ مصدر أرقام التكلفة في جدول البنود.
+  final List<TemplateSupervisorCostItem> supervisorActualCostItems;
+
   final List<TemplateSupervisorCostChange> supervisorCostChanges;
   final TemplateSupervisorCostSummary supervisorCostSummary;
   final bool hasSupervisorCostSnapshot;
+
+  /// صافي تكاليف المشرف المسجلة اليوم على هذا البند، أو null إذا لم يتغير.
+  double? dailySupervisorCostForItem(String itemId) {
+    if (itemId.isEmpty) return null;
+    for (final change in supervisorCostChanges) {
+      if (change.itemId == itemId) return change.amount;
+    }
+    for (final item in supervisorCostItems) {
+      if (item.itemId == itemId) return item.actualTotal;
+    }
+    return null;
+  }
+
+  /// آخر إجمالي تكلفة فعلية مسجلة من المشرف على هذا البند.
+  double? supervisorActualCostForItem(String itemId) {
+    if (itemId.isEmpty) return null;
+    for (final item in supervisorActualCostItems) {
+      if (item.itemId == itemId) return item.actualTotal;
+    }
+    return null;
+  }
 
   /// مجموع قيمة الأعمال المنجزة في المشروع (ريال).
   double get totalExecutedValue {
@@ -582,29 +609,39 @@ class DailyReportTemplateData {
       ));
     }
 
-    // لقطة التكاليف الفعلية التي حفظها المشرف عند إنشاء التقرير.
-    final supervisorCostItems = <TemplateSupervisorCostItem>[];
-    for (final row in _rows(report['supervisorCostItems'])) {
-      final lines = <TemplateSupervisorCostLine>[
-        for (final line in _rows(row['lines']))
-          TemplateSupervisorCostLine(
-            category: _text(line['category'], fallback: 'تكاليف أخرى'),
-            description: _text(line['description'], fallback: 'تكلفة مسجلة'),
-            unit: _text(line['unit']),
-            quantityDescription: _text(line['quantityDescription']),
-            cost: ProjectCosts.nonNegative(line['cost']),
-          ),
-      ];
-      supervisorCostItems.add(TemplateSupervisorCostItem(
-        itemId: _text(row['itemId']),
-        itemName: _text(row['itemName'], fallback: 'بند بدون اسم'),
-        itemCode: _text(row['itemCode']),
-        unit: _text(row['unit']),
-        executedQuantity: ProjectCosts.nonNegative(row['executedQuantity']),
-        actualTotal: ProjectCosts.nonNegative(row['actualTotal']),
-        supervisorName: _text(row['supervisorName'], fallback: '—'),
-        lines: lines,
-      ));
+    // لقطة يوم التقرير، وإجمالي التكلفة الفعلية على جميع البنود.
+    List<TemplateSupervisorCostItem> parseCostItems(dynamic rawItems) =>
+        <TemplateSupervisorCostItem>[
+          for (final row in _rows(rawItems))
+            TemplateSupervisorCostItem(
+              itemId: _text(row['itemId']),
+              itemName: _text(row['itemName'], fallback: 'بند بدون اسم'),
+              itemCode: _text(row['itemCode']),
+              unit: _text(row['unit']),
+              executedQuantity:
+                  ProjectCosts.nonNegative(row['executedQuantity']),
+              actualTotal: ProjectCosts.nonNegative(row['actualTotal']),
+              supervisorName: _text(row['supervisorName'], fallback: '—'),
+              lines: <TemplateSupervisorCostLine>[
+                for (final line in _rows(row['lines']))
+                  TemplateSupervisorCostLine(
+                    category:
+                        _text(line['category'], fallback: 'تكاليف أخرى'),
+                    description:
+                        _text(line['description'], fallback: 'تكلفة مسجلة'),
+                    unit: _text(line['unit']),
+                    quantityDescription:
+                        _text(line['quantityDescription']),
+                    cost: ProjectCosts.nonNegative(line['cost']),
+                  ),
+              ],
+            ),
+        ];
+    final supervisorCostItems = parseCostItems(report['supervisorCostItems']);
+    var supervisorActualCostItems =
+        parseCostItems(report['supervisorActualCostItems']);
+    if (supervisorActualCostItems.isEmpty && supervisorCostItems.isNotEmpty) {
+      supervisorActualCostItems = supervisorCostItems;
     }
 
     final supervisorCostChanges = <TemplateSupervisorCostChange>[
@@ -737,6 +774,7 @@ class DailyReportTemplateData {
           workers.where((row) => row.profession.contains('مساح')).length,
       hasProjectData: projectData.isNotEmpty,
       supervisorCostItems: supervisorCostItems,
+      supervisorActualCostItems: supervisorActualCostItems,
       supervisorCostChanges: supervisorCostChanges,
       supervisorCostSummary: supervisorCostSummary,
       hasSupervisorCostSnapshot: hasSupervisorCostSnapshot,
