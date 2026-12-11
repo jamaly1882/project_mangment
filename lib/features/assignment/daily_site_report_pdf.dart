@@ -5,6 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../core/utils/arabic_pdf.dart';
+import '../../core/utils/report_photo_decoder.dart';
 import 'daily_report_template_data.dart';
 
 const PdfColor _navy = PdfColor.fromInt(0xff173b68);
@@ -188,7 +189,17 @@ Future<Uint8List> buildDailySiteReportPdf(DailyReportTemplateData data) async {
       'صور فوتوغرافية توضح الأعمال المنفذة في الموقع',
     ),
     footer: builder.pageFooter,
-    build: (_) => [builder.photosPage(photos)],
+    build: (_) => photos.isEmpty
+        ? [builder.photosPage(const <Uint8List>[])]
+        : [
+            for (var start = 0; start < photos.length; start += 4)
+              builder.photosPage(
+                photos.sublist(
+                  start,
+                  start + 4 < photos.length ? start + 4 : photos.length,
+                ),
+              ),
+          ],
   ));
 
   return doc.save();
@@ -1154,11 +1165,14 @@ Future<List<Uint8List>> _loadPhotos(List<String> urls) async {
     try {
       final uri = Uri.tryParse(url);
       if (uri == null || !uri.hasScheme) continue;
-      final bytes = await NetworkAssetBundle(uri).load(url);
-      if (bytes.lengthInBytes > 0) {
-        result.add(
-          bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+      final response = await NetworkAssetBundle(uri).load(url);
+      if (response.lengthInBytes > 0) {
+        final bytes = response.buffer.asUint8List(
+          response.offsetInBytes,
+          response.lengthInBytes,
         );
+        final pdfBytes = await normalizeReportPhotoForPdf(bytes);
+        if (pdfBytes != null) result.add(pdfBytes);
       }
     } catch (_) {
       // صورة مفقودة لا تمنع إصدار التقرير.

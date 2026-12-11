@@ -12,6 +12,7 @@ import '../../core/utils/arabic_pdf.dart';
 import '../../core/utils/cost_lines.dart';
 import '../../core/utils/costs.dart';
 import '../../core/utils/hijri_date.dart';
+import '../../core/utils/report_photo_decoder.dart';
 import '../../core/utils/supervisor_cost_report.dart';
 import '../admin/daily_reports_page.dart';
 
@@ -447,13 +448,14 @@ class _DailyCostPdfPageState extends State<DailyCostPdfPage> {
       }
       try {
         final data = await NetworkAssetBundle(uri).load(url);
-        final bytes =
+        final sourceBytes =
             data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-        if (!_isPdfSupportedPhoto(bytes)) {
+        final pdfBytes = await normalizeReportPhotoForPdf(sourceBytes);
+        if (pdfBytes == null) {
           failedPhotoCount++;
           continue;
         }
-        photos.add(bytes);
+        photos.add(pdfBytes);
       } catch (_) {
         failedPhotoCount++;
       }
@@ -472,23 +474,6 @@ class _DailyCostPdfPageState extends State<DailyCostPdfPage> {
     if (value is DateTime) return value;
     if (value is String) return DateTime.tryParse(value);
     return null;
-  }
-
-  static bool _isPdfSupportedPhoto(Uint8List bytes) {
-    final isPng = bytes.length >= 8 &&
-        bytes[0] == 0x89 &&
-        bytes[1] == 0x50 &&
-        bytes[2] == 0x4e &&
-        bytes[3] == 0x47 &&
-        bytes[4] == 0x0d &&
-        bytes[5] == 0x0a &&
-        bytes[6] == 0x1a &&
-        bytes[7] == 0x0a;
-    final isJpeg = bytes.length >= 3 &&
-        bytes[0] == 0xff &&
-        bytes[1] == 0xd8 &&
-        bytes[2] == 0xff;
-    return isPng || isJpeg;
   }
 
   static Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _docsByIds(
