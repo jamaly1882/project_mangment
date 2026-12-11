@@ -2,30 +2,21 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'core/services/supabase_storage_service.dart';
+import 'core/services/supabase_storage_service.dart' deferred as supabase_storage;
 import 'features/auth/login_page.dart';
-import 'firebase_options.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // ارسم الواجهة أولاً؛ بدء الخدمات بعد الإطار الأول يقلل العمل المتزامن
-  // أثناء فتح الصفحة الأولى. تسجيل الدخول يهيئ Firebase عند الحاجة أيضاً.
+  // ارسم واجهة الدخول أولاً. تحميل الخدمات الثقيلة يبدأ بعد أول إطار حتى لا
+  // تبقى شاشة البدء ظاهرة أثناء تهيئة Firebase أو Supabase.
   runApp(const MyApp());
   WidgetsBinding.instance.addPostFrameCallback((_) {
     unawaited(
-      ensureFirebaseInitialized().catchError((Object e, StackTrace stackTrace) {
-        debugPrint('================================');
-        debugPrint('FIREBASE INITIALIZATION ERROR');
-        debugPrint('$e');
-        debugPrint('$stackTrace');
-        debugPrint('================================');
-      }),
-    );
-
-    // تخزين الصور لا يلزم لعرض واجهة الدخول؛ ابدأ تهيئته بعد الرسم.
-    unawaited(
-      SupabaseStorageService.initialize().catchError((Object e) {
+      supabase_storage
+          .loadLibrary()
+          .then<void>((_) => supabase_storage.SupabaseStorageService.initialize())
+          .catchError((Object e) {
         debugPrint('SUPABASE INITIALIZATION ERROR: $e');
       }),
     );
