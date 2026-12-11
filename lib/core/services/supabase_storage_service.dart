@@ -169,15 +169,17 @@ class SupabaseStorageService {
   // =====================================================
 
   /// عرض محتويات مجلد (مع إمكانية التصفية بالامتداد).
-  Future<List<StorageFileObject>> listFiles({
+  Future<List<FileObject>> listFiles({
     String folder = '',
     String bucket = SupabaseConfig.mediaBucket,
     int limit = 100,
   }) =>
       _client.storage.from(bucket).list(
             path: folder,
-            limit: limit,
-            sortBy: const SortBy(column: 'created_at', order: SortOrder.desc),
+            searchOptions: SearchOptions(
+              limit: limit,
+              sortBy: const SortBy(column: 'created_at', order: 'desc'),
+            ),
           );
 
   // =====================================================
