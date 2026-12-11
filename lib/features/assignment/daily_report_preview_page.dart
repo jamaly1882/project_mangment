@@ -800,26 +800,50 @@ class _PreviewBody extends StatelessWidget {
                 fontWeight: bold ? FontWeight.bold : FontWeight.normal)),
       ));
 
-  TemplateSupervisorCostItem? _costItemFor(
-    Iterable<TemplateSupervisorCostItem> items,
-    String itemId,
-  ) {
+  List<Map<String, dynamic>> _snapshotRows(dynamic value) {
+    if (value is! List) return const <Map<String, dynamic>>[];
+    return <Map<String, dynamic>>[
+      for (final row in value)
+        if (row is Map) Map<String, dynamic>.from(row),
+    ];
+  }
+
+  double? _dailyActualCostFor(String itemId) {
     if (itemId.isEmpty) return null;
-    for (final item in items) {
-      if (item.itemId == itemId) return item;
+    for (final change
+        in _snapshotRows(draft.supervisorCostSnapshot['supervisorCostChanges'])) {
+      if ((change['itemId'] ?? '').toString().trim() == itemId) {
+        return ProjectCosts.toDouble(change['amount']);
+      }
+    }
+    for (final item
+        in _snapshotRows(draft.supervisorCostSnapshot['supervisorCostItems'])) {
+      if ((item['itemId'] ?? '').toString().trim() == itemId) {
+        return ProjectCosts.toDouble(item['actualTotal']);
+      }
     }
     return null;
   }
 
-  double? _dailyActualCostFor(String itemId) {
-    for (final change in draft.supervisorCostChanges) {
-      if (change.itemId == itemId) return change.amount;
+  double? _totalActualCostFor(String itemId) {
+    if (itemId.isEmpty) return null;
+    final actualItems = _snapshotRows(
+      draft.supervisorCostSnapshot['supervisorActualCostItems'],
+    );
+    for (final item in actualItems) {
+      if ((item['itemId'] ?? '').toString().trim() == itemId) {
+        return ProjectCosts.toDouble(item['actualTotal']);
+      }
     }
-    return _costItemFor(draft.supervisorCostItems, itemId)?.actualTotal;
+    // Old saved snapshots contain only the daily item rows.
+    for (final item
+        in _snapshotRows(draft.supervisorCostSnapshot['supervisorCostItems'])) {
+      if ((item['itemId'] ?? '').toString().trim() == itemId) {
+        return ProjectCosts.toDouble(item['actualTotal']);
+      }
+    }
+    return null;
   }
-
-  double? _totalActualCostFor(String itemId) =>
-      _costItemFor(draft.supervisorActualCostItems, itemId)?.actualTotal;
 
   String _costValue(double? value) => value == null ? '—' : _money(value);
 
