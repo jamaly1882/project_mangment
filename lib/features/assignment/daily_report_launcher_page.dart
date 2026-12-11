@@ -1,0 +1,290 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+
+import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_widgets.dart';
+import 'daily_report_form_page.dart';
+import 'daily_report_preview_page.dart';
+
+/// خطوة «التقرير اليومي» لمشرف المشروع: يختار المشروع أولًا.
+///
+/// بعد الاختيار يُفتح **نموذج التقرير اليومي** مباشرةً بكل صفحاته
+/// (الغلاف، جدول الكميات ونسب الإنجاز، الأعمال التفصيلية، العمالة والمعدات
+/// والمواد، المحروقات والعاملون والصور) بدل الاكتفاء بتقرير الصرف.
+class DailyReportLauncherPage extends StatefulWidget {
+  const DailyReportLauncherPage({super.key, this.projectIds = const <String>[]});
+
+  final List<String> projectIds;
+
+  @override
+  State<DailyReportLauncherPage> createState() =>
+      _DailyReportLauncherPageState();
+}
+
+class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
+  late Future<List<_ReportProject>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
+  }
+
+  Future<List<_ReportProject>> _load() async {
+    final db = FirebaseFirestore.instance;
+    final ids = widget.projectIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+
+    // حسابات المشرفين: نستخرج المشاريع من إسنادات البنود إن لم تُمرَّر.
+    if (ids.isEmpty) {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null) return const <_ReportProject>[];
+      for (final collection in const <String>[
+        'item_supervisors',
+        'item_drivers',
+      ]) {
+        final field = collection == 'item_supervisors' ? 'supervisorId' : 'driverId';
+        try {
+          final snapshot = await db
+              .collection(collection)
+              .where(field, isEqualTo: uid)
+              .get();
+          ids.addAll(snapshot.docs
+              .map((d) => d.data())
+              .where((d) => d['active'] != false)
+              .map((d) => (d['projectId'] ?? '').toString().trim())
+              .where((id) => id.isNotEmpty));
+        } catch (_) {
+          // تجاهل: بعض الحسابات لا تملك إسنادات في هذا السجل.
+        }
+      }
+    }
+
+    if (ids.isEmpty) return const <_ReportProject>[];
+
+    final projects = <_ReportProject>[];
+    for (final id in ids) {
+      try {
+        final doc = await db.collection('projects').doc(id).get();
+        if (!doc.exists) continue;
+        final data = doc.data() ?? <String, dynamic>{};
+        projects.add(_ReportProject(
+          id: doc.id,
+          name: _name(data),
+          code: (data['code'] ?? '').toString().trim(),
+          district: (data['districtName'] ?? '').toString().trim(),
+          governorate: (data['governorateName'] ?? '').toString().trim(),
+        ));
+      } catch (_) {
+        // مشروع محذوف أو غير متاح.
+      }
+    }
+    projects.sort((a, b) => a.name.compareTo(b.name));
+    return projects;
+  }
+
+  static String _name(Map<String, dynamic> data) {
+    final name = (data['name'] ?? data['projectName'] ?? '').toString().trim();
+    return name.isEmpty ? 'مشروع بدون اسم' : name;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xfff3f5f8),
+        appBar: AppBar(
+          title: const Text('التقرير اليومي'),
+          centerTitle: true,
+        ),
+        body: FutureBuilder<List<_ReportProject>>(
+          future: _future,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (snapshot.hasError) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('تعذر تحميل المشاريع:\n${snapshot.error}',
+                          textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      TextButton(
+                        onPressed: () => setState(() => _future = _load()),
+                        child: const Text('إعادة المحاولة'),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+            final projects = snapshot.data ?? const <_ReportProject>[];
+            if (projects.isEmpty) {
+              return const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'لا توجد مشاريع مرتبطة بحسابك.\n'
+                    'اطلب من مدير إدارة المشاريع إسناد بنود مشروع إليك أولًا.',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              );
+            }
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
+              children: [
+                const AppPageHeader(
+                  title: 'اختر المشروع',
+                  subtitle:
+                      'يُفتح نموذج التقرير اليومي كاملًا: الغلاف، جدول الكميات '
+                      'ونسب الإنجاز، الأعمال التفصيلية، العمالة والمعدات '
+                      'والمواد، المحروقات والصور.',
+                  icon: Icons.assessment_outlined,
+                ),
+                AppSpacing.verticalLg,
+                for (final project in projects) ...[
+                  _ProjectCard(
+                    project: project,
+                    onPreview: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => DailyReportPreviewPage(
+                          projectId: project.id,
+                          projectName: project.name,
+                        ),
+                      ),
+                    ),
+                    onCreate: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => DailyReportFormPage(
+                          projectIds: <String>[project.id],
+                          fixedProjectId: project.id,
+                        ),
+                      ),
+                    ),
+                  ),
+                  AppSpacing.verticalMd,
+                ],
+                const SizedBox(height: 6),
+                const Text(
+                  '«معاينة النموذج» تعرض التقرير ببيانات المشروع الحالية مباشرةً '
+                  'قبل تعبئته، و«تعبئة وحفظ» تفتح نموذج الإدخال اليومي.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _ProjectCard extends StatelessWidget {
+  const _ProjectCard({
+    required this.project,
+    required this.onPreview,
+    required this.onCreate,
+  });
+
+  final _ReportProject project;
+  final VoidCallback onPreview;
+  final VoidCallback onCreate;
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitle = <String>[
+      if (project.code.isNotEmpty) 'رقم المشروع: ${project.code}',
+      if (project.district.isNotEmpty) 'مديرية ${project.district}',
+      if (project.governorate.isNotEmpty) project.governorate,
+    ].join(' • ');
+
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: Color(0xffe2e8f0)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: const Color(0xffe8f0fb),
+                  child: Icon(Icons.domain_outlined, color: AppColors.primary),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(project.name,
+                          style: const TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.bold)),
+                      if (subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(subtitle,
+                            style: const TextStyle(
+                                fontSize: 12, color: AppColors.textSecondary)),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onPreview,
+                    icon: const Icon(Icons.preview_outlined, size: 18),
+                    label: const Text('معاينة النموذج'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: onCreate,
+                    icon: const Icon(Icons.edit_note_outlined, size: 18),
+                    label: const Text('تعبئة وحفظ'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReportProject {
+  const _ReportProject({
+    required this.id,
+    required this.name,
+    required this.code,
+    required this.district,
+    required this.governorate,
+  });
+
+  final String id;
+  final String name;
+  final String code;
+  final String district;
+  final String governorate;
+}

@@ -7,13 +7,22 @@ import '../../core/services/supabase_storage_service.dart';
 import '../../core/utils/supervisor_daily_report.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_widgets.dart';
+import 'daily_report_draft.dart';
 import 'daily_report_output_page.dart';
+import 'daily_report_preview_page.dart';
 
 /// نموذج تقرير الموقع اليومي، منسق كصفحة تقرير قابلة للتعبئة والحفظ.
 class DailyReportFormPage extends StatefulWidget {
-  const DailyReportFormPage({super.key, this.projectIds = const <String>[]});
+  const DailyReportFormPage({
+    super.key,
+    this.projectIds = const <String>[],
+    this.fixedProjectId,
+  });
 
   final List<String> projectIds;
+
+  /// إن حُدِّد مشروع واحد من شاشة الاختيار يُقفل حقل المشروع عليه.
+  final String? fixedProjectId;
 
   @override
   State<DailyReportFormPage> createState() => _DailyReportFormPageState();
@@ -71,7 +80,10 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
       if (!mounted) return;
       setState(() {
         _projects = projects;
-        _projectId = projects.isEmpty ? null : projects.first.id;
+        final fixed = widget.fixedProjectId?.trim() ?? '';
+        _projectId = fixed.isNotEmpty && projects.any((p) => p.id == fixed)
+            ? fixed
+            : (projects.isEmpty ? null : projects.first.id);
         _loadingProjects = false;
       });
     } catch (e) {
@@ -145,6 +157,10 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
   }
 
   Map<String, dynamic> _rowData(_ReportRowControllers row) => row.toMap();
+
+  /// صف معدات لمعاينة النموذج: الكود والساعات والديزل من النموذج نفسه حين
+  /// تتوفر حقولها، وإلا يبقى الصف بالاسم والساعات فقط.
+  Map<String, dynamic> _equipmentRowData(_ReportRowControllers row) => row.toMap();
 
   Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _docsByIds(
     String collection,
@@ -292,6 +308,39 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
     }
   }
 
+  /// ما كتبه المشرف في النموذج الآن، يُمرَّر لمعاينة «نموذج التقرير اليومي».
+  Map<String, dynamic> _draftMap() => <String, dynamic>{
+        'workDescription': _workController.text.trim(),
+        'notes': _notesController.text.trim(),
+        'engineerName': _engineerController.text.trim(),
+        'sectorOfficer': _sectorOfficerController.text.trim(),
+        'workers': _workers.map(_rowData).toList(),
+        'equipment': _equipment.map(_equipmentRowData).toList(),
+        'materials': _materials.map(_rowData).toList(),
+        'fuel': _fuel.map((row) => row.toMap()).toList(),
+        'photoUrls': _photoUrls,
+      };
+
+  /// معاينة التقرير بكل صفحاته قبل الحفظ.
+  Future<void> _preview() async {
+    if (_projectId == null) {
+      _toast('اختر المشروع أولاً.', error: true);
+      return;
+    }
+    final project = _projects.firstWhere((p) => p.id == _projectId);
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DailyReportPreviewPage(
+          projectId: _projectId!,
+          projectName: _projectName(project.data()),
+          date: _date,
+          draft: _draftMap(),
+        ),
+      ),
+    );
+  }
+
   void _toast(String message, {bool error = false}) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(message, textDirection: TextDirection.rtl),
@@ -314,6 +363,11 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
           centerTitle: true,
           actions: [
             IconButton(
+              tooltip: 'معاينة النموذج',
+              onPressed: _saving ? null : _preview,
+              icon: const Icon(Icons.preview_outlined),
+            ),
+            IconButton(
               tooltip: 'حفظ التقرير',
               onPressed: _saving ? null : _save,
               icon: const Icon(Icons.save_outlined),
@@ -332,9 +386,17 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                       _section('بيانات التقرير', Icons.assignment_outlined, [
                         DropdownButtonFormField<String>(
                           value: _projectId,
-                          decoration: const InputDecoration(labelText: 'اسم المشروع', prefixIcon: Icon(Icons.domain_outlined)),
+                          decoration: InputDecoration(
+                            labelText: 'اسم المشروع',
+                            prefixIcon: const Icon(Icons.domain_outlined),
+                            helperText: (widget.fixedProjectId ?? '').isEmpty
+                                ? null
+                                : 'المشروع محدّد من شاشة الاختيار',
+                          ),
                           items: _projects.map((p) => DropdownMenuItem(value: p.id, child: Text(_projectName(p.data()), overflow: TextOverflow.ellipsis))).toList(),
-                          onChanged: (value) => setState(() => _projectId = value),
+                          onChanged: (widget.fixedProjectId ?? '').isEmpty
+                              ? (value) => setState(() => _projectId = value)
+                              : null,
                         ),
                         const SizedBox(height: 10),
                         InkWell(
