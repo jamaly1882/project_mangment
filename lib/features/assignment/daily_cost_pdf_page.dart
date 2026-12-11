@@ -777,6 +777,10 @@ Future<Uint8List> buildDailyCostPdf({
   // نص متجهي مضمّن بخط Amiri على الويب وبقية المنصات؛ لا حاجة لتحويل السطور
   // إلى صور أو لتشكيل الحروف يدوياً لأن pdf/bidi تتولى ذلك مع TextDirection.rtl.
   final fonts = await ArabicPdfFonts.load();
+  final republicanEagle =
+      await _loadDailyReportBrandMark('assets/icon/yemen_republic_eagle.png');
+  final executiveUnitLogo =
+      await _loadDailyReportBrandMark('assets/icon/executive_unit_logo.png');
   final name = cleanArabicPdfText(projectName, placeholder: 'مشروع بدون اسم');
   final day = reportDate ?? generatedAt;
   final start = DateTime(day.year, day.month, day.day);
@@ -803,6 +807,13 @@ Future<Uint8List> buildDailyCostPdf({
       maxPages: 1000,
       margin: const pw.EdgeInsets.all(margin),
       crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      header: (_) => _dailyCostPageHeader(
+        fonts: fonts,
+        projectName: name,
+        reportDate: start,
+        republicanEagle: republicanEagle,
+        executiveUnitLogo: executiveUnitLogo,
+      ),
       footer: fonts.pageFooter,
       build: (_) => [
         fonts.text(
@@ -889,8 +900,87 @@ Future<Uint8List> buildDailyCostPdf({
     reportDate: start,
     format: format,
     photos: sitePhotos,
+    republicanEagle: republicanEagle,
+    executiveUnitLogo: executiveUnitLogo,
   );
   return doc.save();
+}
+
+pw.Widget _dailyCostPageHeader({
+  required ArabicPdfFonts fonts,
+  required String projectName,
+  required DateTime reportDate,
+  required pw.MemoryImage? republicanEagle,
+  required pw.MemoryImage? executiveUnitLogo,
+  String title = 'تقرير تكاليف المشروع من تسجيلات المشرف',
+}) =>
+    pw.Container(
+      margin: const pw.EdgeInsets.only(bottom: 8),
+      padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+      decoration: pw.BoxDecoration(
+        border: pw.Border.all(color: _costBorderColor, width: .6),
+      ),
+      child: pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.center,
+        children: [
+          pw.Expanded(
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+              children: [
+                fonts.text(title, size: 10.5, isBold: true),
+                fonts.text(
+                  'المشروع: $projectName    —    يوم التقرير: ${formatPdfDate(reportDate)}',
+                  size: 8,
+                  color: ArabicPdfFonts.mutedColor,
+                ),
+              ],
+            ),
+          ),
+          pw.SizedBox(width: 8),
+          _dailyCostBrandMarks(
+            republicanEagle: republicanEagle,
+            executiveUnitLogo: executiveUnitLogo,
+          ),
+        ],
+      ),
+    );
+
+pw.Widget _dailyCostBrandMarks({
+  required pw.MemoryImage? republicanEagle,
+  required pw.MemoryImage? executiveUnitLogo,
+}) =>
+    pw.Row(
+      mainAxisSize: pw.MainAxisSize.min,
+      crossAxisAlignment: pw.CrossAxisAlignment.center,
+      children: [
+        if (republicanEagle != null)
+          pw.Image(
+            republicanEagle,
+            width: 48,
+            height: 32,
+            fit: pw.BoxFit.contain,
+          ),
+        if (republicanEagle != null && executiveUnitLogo != null)
+          pw.SizedBox(width: 3),
+        if (executiveUnitLogo != null)
+          pw.Image(
+            executiveUnitLogo,
+            width: 52,
+            height: 32,
+            fit: pw.BoxFit.contain,
+          ),
+      ],
+    );
+
+Future<pw.MemoryImage?> _loadDailyReportBrandMark(String assetPath) async {
+  try {
+    final data = await rootBundle.load(assetPath);
+    final bytes =
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    return bytes.isEmpty ? null : pw.MemoryImage(bytes);
+  } catch (_) {
+    return null;
+  }
 }
 
 const _costBorderColor = PdfColor.fromInt(0xff87919e);
@@ -905,6 +995,8 @@ void _appendSitePhotoPages({
   required DateTime reportDate,
   required PdfPageFormat format,
   required List<Uint8List> photos,
+  required pw.MemoryImage? republicanEagle,
+  required pw.MemoryImage? executiveUnitLogo,
 }) {
   if (photos.isEmpty) return;
 
@@ -917,33 +1009,24 @@ void _appendSitePhotoPages({
         ? start + photosPerPage
         : photos.length;
     final pageChildren = <pw.Widget>[
+      _dailyCostPageHeader(
+        fonts: fonts,
+        projectName: projectName,
+        reportDate: reportDate,
+        republicanEagle: republicanEagle,
+        executiveUnitLogo: executiveUnitLogo,
+        title: 'صور فوتوغرافية للأعمال المنفذة في الموقع',
+      ),
       pw.Container(
-        decoration: pw.BoxDecoration(
-          color: _costHeaderColor,
-          border: pw.Border.all(color: _costBorderColor, width: .6),
-        ),
-        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: [
-            fonts.text(
-              'صور فوتوغرافية للأعمال المنفذة في الموقع',
-              size: 13,
-              isBold: true,
-            ),
-            fonts.text(
-              'المشروع: $projectName    —    يوم التقرير: ${formatPdfDate(reportDate)}',
-              size: 9,
-            ),
-            fonts.text(
-              'صفحة الصور ${pageIndex + 1} من $pageCount',
-              size: 8,
-              color: ArabicPdfFonts.mutedColor,
-            ),
-          ],
+        color: _costHeaderColor,
+        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: fonts.text(
+          'صفحة الصور ${pageIndex + 1} من $pageCount',
+          size: 8,
+          color: ArabicPdfFonts.mutedColor,
         ),
       ),
-      pw.SizedBox(height: 10),
+      pw.SizedBox(height: 8),
     ];
 
     for (var photoIndex = start; photoIndex < end; photoIndex += 2) {
