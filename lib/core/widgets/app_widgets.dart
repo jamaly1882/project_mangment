@@ -524,28 +524,26 @@ class AppCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final card = Card(
-      color:
-          color ?? AppColors.surface,
-      elevation:
-          elevation ?? 1,
-      margin:
-          margin ?? EdgeInsets.zero,
-      child: Padding(
-        padding: padding,
-        child: child,
-      ),
+    final content = Padding(padding: padding, child: child);
+    final cardShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(18),
+      side: const BorderSide(color: AppColors.border),
     );
 
-    if (onTap == null) {
-      return card;
-    }
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius:
-          BorderRadius.circular(16),
-      child: card,
+    return Card(
+      color: color ?? AppColors.surface,
+      elevation: elevation ?? 0,
+      margin: margin ?? EdgeInsets.zero,
+      shape: cardShape,
+      clipBehavior: Clip.antiAlias,
+      child: onTap == null
+          ? content
+          : InkWell(
+              onTap: onTap,
+              enableFeedback: true,
+              borderRadius: BorderRadius.circular(18),
+              child: content,
+            ),
     );
   }
 }

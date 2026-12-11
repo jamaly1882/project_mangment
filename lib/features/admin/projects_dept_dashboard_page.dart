@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/roles.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/utils/project_statistics.dart';
 import 'department_users_page.dart';
 import 'item_band_page.dart';
@@ -14,8 +15,8 @@ import 'projects_page.dart';
 class ProjectsDeptDashboardPage extends StatelessWidget {
   const ProjectsDeptDashboardPage({super.key});
 
-  static const _ink = Color(0xFF17324D);
-  static const _blue = Color(0xFF1565C0);
+  static const _ink = AppColors.textPrimary;
+  static const _blue = AppColors.primary;
 
   void _push(BuildContext context, Widget page) {
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
