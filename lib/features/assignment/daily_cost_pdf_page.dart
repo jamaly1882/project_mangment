@@ -951,18 +951,10 @@ void _appendSitePhotoPages({
       pageChildren.add(
         pw.Padding(
           padding: const pw.EdgeInsets.only(bottom: 8),
+          // pw.Row يرتب العناصر مادياً من اليسار؛ نعكسها لتبدأ الصورة من اليمين.
           child: pw.Row(
-            textDirection: pw.TextDirection.rtl,
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
-              pw.Expanded(
-                child: _sitePhotoTile(
-                  fonts,
-                  photos[photoIndex],
-                  photoIndex + 1,
-                ),
-              ),
-              pw.SizedBox(width: 8),
               pw.Expanded(
                 child: hasSecondPhoto
                     ? _sitePhotoTile(
@@ -971,6 +963,14 @@ void _appendSitePhotoPages({
                         photoIndex + 2,
                       )
                     : pw.SizedBox(height: 190),
+              ),
+              pw.SizedBox(width: 8),
+              pw.Expanded(
+                child: _sitePhotoTile(
+                  fonts,
+                  photos[photoIndex],
+                  photoIndex + 1,
+                ),
               ),
             ],
           ),
