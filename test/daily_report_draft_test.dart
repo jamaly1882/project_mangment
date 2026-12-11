@@ -1,10 +1,13 @@
 import 'package:azal/features/assignment/daily_report_draft.dart';
+import 'package:azal/features/assignment/daily_report_preview_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// اختبارات حسابات «نموذج التقرير اليومي» التي تُبنى لحظيًا من بيانات
 /// المشروع (بلا Firestore): الإجماليات ونسب الإنجاز وترتيب الأعمدة.
 void main() {
-  DailyReportDraft buildDraft() => DailyReportDraft(
+  DailyReportDraft buildDraft({
+    Map<String, dynamic> supervisorCostSnapshot = const <String, dynamic>{},
+  }) => DailyReportDraft(
         projectId: 'p1',
         projectName: 'مشروع تجريبي',
         district: 'السبعين',
@@ -63,6 +66,7 @@ void main() {
           DailyReportFuel(equipment: 'EQ-1', previous: 360, current: 40),
         ],
         photoUrls: const <String>[],
+        supervisorCostSnapshot: supervisorCostSnapshot,
       );
 
   test('صف البند يحسب التراكمي والقيم ونسبة الإنجاز', () {
@@ -113,6 +117,49 @@ void main() {
   test('المحروقات: التراكمي = السابق + الحالي', () {
     const row = DailyReportFuel(equipment: 'EQ-1', previous: 360, current: 40);
     expect(row.cumulative, 400);
+  });
+
+  test('المعاينة تعرض التكاليف الفعلية التي سجلها المشرف', () {
+    final draft = buildDraft(
+      supervisorCostSnapshot: <String, dynamic>{
+        'supervisorCostItems': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'itemId': 'item-1',
+            'itemName': 'أعمال الحفر',
+            'actualTotal': 1250,
+            'lines': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'category': 'تكلفة مواد',
+                'description': 'ديزل',
+                'unit': 'لتر',
+                'quantityDescription': '25 لتر',
+                'cost': 1250,
+              },
+            ],
+          },
+        ],
+        'supervisorCostChanges': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'itemId': 'item-1',
+            'itemName': 'أعمال الحفر',
+            'amount': 1250,
+          },
+        ],
+        'supervisorCostSummary': <String, dynamic>{
+          'dailyChange': 1250,
+          'actualTotal': 1250,
+          'dailyRecordedCount': 1,
+          'lineCount': 1,
+        },
+      },
+    );
+
+    final template = DailyReportPreviewPage.toTemplateData(draft);
+    expect(template.hasSupervisorCostSnapshot, isTrue);
+    expect(template.supervisorCostSummary.actualTotal, 1250);
+    expect(template.supervisorCostItems.single.itemName, 'أعمال الحفر');
+    expect(template.supervisorCostItems.single.lines.single.description, 'ديزل');
+    expect(template.supervisorCostChanges.single.amount, 1250);
   });
 
   test('مشروع بلا قيمة عقد لا يُنتج نسبة إنجاز لا نهائية', () {

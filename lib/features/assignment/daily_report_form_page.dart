@@ -162,60 +162,12 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
   /// تتوفر حقولها، وإلا يبقى الصف بالاسم والساعات فقط.
   Map<String, dynamic> _equipmentRowData(_ReportRowControllers row) => row.toMap();
 
-  Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _docsByIds(
-    String collection,
-    Iterable<String> ids,
-  ) async {
-    final unique = ids.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet().toList();
-    final result = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
-    for (var start = 0; start < unique.length; start += 10) {
-      final end = start + 10 > unique.length ? unique.length : start + 10;
-      final snapshot = await _firestore.collection(collection)
-          .where(FieldPath.documentId, whereIn: unique.sublist(start, end))
-          .get();
-      result.addAll(snapshot.docs);
-    }
-    return result;
-  }
-
-  Future<Map<String, dynamic>> _loadSupervisorCosts() async {
-    final itemDocs = await _firestore.collection('items')
-        .where('projectId', isEqualTo: _projectId).get();
-    final items = <Map<String, dynamic>>[
-      for (final doc in itemDocs.docs) <String, dynamic>{...doc.data(), 'id': doc.id},
-    ];
-    final itemIds = itemDocs.docs.map((doc) => doc.id).toList();
-    final details = <String, Map<String, dynamic>>{};
-    for (final doc in await _docsByIds('item_details', itemIds)) {
-      final data = doc.data();
-      final id = (data['itemId'] ?? doc.id).toString().trim();
-      if (id.isNotEmpty) details[id] = data;
-    }
-    final assignments = <String, Map<String, dynamic>>{};
-    for (final doc in await _docsByIds('item_supervisors', itemIds)) {
-      final data = doc.data();
-      final id = (data['itemId'] ?? doc.id).toString().trim();
-      if (id.isNotEmpty) assignments[id] = data;
-    }
-    final assignmentDocs = await _firestore.collection('item_supervisors')
-        .where('projectId', isEqualTo: _projectId).get();
-    for (final doc in assignmentDocs.docs) {
-      final data = doc.data();
-      final id = (data['itemId'] ?? doc.id).toString().trim();
-      if (id.isNotEmpty) assignments.putIfAbsent(id, () => data);
-    }
-    final changesSnapshot = await _firestore.collection('item_cost_changes')
-        .where('projectId', isEqualTo: _projectId).get();
-    final changes = changesSnapshot.docs.map((doc) => doc.data()).toList();
-    return buildSupervisorDailyReportSnapshot(
-      items: items,
-      itemDetails: details,
-      assignments: assignments,
-      changes: changes,
-      projectId: _projectId,
-      reportDate: _date,
-    );
-  }
+  Future<Map<String, dynamic>> _loadSupervisorCosts() =>
+      loadSupervisorDailyReportSnapshot(
+        firestore: _firestore,
+        projectId: _projectId!,
+        reportDate: _date,
+      );
 
   Future<List<String>> _loadProjectPhotos() async {
     final snapshot = await _firestore.collection('daily_project_photos')
@@ -382,6 +334,8 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                     padding: const EdgeInsets.fromLTRB(14, 12, 14, 28),
                     children: [
                       _reportBanner(),
+                      const SizedBox(height: 8),
+                      _actualCostsNotice(),
                       const SizedBox(height: 12),
                       _section('بيانات التقرير', Icons.assignment_outlined, [
                         DropdownButtonFormField<String>(
@@ -477,6 +431,29 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
       ),
     );
   }
+
+  Widget _actualCostsNotice() => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: const Color(0xffeef7f1),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xffcde6d4)),
+        ),
+        child: const Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.price_check_outlined, color: Color(0xff287a4b), size: 19),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'يُضاف إلى التقرير تلقائيًا بيان التكاليف الفعلية المسجلة من المشرف '
+                'على بنود المشروع في تاريخ التقرير، بدل الاعتماد على تكاليف تقديرية.',
+                style: TextStyle(fontSize: 12, height: 1.4, color: Color(0xff28543a)),
+              ),
+            ),
+          ],
+        ),
+      );
 
   Widget _reportBanner() {
     final matchingProjects = _projects.where((p) => p.id == _projectId);

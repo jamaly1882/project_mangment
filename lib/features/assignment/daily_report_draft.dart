@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../core/utils/costs.dart';
 import '../../core/utils/hijri_date.dart';
+import '../../core/utils/supervisor_daily_report.dart';
 
 /// بناء «نموذج التقرير اليومي» مباشرةً من بيانات المشروع لحظيًا — بلا حاجة
 /// لحفظ تقرير في `daily_site_reports` أولاً.
@@ -34,6 +35,7 @@ class DailyReportDraft {
     required this.materials,
     required this.fuel,
     required this.photoUrls,
+    this.supervisorCostSnapshot = const <String, dynamic>{},
   });
 
   final String projectId;
@@ -54,6 +56,9 @@ class DailyReportDraft {
   final List<DailyReportMaterial> materials;
   final List<DailyReportFuel> fuel;
   final List<String> photoUrls;
+
+  /// لقطة التكاليف الفعلية التي سجلها المشرف لهذا المشروع ويوم التقرير.
+  final Map<String, dynamic> supervisorCostSnapshot;
 
   /// اليوم بالعربية (الجمعة…).
   String get weekday => HijriDate.weekdayName(date);
@@ -205,7 +210,15 @@ class DailyReportDraft {
       ));
     }
 
-    // 3) العدد: تسلسل التقرير ضمن تقارير المشروع حتى يوم التقرير.
+    // 3) التكاليف الفعلية المسجلة من المشرف، وهي مصدر بيان التكلفة في التقرير.
+    // نستخدم نفس المحمّل الذي يستخدمه حفظ التقرير لتطابق المعاينة مع النسخة النهائية.
+    final supervisorCostSnapshot = await loadSupervisorDailyReportSnapshot(
+      firestore: db,
+      projectId: projectId,
+      reportDate: dayStart,
+    );
+
+    // 4) العدد: تسلسل التقرير ضمن تقارير المشروع حتى يوم التقرير.
     var reportNumber = 1;
     try {
       final reports = await db
@@ -363,6 +376,7 @@ class DailyReportDraft {
       materials: materials,
       fuel: fuel,
       photoUrls: photos,
+      supervisorCostSnapshot: supervisorCostSnapshot,
     );
   }
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/costs.dart';
 import 'daily_report_draft.dart';
 import 'daily_report_template_data.dart';
 import 'daily_site_report_pdf.dart';
@@ -85,6 +86,41 @@ class _DailyReportPreviewPageState extends State<DailyReportPreviewPage> {
           itemId: 'item_${row.number}',
         ),
     ];
+    final costSnapshot = draft.supervisorCostSnapshot;
+    final rawCostSummary = costSnapshot['supervisorCostSummary'];
+    final costSummary = rawCostSummary is Map
+        ? Map<String, dynamic>.from(rawCostSummary)
+        : const <String, dynamic>{};
+    final costItems = <TemplateSupervisorCostItem>[
+      for (final row in _snapshotRows(costSnapshot['supervisorCostItems']))
+        TemplateSupervisorCostItem(
+          itemId: _snapshotText(row['itemId']),
+          itemName: _snapshotText(row['itemName'], fallback: 'بند بدون اسم'),
+          itemCode: _snapshotText(row['itemCode']),
+          unit: _snapshotText(row['unit']),
+          executedQuantity: _snapshotNumber(row['executedQuantity']),
+          actualTotal: _snapshotNumber(row['actualTotal']),
+          supervisorName: _snapshotText(row['supervisorName'], fallback: '—'),
+          lines: <TemplateSupervisorCostLine>[
+            for (final line in _snapshotRows(row['lines']))
+              TemplateSupervisorCostLine(
+                category: _snapshotText(line['category'], fallback: 'تكاليف أخرى'),
+                description: _snapshotText(line['description'], fallback: 'تكلفة مسجلة'),
+                unit: _snapshotText(line['unit']),
+                quantityDescription: _snapshotText(line['quantityDescription']),
+                cost: _snapshotNumber(line['cost']),
+              ),
+          ],
+        ),
+    ];
+    final costChanges = <TemplateSupervisorCostChange>[
+      for (final row in _snapshotRows(costSnapshot['supervisorCostChanges']))
+        TemplateSupervisorCostChange(
+          itemId: _snapshotText(row['itemId']),
+          itemName: _snapshotText(row['itemName'], fallback: 'بند بدون اسم'),
+          amount: _snapshotNumber(row['amount']),
+        ),
+    ];
     final workRows = <TemplateWorkRow>[
       for (var i = 0; i < draft.boqRows.length; i++)
         if (draft.boqRows[i].currentQuantity > 0)
@@ -160,8 +196,39 @@ class _DailyReportPreviewPageState extends State<DailyReportPreviewPage> {
       supervisorsCount: draft.supervisorsCount,
       surveyorsCount: draft.surveyorsCount,
       hasProjectData: true,
+      supervisorCostItems: costItems,
+      supervisorCostChanges: costChanges,
+      supervisorCostSummary: TemplateSupervisorCostSummary(
+        dailyChange: _snapshotNumber(costSummary['dailyChange']),
+        priceChange: _snapshotNumber(costSummary['priceChange']),
+        actualTotal: _snapshotNumber(costSummary['actualTotal']),
+        plannedTotal: _snapshotNumber(costSummary['plannedTotal']),
+        recordedCount: _snapshotNumber(costSummary['recordedCount']).round(),
+        dailyRecordedCount:
+            _snapshotNumber(costSummary['dailyRecordedCount']).round(),
+        pendingCount: _snapshotNumber(costSummary['pendingCount']).round(),
+        lineCount: _snapshotNumber(costSummary['lineCount']).round(),
+      ),
+      hasSupervisorCostSnapshot: rawCostSummary is Map ||
+          costSnapshot.containsKey('supervisorCostItems') ||
+          costSnapshot.containsKey('supervisorCostChanges'),
     );
   }
+
+  static List<Map<String, dynamic>> _snapshotRows(dynamic value) {
+    if (value is! List) return const <Map<String, dynamic>>[];
+    return <Map<String, dynamic>>[
+      for (final row in value)
+        if (row is Map) Map<String, dynamic>.from(row),
+    ];
+  }
+
+  static String _snapshotText(dynamic value, {String fallback = ''}) {
+    final text = (value ?? '').toString().trim();
+    return text.isEmpty ? fallback : text;
+  }
+
+  static double _snapshotNumber(dynamic value) => ProjectCosts.toDouble(value);
 
   Future<void> _print(DailyReportDraft draft) async {
     try {
