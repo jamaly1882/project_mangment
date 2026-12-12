@@ -9,6 +9,7 @@ import '../../core/widgets/app_widgets.dart';
 import '../../core/widgets/supervisor_cost_report_card.dart';
 import '../assignment/daily_report_form_page.dart';
 import '../assignment/daily_report_output_page.dart';
+import 'management_report_preview_page.dart';
 
 // =============================================================
 // تقارير يومية — المشرف الرئيسي
@@ -664,6 +665,47 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
               ),
             ],
           ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.description_outlined),
+            label: const Text('عرض التقرير المنسق / طباعة PDF'),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(
+              builder: (_) => ManagementReportPreviewPage(
+                title: 'تقرير صرف المشروع',
+                projectName: s.code.isEmpty ? s.name : '${s.code} — ${s.name}',
+                period: _range.label, generatedAt: DateTime.now(),
+                sections: [
+                  ManagementReportSection(
+                    title: 'أولاً: حركة الصرف خلال الفترة',
+                    headers: const ['البيان', 'المبلغ'],
+                    rows: [
+                      ['سندات الصرف المالية', ProjectCosts.formatMoney(s.vouchersInPeriod)],
+                      ['الديزل والصيانة', ProjectCosts.formatMoney(s.movementInPeriod)],
+                      ['صافي تكاليف المشرف', ProjectCosts.formatMoney(s.supervisorPeriod)],
+                      ['أثر تعديل الأسعار (ليس صرفاً جديداً)', ProjectCosts.formatMoney(s.pricePeriod)],
+                    ],
+                  ),
+                  ManagementReportSection(
+                    title: 'ثانياً: مقارنة التكاليف التراكمية بالمخطط',
+                    headers: const ['البيان', 'الفعلي التراكمي', 'المخطط'],
+                    rows: [
+                      ['تكاليف البنود', ProjectCosts.formatMoney(s.itemsActual), ProjectCosts.formatMoney(s.itemsPlanned)],
+                      ['التكاليف المحملة', ProjectCosts.formatMoney(s.overheadActual), ProjectCosts.formatMoney(s.overheadPlanned)],
+                      ['الإجمالي', ProjectCosts.formatMoney(totalActual), ProjectCosts.formatMoney(totalPlanned)],
+                    ],
+                  ),
+                  ManagementReportSection(
+                    title: 'ثالثاً: تفصيل تكاليف البنود الفعلية',
+                    headers: const ['قسم التكلفة', 'الفعلي التراكمي'],
+                    rows: [for (final category in ProjectCosts.categories)
+                      [category.label, ProjectCosts.formatMoney(s.categoryActual[category.key] ?? 0)]],
+                  ),
+                ],
+                notes: 'حركة الفترة تمثل صافي الإضافات والتصحيحات. السجلات القديمة لا يمكن توزيعها يومياً. '
+                    'سندات الصرف وتكاليف البنود والديزل والصيانة مصادر منفصلة قد تتداخل؛ لا تجمع معاً لتجنب تكرار الصرف. '
+                    'المقارنة مع المخطط تراكمية لجميع الفترات.',
+              ),
+            )),
+          ),
           const Divider(height: 16),
           AppInfoRow(
             label: 'سندات الصرف (${_range.label})',
@@ -984,7 +1026,7 @@ class _ProjectProgressReportPageState extends State<ProjectProgressReportPage> {
       final m = ex.data();
       if (_text(m['projectId']) != pid) continue;
       if (!_inRange(m['createdAt'] ?? m['date'], start)) continue;
-      final qty = ProjectCosts.nonNegative(m['quantity']);
+      final qty = ProjectCosts.nonNegative(m['executedQuantity'] ?? m['quantity']);
       final itemId = _text(m['itemId']);
       periodQtyByItem[itemId] = (periodQtyByItem[itemId] ?? 0) + qty;
       periodExecCount += qty;
@@ -1013,6 +1055,33 @@ class _ProjectProgressReportPageState extends State<ProjectProgressReportPage> {
                 color: overallProgress >= 1 ? AppColors.success : AppColors.primary,
               ),
             ],
+          ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.description_outlined),
+            label: const Text('عرض التقرير المنسق / طباعة PDF'),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(
+              builder: (_) => ManagementReportPreviewPage(
+                title: 'تقرير إنجاز المشروع', projectName: pCode.isEmpty ? pName : '$pCode — $pName',
+                period: _range.label, generatedAt: DateTime.now(),
+                sections: [
+                  ManagementReportSection(
+                    title: 'أولاً: ملخص المشروع', headers: const ['البيان', 'القيمة'],
+                    rows: [
+                      ['عدد البنود', '${pItems.length}'],
+                      ['البنود المكتملة', '$completedItems'],
+                    ],
+                  ),
+                  ManagementReportSection(
+                    title: 'ثانياً: كميات الأعمال المنفذة ونسب الإنجاز',
+                    headers: const ['البند', 'الوحدة', 'التعاقدي', 'منفذ الفترة', 'المنفذ التراكمي', 'الإنجاز %'],
+                    rows: [for (final item in pItems)
+                      _progressReportRow(item, periodQtyByItem[item.id] ?? 0)],
+                  ),
+                ],
+                notes: 'منفذ الفترة مأخوذ من حركات التنفيذ، والتراكمي من إجمالي البند. '
+                    'لا تُجمع الكميات ذات الوحدات المختلفة في إجمالي واحد. نسبة كل بند = المنفذ التراكمي ÷ التعاقدي × 100.',
+              ),
+            )),
           ),
           const Divider(height: 16),
           AppInfoRow(
@@ -1104,4 +1173,21 @@ class _ProgressSnapshot {
   final List<QueryDocumentSnapshot<Map<String, dynamic>>> projects;
   final List<QueryDocumentSnapshot<Map<String, dynamic>>> items;
   final List<QueryDocumentSnapshot<Map<String, dynamic>>> executions;
+}
+
+List<String> _progressReportRow(
+  QueryDocumentSnapshot<Map<String, dynamic>> item,
+  double periodQuantity,
+) {
+  final data = item.data();
+  final contract = ProjectCosts.nonNegative(data['contractQuantity']);
+  final executed = ProjectCosts.nonNegative(data['executedQuantity']);
+  return [
+    (data['itemDefinitionName'] ?? data['name'] ?? 'بند').toString(),
+    (data['unit'] ?? '—').toString(),
+    ProjectCosts.formatNumber(contract),
+    ProjectCosts.formatNumber(periodQuantity),
+    ProjectCosts.formatNumber(executed),
+    contract > 0 ? (executed / contract * 100).toStringAsFixed(1) : '—',
+  ];
 }
