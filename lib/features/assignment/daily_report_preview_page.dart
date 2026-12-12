@@ -1,3 +1,4 @@
+import '../../core/widgets/report_photo.dart';
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 
@@ -1199,7 +1200,7 @@ class _PreviewBody extends StatelessWidget {
                 BoxDecoration(border: Border.all(color: _grid, width: 0.55)),
             child: Column(children: [
               Expanded(
-                child: Image.network(urls[i],
+                child: ReportPhoto(urls[i],
                     fit: BoxFit.cover,
                     width: double.infinity,
                     errorBuilder: (_, __, ___) => const Center(

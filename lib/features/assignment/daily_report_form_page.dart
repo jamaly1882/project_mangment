@@ -1,3 +1,4 @@
+import '../../core/widgets/report_photo.dart';
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -508,7 +509,7 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                         Wrap(spacing: 8, runSpacing: 8, children: [
                           ..._sitePhotoUrls.map((url) => ClipRRect(
                                 borderRadius: BorderRadius.circular(10),
-                                child: Image.network(
+                                child: ReportPhoto(
                                   url,
                                   width: 92,
                                   height: 82,
@@ -518,7 +519,7 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                               )),
                           ..._photoUrls.asMap().entries.map((entry) => Stack(
                                 children: [
-                                  ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(entry.value, width: 92, height: 82, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _photoPlaceholder())),
+                                  ClipRRect(borderRadius: BorderRadius.circular(10), child: ReportPhoto(entry.value, width: 92, height: 82, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _photoPlaceholder())),
                                   Positioned(top: 2, left: 2, child: InkWell(onTap: () => setState(() => _photoUrls.removeAt(entry.key)), child: const CircleAvatar(radius: 12, backgroundColor: Colors.black54, child: Icon(Icons.close, size: 15, color: Colors.white)))),
                                 ],
                               )),
