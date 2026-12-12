@@ -113,7 +113,7 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('إدارة الحركة — المعدات'),
+          title: const AppBarBrandTitle('إدارة الحركة — المعدات'),
           centerTitle: true,
           actions: <Widget>[
             PopupMenuButton<String>(

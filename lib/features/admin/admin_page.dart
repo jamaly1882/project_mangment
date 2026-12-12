@@ -255,7 +255,7 @@ class _AdminPageState extends State<AdminPage> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('المشرف الرئيسي'),
+          title: const AppBarBrandTitle('المشرف الرئيسي'),
           centerTitle: true,
           actions: <Widget>[
             IconButton(

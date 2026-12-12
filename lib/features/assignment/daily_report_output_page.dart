@@ -32,7 +32,10 @@ class DailyReportArchivePage extends StatelessWidget {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('تقارير الموقع المحفوظة'), centerTitle: true),
+        appBar: AppBar(
+          title: const AppBarBrandTitle('تقارير الموقع المحفوظة'),
+          centerTitle: true,
+        ),
         body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: FirebaseFirestore.instance.collection('daily_site_reports').snapshots(),
           builder: (context, snapshot) {

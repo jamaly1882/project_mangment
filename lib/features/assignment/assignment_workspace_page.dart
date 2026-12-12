@@ -122,10 +122,8 @@ class AssignmentWorkspacePage extends StatelessWidget {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(
-            supervisorMode
-                ? 'لوحة مشرف المشروع'
-                : 'لوحة السائق',
+          title: AppBarBrandTitle(
+            supervisorMode ? 'لوحة مشرف المشروع' : 'لوحة السائق',
           ),
           centerTitle: true,
         ),

@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../core/services/supabase_storage_service.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_widgets.dart';
 
 /// صور الموقع الميدانية: المشرف يرفع صور اليوم، والمشرف الرئيسي يستعرضها.
 class ProjectSitePhotosPage extends StatefulWidget {
@@ -205,7 +206,10 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         backgroundColor: const Color(0xfff3f5f8),
-        appBar: AppBar(title: Text(title), centerTitle: true),
+        appBar: AppBar(
+          title: AppBarBrandTitle(title),
+          centerTitle: true,
+        ),
         body: _loadingProjects && widget.canUpload
             ? const Center(child: CircularProgressIndicator())
             : Column(children: [

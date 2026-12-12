@@ -246,10 +246,8 @@ class AppScaffold extends StatelessWidget {
                 AppColors.background,
 
         appBar: AppBar(
-          title: Text(
-            title,
-            textAlign: TextAlign.center,
-          ),
+          // الشعار مع العنوان في الشريط نفسه، فلا تختفي عناوين الصفحات.
+          title: AppBarBrandTitle(title),
           centerTitle: true,
 
           automaticallyImplyLeading:
@@ -785,6 +783,62 @@ class ReportPageMasthead extends StatelessWidget {
       ],
     );
   }
+}
+
+/// شعار الوحدة التنفيذية مختصرًا لشريط عنوان الصفحة.
+///
+/// ارتفاع الشعار 34 بكسل داخل شريط ارتفاعه 64، ويزيد 4 بكسل على
+/// الشاشات العريضة فقط، فلا يتغير ارتفاع الشريط.
+class AppBarBrandMark extends StatelessWidget {
+  const AppBarBrandMark({super.key, this.height = 34});
+
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool wideScreen = MediaQuery.sizeOf(context).width >= 480;
+    return Semantics(
+      label: 'شعار الوحدة التنفيذية لصيانة الطرق والأماكن العامة',
+      image: true,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(end: 10),
+        child: Image.asset(
+          'assets/icon/executive_unit_logo.png',
+          height: wideScreen ? height + 4 : height,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.medium,
+          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        ),
+      ),
+    );
+  }
+}
+
+/// عنوان شريط الصفحة: الشعار ثم اسم الصفحة، في شريط واحد.
+///
+/// يُستخدم في `AppScaffold` وفي كل صفحة تبني `AppBar` بنفسها، فيظهر
+/// شعار الوحدة أعلى كل واجهة مع بقاء اسم الصفحة ظاهرًا.
+class AppBarBrandTitle extends StatelessWidget {
+  const AppBarBrandTitle(this.title, {super.key});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          // الشعار أولًا، فيظهر في بداية الشريط يمينًا مع اتجاه الواجهة.
+          const AppBarBrandMark(),
+          Flexible(
+            child: Text(
+              title,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      );
 }
 
 /// Compact brand strip for report app bars.
