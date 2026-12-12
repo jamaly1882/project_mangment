@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- خلفية شاشة البداية: الأزرق الكحلي نفسه المستخدم في شاشة الويب. -->
+    <color name="splash_background">#0B2244</color>
+</resources>
