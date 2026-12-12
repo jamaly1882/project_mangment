@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants/roles.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/project_statistics.dart';
+import '../../core/widgets/app_widgets.dart';
 import 'department_users_page.dart';
 import 'item_band_page.dart';
 import 'material_page.dart' as materials;
@@ -186,38 +187,14 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
     );
   }
 
-  Widget _header() => Container(
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(colors: [AppColors.primaryDark, AppColors.primary]),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'نظرة عامة',
-              style: TextStyle(
-                color: AppColors.surfaceSubtle,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            SizedBox(height: 8),
-            Text(
-              'لوحة مدير إدارة المشاريع',
-              style: TextStyle(
-                color: AppColors.surface,
-                fontWeight: FontWeight.bold,
-                fontSize: 23,
-              ),
-            ),
-            SizedBox(height: 8),
-            Text(
-              'كل ما تحتاجه لمتابعة المشاريع وفريق العمل في مكان واحد.',
-              style: TextStyle(color: AppColors.surfaceSubtle, height: 1.6),
-            ),
-          ],
-        ),
+  Widget _header() => const AppDashboardHero(
+        eyebrow: 'إدارة المشاريع',
+        title: 'لوحة مدير إدارة المشاريع',
+        subtitle: 'كل ما تحتاجه لمتابعة المشاريع وفريق العمل في مكان واحد.',
+        icon: Icons.account_tree_outlined,
+        badgeText: 'إدارة المشاريع',
+        badgeIcon: Icons.badge_outlined,
+        badgeColor: AppColors.projectsDeptManager,
       );
 
   Widget _sectionHeader(BuildContext context, {required String title, required String subtitle, required String button, required VoidCallback onPressed}) => Wrap(

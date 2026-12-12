@@ -171,6 +171,18 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
         return ListView(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
           children: <Widget>[
+            AppDashboardHero(
+              eyebrow: 'إدارة الديزل',
+              title: 'استهلاك المعدات',
+              subtitle:
+                  'سجلات الصرف مرتبطة بكود المعدة ومشروعها وتظهر في '
+                  'ملف المعدة مباشرة.',
+              icon: Icons.local_gas_station_outlined,
+              badgeText: '${all.length} سجل صرف',
+              badgeIcon: Icons.receipt_long_outlined,
+              badgeColor: AppColors.secondaryDark,
+            ),
+            const SizedBox(height: 16),
             MovementStatGrid(
               stats: <MovementStat>[
                 MovementStat(
@@ -352,6 +364,18 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
               return ListView(
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
                 children: <Widget>[
+                  AppDashboardHero(
+                    eyebrow: 'إدارة الديزل',
+                    title: 'استهلاك المشاريع',
+                    subtitle:
+                        'راجع إجمالي اللترات والتكلفة ومتوسط الاستهلاك '
+                        'للمشاريع حسب السجلات اليومية.',
+                    icon: Icons.apartment_outlined,
+                    badgeText: '${docs.length} يوم',
+                    badgeIcon: Icons.calendar_month_outlined,
+                    badgeColor: AppColors.secondaryDark,
+                  ),
+                  const SizedBox(height: 16),
                   MovementStatGrid(
                     stats: <MovementStat>[
                       MovementStat(
@@ -797,6 +821,18 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
       children: <Widget>[
+        AppDashboardHero(
+          eyebrow: 'إدارة الديزل',
+          title: 'مطابقة استهلاك المشرفين',
+          subtitle:
+              'قارن إدخال مشرفي المشاريع بسجلات صرف الديزل الرسمية '
+              'لمراقب الحركة.',
+          icon: Icons.compare_arrows_outlined,
+          badgeText: '${comparisons.length} مشروع',
+          badgeIcon: Icons.apartment_outlined,
+          badgeColor: AppColors.info,
+        ),
+        const SizedBox(height: 16),
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(

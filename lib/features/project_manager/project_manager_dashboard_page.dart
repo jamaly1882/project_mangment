@@ -210,6 +210,50 @@ class ProjectManagerDashboardPage extends StatelessWidget {
   // معلومات المشروع
   // =============================================================
 
+  Widget _projectHeroDetail(IconData icon, String label, String value) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 300),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: AppColors.surface.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: AppColors.surface.withValues(alpha: 0.16),
+          ),
+        ),
+        child: Row(
+          children: <Widget>[
+            Icon(icon, size: 18, color: AppColors.surfaceSubtle),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    label,
+                    style: AppTextStyles.small.copyWith(
+                      color: AppColors.surfaceSubtle,
+                    ),
+                  ),
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.body.copyWith(
+                      color: AppColors.surface,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildProjectInfo({
     required String projectName,
     required String projectCode,
@@ -218,146 +262,43 @@ class ProjectManagerDashboardPage extends StatelessWidget {
     String? districtName,
     String? managerName,
   }) {
-    final statusColor = projectStatusColor(projectStatus);
+    final Color statusColor = projectStatusColor(projectStatus);
+    final List<Widget> projectDetails = <Widget>[
+      if (governorateName != null && governorateName.trim().isNotEmpty)
+        _projectHeroDetail(
+          Icons.location_city_outlined,
+          'المحافظة',
+          governorateName.trim(),
+        ),
+      if (districtName != null && districtName.trim().isNotEmpty)
+        _projectHeroDetail(
+          Icons.location_on_outlined,
+          'المديرية',
+          districtName.trim(),
+        ),
+      if (managerName != null && managerName.trim().isNotEmpty)
+        _projectHeroDetail(
+          Icons.person_outline,
+          'مدير المشروع',
+          managerName.trim(),
+        ),
+    ];
 
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // -------------------------------------------------------
-          // اسم المشروع
-          // -------------------------------------------------------
-
-          Row(
-            children: [
-              Container(
-                width: 68,
-                height: 68,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(20),
-                  gradient: LinearGradient(
-                    begin: Alignment.topRight,
-                    end: Alignment.bottomLeft,
-                    colors: [
-                      AppColors.primary.withValues(alpha: 0.14),
-                      AppColors.accent.withValues(alpha: 0.08),
-                    ],
-                  ),
-                  border: Border.all(
-                    color: AppColors.primary.withValues(alpha: 0.08),
-                  ),
-                ),
-                child: const Icon(
-                  Icons.business_rounded,
-                  size: 32,
-                  color: AppColors.primary,
-                ),
-              ),
-
-              AppSpacing.horizontalMd,
-
-              Expanded(
-                child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      projectName,
-                      style: AppTextStyles.pageTitle,
-                    ),
-
-                    AppSpacing.verticalXs,
-
-                    Text(
-                      'كود المشروع: $projectCode',
-                      style: AppTextStyles.bodySecondary,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-
-          AppSpacing.verticalMd,
-
-          const Divider(),
-
-          AppSpacing.verticalSm,
-
-          // -------------------------------------------------------
-          // حالة المشروع
-          // -------------------------------------------------------
-
-          Row(
-            children: [
-              const Icon(
-                Icons.info_outline,
-                size: 20,
-                color: AppColors.textSecondary,
-              ),
-
-              AppSpacing.horizontalSm,
-
-              const Text(
-                'حالة المشروع:',
-                style: AppTextStyles.body,
-              ),
-
-              AppSpacing.horizontalSm,
-
-              AppStatusBadge(
-                text: projectStatusText(projectStatus),
-                color: statusColor,
-              ),
-            ],
-          ),
-
-          // -------------------------------------------------------
-          // المحافظة
-          // -------------------------------------------------------
-
-          if (governorateName != null &&
-              governorateName.isNotEmpty) ...[
-            AppSpacing.verticalSm,
-
-            AppInfoRow(
-              icon: Icons.location_city,
-              label: 'المحافظة',
-              value: governorateName,
+    return AppDashboardHero(
+      eyebrow: 'ملخص المشروع',
+      title: projectName,
+      subtitle: 'كود المشروع: $projectCode',
+      icon: Icons.business_rounded,
+      badgeText: projectStatusText(projectStatus),
+      badgeIcon: Icons.info_outline,
+      badgeColor: statusColor,
+      footer: projectDetails.isEmpty
+          ? null
+          : Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: projectDetails,
             ),
-          ],
-
-          // -------------------------------------------------------
-          // المديرية
-          // -------------------------------------------------------
-
-          if (districtName != null &&
-              districtName.isNotEmpty) ...[
-            AppSpacing.verticalSm,
-
-            AppInfoRow(
-              icon: Icons.location_on,
-              label: 'المديرية',
-              value: districtName,
-            ),
-          ],
-
-          // -------------------------------------------------------
-          // مدير المشروع
-          // -------------------------------------------------------
-
-          if (managerName != null &&
-              managerName.isNotEmpty) ...[
-            AppSpacing.verticalSm,
-
-            AppInfoRow(
-              icon: Icons.person,
-              label: 'مدير المشروع',
-              value: managerName,
-            ),
-          ],
-        ],
-      ),
     );
   }
 

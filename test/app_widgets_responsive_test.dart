@@ -38,6 +38,38 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('dashboard hero moves its badge under the title on phones',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: EdgeInsets.all(12),
+            child: AppDashboardHero(
+              eyebrow: 'إدارة المشاريع',
+              title: 'لوحة المشاريع',
+              subtitle: 'متابعة البيانات اليومية للمشروع.',
+              icon: Icons.apartment_outlined,
+              badgeText: 'مدير المشروع',
+              badgeIcon: Icons.badge_outlined,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('لوحة المشاريع'), findsOneWidget);
+    expect(find.text('مدير المشروع'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('مدير المشروع')).dy,
+      greaterThan(tester.getBottomLeft(find.text('لوحة المشاريع')).dy),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('responsive grid keeps three columns on a tablet width',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(768, 1024));
@@ -48,10 +80,24 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: AppPage(
-            child: AppResponsiveGrid(
-              minItemWidth: 220,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                for (final key in keys) SizedBox(key: key, height: 48),
+                const AppDashboardHero(
+                  eyebrow: 'إدارة المشاريع',
+                  title: 'لوحة المشاريع',
+                  subtitle: 'متابعة البيانات اليومية للمشروع.',
+                  icon: Icons.apartment_outlined,
+                  badgeText: 'مدير المشروع',
+                  badgeIcon: Icons.badge_outlined,
+                ),
+                const SizedBox(height: 16),
+                AppResponsiveGrid(
+                  minItemWidth: 220,
+                  children: <Widget>[
+                    for (final key in keys) SizedBox(key: key, height: 48),
+                  ],
+                ),
               ],
             ),
           ),

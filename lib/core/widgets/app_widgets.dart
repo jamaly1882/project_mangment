@@ -505,6 +505,175 @@ class AppPageHeader extends StatelessWidget {
   }
 }
 
+/// High-contrast dashboard heading for role workspaces and operational pages.
+/// It keeps its title readable and moves the optional badge below on phones.
+class AppDashboardHero extends StatelessWidget {
+  const AppDashboardHero({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    this.eyebrow,
+    this.badgeText,
+    this.badgeIcon,
+    this.badgeColor,
+    this.footer,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final String? eyebrow;
+  final String? badgeText;
+  final IconData? badgeIcon;
+  final Color? badgeColor;
+  final Widget? footer;
+
+  Widget _badge() {
+    final Color tint = badgeColor ?? AppColors.surface;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 280),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: tint.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: tint.withValues(alpha: 0.30)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (badgeIcon != null) ...<Widget>[
+              Icon(badgeIcon, size: 16, color: AppColors.surface),
+              const SizedBox(width: 7),
+            ],
+            Flexible(
+              child: Text(
+                badgeText!,
+                style: const TextStyle(
+                  color: AppColors.surface,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool compact = constraints.maxWidth < 700;
+        final double padding = constraints.maxWidth < 380 ? 16 : 22;
+        final Widget heading = Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Container(
+              width: 54,
+              height: 54,
+              decoration: BoxDecoration(
+                color: AppColors.surface.withValues(alpha: 0.13),
+                borderRadius: BorderRadius.circular(17),
+                border: Border.all(
+                  color: AppColors.surface.withValues(alpha: 0.20),
+                ),
+              ),
+              child: Icon(icon, color: AppColors.surface, size: 27),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  if (eyebrow != null && eyebrow!.trim().isNotEmpty) ...<Widget>[
+                    Text(
+                      eyebrow!,
+                      style: AppTextStyles.small.copyWith(
+                        color: AppColors.surfaceSubtle,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                  ],
+                  Text(
+                    title,
+                    style: AppTextStyles.pageTitle.copyWith(
+                      color: AppColors.surface,
+                      fontSize: 22,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: AppTextStyles.bodySecondary.copyWith(
+                      color: AppColors.surfaceSubtle,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: Container(
+            padding: EdgeInsets.all(padding),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topRight,
+                end: Alignment.bottomLeft,
+                colors: <Color>[AppColors.primaryDark, AppColors.primary],
+              ),
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: <BoxShadow>[
+                BoxShadow(
+                  color: AppColors.primary.withValues(alpha: 0.14),
+                  blurRadius: 22,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                if (compact) ...<Widget>[
+                  heading,
+                  if (badgeText != null) ...<Widget>[
+                    const SizedBox(height: 14),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: _badge(),
+                    ),
+                  ],
+                ] else
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Expanded(child: heading),
+                      if (badgeText != null) ...<Widget>[
+                        const SizedBox(width: 14),
+                        _badge(),
+                      ],
+                    ],
+                  ),
+                if (footer != null) ...<Widget>[
+                  const SizedBox(height: 18),
+                  footer!,
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// Three-part official masthead used at the beginning of every report page.
 /// The road-unit mark sits to the left, the republican eagle is centered, and
 /// the government identification is aligned to the right.
