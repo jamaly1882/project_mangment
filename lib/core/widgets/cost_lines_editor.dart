@@ -1044,6 +1044,8 @@ class CostLinesComparison extends StatelessWidget {
     this.plannedLabel = 'المخطط',
     this.actualLabel = 'الفعلي',
     this.accent,
+    this.hideEmptyRows = false,
+    this.framed = true,
   });
 
   final CostLines planned;
@@ -1055,6 +1057,14 @@ class CostLinesComparison extends StatelessWidget {
 
   final Color? accent;
 
+  /// يُخفي الأسطر التي لا قيمة لها في المخطط ولا في الفعلي، مع أقسامها
+  /// الفارغة، فلا يبقى في الجدول إلا ما يستحق القراءة.
+  final bool hideEmptyRows;
+
+  /// يعرض البطاقة بهيكلها الكامل (شريط لوني وعنوان). عند false يُعرض
+  /// المحتوى فقط ليُدمج داخل لوحة قابلة للطي عنوانها خارج البطاقة.
+  final bool framed;
+
   @override
   Widget build(BuildContext context) {
     final diff = planned.diff(actual);
@@ -1063,7 +1073,62 @@ class CostLinesComparison extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
+    final rows = hideEmptyRows ? _valuedRows(diff) : diff.rows;
+
+    if (rows.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
     final tone = accent ?? AppColors.primary;
+
+    final Widget content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (framed) ...[
+          AppSectionTitle(
+            title: title,
+            subtitle: diff.summaryLabel(),
+            icon: Icons.compare_arrows,
+          ),
+          AppSpacing.verticalSm,
+        ],
+        _summary(diff, tone),
+        AppSpacing.verticalMd,
+        Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 980),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final compact = constraints.maxWidth < 640;
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!compact) _headRow(),
+                    for (final row in rows)
+                      compact ? _compactRow(row) : _wideRow(row),
+                    if (compact) _compactTotal(diff, tone) else _totalRow(diff, tone),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+        AppSpacing.verticalSm,
+        Text(
+          'الفروق على مستوى السطر تقريبية: كل سطر يُقارن بالسطر '
+          'الذي بنفس ترتيبه لدى الطرف الآخر داخل القسم، '
+          'والاعتبار الأول لمجموع القسم.',
+          style: AppTextStyles.small.copyWith(
+            color: AppColors.textLight,
+            height: 1.4,
+          ),
+        ),
+      ],
+    );
+
+    if (!framed) return content;
 
     return AppCard(
       padding: EdgeInsets.zero,
@@ -1083,57 +1148,39 @@ class CostLinesComparison extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AppSectionTitle(
-                  title: title,
-                  subtitle: diff.summaryLabel(),
-                  icon: Icons.compare_arrows,
-                ),
-                AppSpacing.verticalSm,
-                _summary(diff, tone),
-                AppSpacing.verticalMd,
-                Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 980),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final compact = constraints.maxWidth < 640;
-
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (!compact) _headRow(),
-                            for (final row in diff.rows)
-                              compact ? _compactRow(row) : _wideRow(row),
-                            if (compact)
-                              _compactTotal(diff, tone)
-                            else
-                              _totalRow(diff, tone),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                AppSpacing.verticalSm,
-                Text(
-                  'الفروق على مستوى السطر تقريبية: كل سطر يُقارن بالسطر '
-                  'الذي بنفس ترتيبه لدى الطرف الآخر داخل القسم، '
-                  'والاعتبار الأول لمجموع القسم.',
-                  style: AppTextStyles.small.copyWith(
-                    color: AppColors.textLight,
-                    height: 1.4,
-                  ),
-                ),
-              ],
-            ),
+            child: content,
           ),
         ],
       ),
     );
+  }
+
+  /// الأسطر التي لها قيمة في المخطط أو في الفعلي، مع ملخّص أقسامها فقط.
+  ///
+  /// الترتيب يبقى كما هو حتى يظل كل سطر مقترنًا بنظيره في الطرف الآخر،
+  /// ثم تُحذف الصفوف التي لا قيمة لها في كلا الطرفين.
+  List<CostDiffRow> _valuedRows(CostLinesDiff diff) {
+    final result = <CostDiffRow>[];
+
+    for (var i = 0; i < diff.rows.length; i++) {
+      final row = diff.rows[i];
+      if (!row.isCategorySummary) continue;
+
+      final lines = <CostDiffRow>[];
+
+      for (var j = i + 1; j < diff.rows.length; j++) {
+        final line = diff.rows[j];
+        if (line.isCategorySummary) break;
+        if (line.planned > 0 || line.actual > 0) lines.add(line);
+      }
+
+      if (lines.isEmpty) continue;
+
+      result.add(row);
+      result.addAll(lines);
+    }
+
+    return result;
   }
 
   // ============================================================

@@ -7,6 +7,7 @@ import '../../core/services/item_approvals.dart';
 import '../../core/services/project_team.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/utils/app_tap_feedback.dart';
 import '../../core/utils/cost_lines.dart';
 import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -110,6 +111,11 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
   /// التكاليف الفعلية لبقية بنود المشروع (ما يسجله مشرفو البنود).
   Map<String, double> _otherItemsEffective = <String, double>{};
 
+  /// الأقسام المفتوحة في لوحات التكلفة القابلة للطي.
+  final Set<CostLineKind> _expandedCostSections = <CostLineKind>{};
+  bool _comparisonExpanded = false;
+  bool _projectCostsExpanded = false;
+
   CollectionReference<Map<String, dynamic>> get _equipmentCollection =>
       _firestore.collection('equipment');
 
@@ -168,11 +174,6 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
         schema.kind: _costEditors[schema.kind]?.lines ??
             const <Map<String, dynamic>>[],
     });
-  }
-
-  /// إجمالي قسم بمفتاحه (materials / labor / equipment / fuel).
-  double _plannedTotalOf(String categoryKey) {
-    return _plannedLines.totalOf(_kindOf(categoryKey));
   }
 
   static CostLineKind _kindOf(String categoryKey) =>
@@ -1271,38 +1272,6 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
     _previousPriceCode = (code == null || code.trim().isEmpty) ? null : code.trim();
   }
 
-  /// عدد الأسطر التي لا تحتوي سعر وحدة بعد.
-  int get _linesMissingUnitPrice {
-    var count = 0;
-
-    for (final kind in const <CostLineKind>[
-      CostLineKind.rawMaterial,
-      CostLineKind.nonRawMaterial,
-      CostLineKind.equipment,
-      CostLineKind.labor,
-      CostLineKind.driversSupervisors,
-      CostLineKind.otherExpense,
-    ]) {
-      final lines = _costEditors[kind]?.lines ?? const <Map<String, dynamic>>[];
-      for (final line in lines) {
-        if (kind == CostLineKind.labor ||
-            kind == CostLineKind.driversSupervisors) {
-          final basis = (line['wageBasis'] ?? '').toString().trim();
-          if (basis != 'للوحدة') continue;
-
-          final wage = _toDouble(line['wage']) ?? 0;
-          if (wage <= 0) count++;
-          continue;
-        }
-
-        final value = _toDouble(line['unitPrice']) ?? 0;
-        if (value <= 0) count++;
-      }
-    }
-
-    return count;
-  }
-
   /// يضع السعر السابق في خانة سعر الوحدة للأسطر التي لم تُسعَّر بعد.
   ///
   /// لا يستبدل أي سعر أدخله المستخدم، ويُبقي التكلفة قابلة للتعديل.
@@ -1312,6 +1281,7 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
 
     final text = ProjectCosts.toEditText(price);
     var applied = 0;
+    var appliedVisible = 0;
 
     for (final kind in const <CostLineKind>[
       CostLineKind.rawMaterial,
@@ -1338,6 +1308,7 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
 
           editor.setText(index, 'wage', text);
           applied++;
+          if (editor.isPicked(index)) appliedVisible++;
           continue;
         }
 
@@ -1346,6 +1317,7 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
 
         editor.setText(index, 'unitPrice', text);
         applied++;
+        if (editor.isPicked(index)) appliedVisible++;
       }
     }
 
@@ -1363,7 +1335,10 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
 
     AppWidgets.showSuccess(
       context,
-      'تم تطبيق السعر السابق على $applied سطرًا.',
+      appliedVisible == applied
+          ? 'تم تطبيق السعر السابق على $applied سطرًا.'
+          : 'تم تطبيق السعر السابق على $applied سطرًا، '
+                'منها $appliedVisible في الجداول الظاهرة.',
     );
   }
 
@@ -1375,7 +1350,8 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
       return const SizedBox.shrink();
     }
 
-    final missing = _linesMissingUnitPrice;
+    final visibleCount = _visibleLines.length;
+    final missing = _visibleMissingPrice;
 
     return AppCard(
       color: AppColors.info.withValues(alpha: 0.07),
@@ -1406,9 +1382,11 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
             children: [
               Expanded(
                 child: Text(
-                  missing > 0
-                      ? '$missing سطرًا بلا سعر وحدة'
-                      : 'كل الأسطر مسعّرة',
+                  visibleCount == 0
+                      ? 'لا توجد أسطر ظاهرة بعد'
+                      : (missing > 0
+                          ? '$missing سطرًا بلا سعر وحدة'
+                          : 'كل الأسطر الظاهرة مسعّرة'),
                   style: AppTextStyles.bodySecondary,
                 ),
               ),
@@ -1513,9 +1491,14 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
   // تكاليف البند
   // ============================================================
 
-  /// قسم تكاليف البند: جدول أسطر لكل قسم من الأقسام الستة.
+  /// قسم تكاليف البند: ملخص ظاهر دائمًا، ولوحة قابلة للطي لكل قسم.
+  ///
+  /// الصفحة طويلة بطبيعتها (ستة أقسام ثم المقارنة ثم تكلفة المشروع)،
+  /// فكل قسم لوحة مغلقة تعرض عدد أسطره ومجموعه، ولا تُفتح تفاصيله
+  /// إلا عند الطلب.
   Widget _buildCostsSection() {
     final lines = _plannedLines;
+    final actualLines = _actualLines;
     final plannedTotal = lines.grandTotal;
     final actualTotal = _itemActualTotal;
     final contract = _contractQuantity;
@@ -1526,6 +1509,13 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
         ? 'مرايا تكلفة الوحدة تُحسب على الكمية التعاقدية '
             '(${ProjectCosts.formatNumber(contract)} $unit)'
         : 'أدخل الكمية التعاقدية ليُحسب نصيب الوحدة';
+
+    final visibleCount = _visibleLines.length;
+    final visibleMissingPrice = _visibleMissingPrice;
+
+    // لا جدول مقارنة إلا إذا سجّل المشرف شيئًا أو وُجدت تكلفة مخططة.
+    final showComparison =
+        actualLines.recordedActualOnly().isNotEmpty || plannedTotal > 0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1539,83 +1529,29 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
           icon: Icons.payments_outlined,
         ),
         AppSpacing.verticalSm,
-        AppCard(
-          color: AppColors.background,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              AppInfoRow(
-                label: 'بنود التكلفة المدخلة',
-                value: lines.summaryLabel(),
-                icon: Icons.list_alt,
-              ),
-              AppSpacing.verticalXs,
-              AppInfoRow(
-                label: 'إجمالي تكلفة البند المخططة',
-                value: ProjectCosts.formatMoney(plannedTotal),
-                icon: Icons.account_balance_wallet_outlined,
-              ),
-              if (actualTotal > 0) ...[
-                AppSpacing.verticalXs,
-                AppInfoRow(
-                  label: 'التكلفة الفعلية المسجلة بواسطة المشرف',
-                  value: ProjectCosts.formatMoney(actualTotal),
-                  icon: Icons.check_circle_outline,
-                ),
-                AppSpacing.verticalXs,
-                AppInfoRow(
-                  label: actualTotal >= plannedTotal
-                      ? 'زيادة الفعلية عن المخطط'
-                      : 'الفعلية أقل من المخطط',
-                  value: ProjectCosts.formatMoney(
-                    (actualTotal - plannedTotal).abs(),
-                  ),
-                  icon: Icons.swap_horiz,
-                ),
-              ],
-              AppSpacing.verticalXs,
-              Text(
-                quantityNote,
-                style: AppTextStyles.small,
-              ),
-            ],
-          ),
+        _buildCostsSummaryCard(
+          visibleCount: visibleCount,
+          visibleMissingPrice: visibleMissingPrice,
+          plannedTotal: plannedTotal,
+          actualTotal: actualTotal,
+          quantityNote: quantityNote,
         ),
         if (_previousPrice != null && _previousPrice! > 0) ...[
+          AppSpacing.verticalMd,
           _buildPreviousPriceCard(),
-          AppSpacing.verticalMd,
         ],
-        // جداول الاختيار بالأسعار: علّم ✓ على ما يستخدمه البند.
+        AppSpacing.verticalMd,
         for (final schema in CostLineSchema.ordered) ...[
-          CostTableEditor(
-            schema: schema,
-            controller: _costEditors[schema.kind]!,
-            accent: _accentFor(schema.kind),
-            priceEditable: true,
-            // إلغاء ✓ هنا يُزيل السطر من مخطط البند وتكليف المشرف.
-            quantitySelection: false,
-            // القسم يبدأ فارغًا: ابحث بالاسم ثم أضف السطر.
-            searchFirst: true,
-            trailingNote: 'ابحث بالاسم ثم اضغط ＋ لإضافة السطر. '
-                'إلغاء ✓ يُخفي السطر من الجدول ويُبقي سعره محفوظًا.',
-            onChanged: () {
-              if (mounted) setState(() {});
-            },
-          ),
-          AppSpacing.verticalMd,
+          _buildCostSectionPanel(schema, lines, actualLines),
+          AppSpacing.verticalSm,
         ],
-        if (_actualLines.isNotEmpty) ...[
-          CostLinesComparison(
-            planned: lines,
-            actual: _actualLines,
-            title: 'ما سجله مشرف البند مقابل المخطط',
-            plannedLabel: 'مخطط',
-            actualLabel: 'فعلي',
-            accent: AppColors.supervisor,
-          ),
-          AppSpacing.verticalMd,
+        if (showComparison) ...[
+          AppSpacing.verticalXs,
+          _buildComparisonPanel(lines, actualLines),
+          AppSpacing.verticalSm,
         ],
-        _buildProjectCostsCard(),
+        AppSpacing.verticalXs,
+        _buildProjectCostsPanel(lines),
       ],
     );
   }
@@ -1623,12 +1559,299 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
   /// لون القسم المقابل في الواجهة (من القسم نفسه).
   Color _accentFor(CostLineKind kind) => kind.categoryColor;
 
-  /// ملخص تكلفة المشروع بعد حفظ هذا البند.
+  // ============================================================
+  // الأسطر الظاهرة في الجداول
+  // ============================================================
+
+  /// الأسطر الظاهرة في جدول القسم: التي أضافها المستخدم بنفسه.
+  ///
+  /// السطر المخفي (إلغاء ✓) يبقى محفوظًا بسعره، لكنه لا يُعرض في
+  /// الجدول ولا يُحسب ضمن ما أضافه المستخدم.
+  List<Map<String, dynamic>> _pickedLinesOf(CostLineKind kind) {
+    final lines =
+        _costEditors[kind]?.lines ?? const <Map<String, dynamic>>[];
+
+    return <Map<String, dynamic>>[
+      for (final line in lines)
+        if (line[CostLineSchema.pickedKey] == true) line,
+    ];
+  }
+
+  /// هل السطر بلا سعر وحدة بعد؟
+  bool _missingUnitPrice(Map<String, dynamic> line, CostLineKind kind) {
+    if (line[CostLineSchema.excludedKey] == true) return false;
+
+    if (kind == CostLineKind.labor ||
+        kind == CostLineKind.driversSupervisors) {
+      // الأجرة ليست سعر وحدة إلا عندما يكون أساس الأجرة «للوحدة».
+      final basis = (line['wageBasis'] ?? '').toString().trim();
+      if (basis != 'للوحدة') return false;
+
+      return (_toDouble(line['wage']) ?? 0) <= 0;
+    }
+
+    return (_toDouble(line['unitPrice']) ?? 0) <= 0;
+  }
+
+  int _missingPriceIn(List<Map<String, dynamic>> lines, CostLineKind kind) {
+    var count = 0;
+
+    for (final line in lines) {
+      if (_missingUnitPrice(line, kind)) count++;
+    }
+
+    return count;
+  }
+
+  /// كل الأسطر الظاهرة في جداول الأقسام الستة.
+  List<Map<String, dynamic>> get _visibleLines => <Map<String, dynamic>>[
+        for (final schema in CostLineSchema.ordered)
+          ..._pickedLinesOf(schema.kind),
+      ];
+
+  /// عدد الأسطر الظاهرة التي لم يُدخل لها سعر وحدة بعد.
+  int get _visibleMissingPrice {
+    var count = 0;
+
+    for (final schema in CostLineSchema.ordered) {
+      count += _missingPriceIn(_pickedLinesOf(schema.kind), schema.kind);
+    }
+
+    return count;
+  }
+
+  /// عدد الأسطر بصياغة عربية سليمة.
+  static String _countLabel(int count) {
+    if (count == 0) return 'لا أسطر';
+    if (count == 1) return 'سطر واحد';
+    if (count == 2) return 'سطران';
+    if (count <= 10) return '$count أسطر';
+    return '$count سطرًا';
+  }
+
+  // ============================================================
+  // فتح وإغلاق اللوحات
+  // ============================================================
+
+  void _toggleCostSection(CostLineKind kind) {
+    // إغلاق اللوحة يُخفي حقولها، فيُسحب التركيز قبل ذلك.
+    if (_expandedCostSections.contains(kind)) {
+      FocusScope.of(context).unfocus();
+    }
+
+    setState(() {
+      if (!_expandedCostSections.remove(kind)) {
+        _expandedCostSections.add(kind);
+      }
+    });
+  }
+
+  void _toggleComparison() {
+    FocusScope.of(context).unfocus();
+    setState(() => _comparisonExpanded = !_comparisonExpanded);
+  }
+
+  void _toggleProjectCosts() {
+    FocusScope.of(context).unfocus();
+    setState(() => _projectCostsExpanded = !_projectCostsExpanded);
+  }
+
+  // ============================================================
+  // بطاقات القسم
+  // ============================================================
+
+  /// ملخص صغير دائم الظهور: كم سطرًا أُضيف وما تكلفته المخططة والفعلية.
+  Widget _buildCostsSummaryCard({
+    required int visibleCount,
+    required int visibleMissingPrice,
+    required double plannedTotal,
+    required double actualTotal,
+    required String quantityNote,
+  }) {
+    final tiles = <Widget>[
+      _CostSummaryStat(
+        label: 'الأسطر المضافة',
+        value: _countLabel(visibleCount),
+        icon: Icons.playlist_add_check,
+        color: AppColors.primary,
+      ),
+      _CostSummaryStat(
+        label: 'إجمالي المخطط',
+        value: ProjectCosts.formatMoney(plannedTotal),
+        icon: Icons.account_balance_wallet_outlined,
+        color: AppColors.info,
+      ),
+      _CostSummaryStat(
+        label: 'الفعلي المسجّل',
+        value: actualTotal > 0
+            ? ProjectCosts.formatMoney(actualTotal)
+            : 'لم يُسجّل',
+        icon: Icons.fact_check_outlined,
+        color: actualTotal > 0 ? AppColors.success : AppColors.textSecondary,
+      ),
+    ];
+
+    return AppCard(
+      color: AppColors.background,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < 520) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < tiles.length; i++) ...[
+                      if (i > 0) AppSpacing.verticalSm,
+                      tiles[i],
+                    ],
+                  ],
+                );
+              }
+
+              return Row(
+                children: [
+                  for (var i = 0; i < tiles.length; i++) ...[
+                    if (i > 0) AppSpacing.horizontalSm,
+                    Expanded(child: tiles[i]),
+                  ],
+                ],
+              );
+            },
+          ),
+          if (visibleMissingPrice > 0) ...[
+            AppSpacing.verticalSm,
+            Row(
+              children: [
+                const Icon(
+                  Icons.warning_amber_rounded,
+                  size: 17,
+                  color: AppColors.warning,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    '$visibleMissingPrice سطرًا بلا سعر وحدة',
+                    style: AppTextStyles.bodySecondary.copyWith(
+                      color: AppColors.warning,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (actualTotal > 0 && plannedTotal > 0) ...[
+            AppSpacing.verticalSm,
+            Text(
+              actualTotal > plannedTotal
+                  ? 'الفعلي يزيد عن المخطط بفارق '
+                      '${ProjectCosts.formatMoney(actualTotal - plannedTotal)}'
+                  : 'الفعلي أقل من المخطط بفارق '
+                      '${ProjectCosts.formatMoney(plannedTotal - actualTotal)}',
+              style: AppTextStyles.bodySecondary,
+            ),
+          ],
+          AppSpacing.verticalSm,
+          Text(quantityNote, style: AppTextStyles.small),
+        ],
+      ),
+    );
+  }
+
+  /// لوحة قسم واحد: ملخص في الرأس، وجدول الأسطر عند الفتح.
+  Widget _buildCostSectionPanel(
+    CostLineSchema schema,
+    CostLines planned,
+    CostLines actualLines,
+  ) {
+    final kind = schema.kind;
+    final color = _accentFor(kind);
+    final picked = _pickedLinesOf(kind);
+    final missing = _missingPriceIn(picked, kind);
+    final plannedTotal = planned.totalOf(kind);
+    final actualTotal = actualLines.totalOf(kind);
+
+    final details = <String>[
+      if (plannedTotal > 0) 'المخطط ${ProjectCosts.formatMoney(plannedTotal)}',
+      if (actualTotal > 0) 'الفعلي ${ProjectCosts.formatMoney(actualTotal)}',
+      if (missing > 0) '$missing بلا سعر',
+    ];
+
+    return _CostPanel(
+      title: schema.title,
+      icon: schema.icon,
+      color: color,
+      expanded: _expandedCostSections.contains(kind),
+      onToggle: () => _toggleCostSection(kind),
+      chip: _countLabel(picked.length),
+      subtitle: picked.isEmpty
+          ? 'لا توجد أسطر · اضغط للإضافة'
+          : (details.isEmpty ? null : details.join(' · ')),
+      child: CostTableEditor(
+        schema: schema,
+        controller: _costEditors[kind]!,
+        accent: color,
+        priceEditable: true,
+        // إلغاء ✓ هنا يُزيل السطر من مخطط البند وتكليف المشرف.
+        quantitySelection: false,
+        // القسم يبدأ فارغًا: ابحث بالاسم ثم أضف السطر.
+        searchFirst: true,
+        framed: false,
+        trailingNote: 'ابحث بالاسم ثم اضغط ＋ لإضافة السطر. '
+            'إلغاء ✓ يُخفي السطر من الجدول ويُبقي سعره محفوظًا.',
+        onChanged: () {
+          if (mounted) setState(() {});
+        },
+      ),
+    );
+  }
+
+  /// لوحة المقارنة بين ما سجّله مشرف البند والمخطط.
+  Widget _buildComparisonPanel(CostLines planned, CostLines actualLines) {
+    final diff = planned.diff(actualLines);
+
+    var valuedRows = 0;
+
+    for (final row in diff.rows) {
+      if (row.isCategorySummary) continue;
+      if (row.planned > 0 || row.actual > 0) valuedRows++;
+    }
+
+    return _CostPanel(
+      title: 'ما سجله مشرف البند مقابل المخطط',
+      icon: Icons.compare_arrows,
+      color: AppColors.supervisor,
+      expanded: _comparisonExpanded,
+      onToggle: _toggleComparison,
+      chip: _countLabel(valuedRows),
+      subtitle: diff.summaryLabel(),
+      child: valuedRows == 0
+          ? Text(
+              'الأسطر التي سجّلها المشرف بلا سعر وحدة معتمد '
+              'لا تُحتسب تكلفتها بعد.',
+              style: AppTextStyles.bodySecondary,
+            )
+          : CostLinesComparison(
+              planned: planned,
+              actual: actualLines,
+              title: 'ما سجله مشرف البند مقابل المخطط',
+              plannedLabel: 'مخطط',
+              actualLabel: 'فعلي',
+              accent: AppColors.supervisor,
+              hideEmptyRows: true,
+              framed: false,
+            ),
+    );
+  }
+
+  /// لوحة تكلفة المشروع: ملخص في الرأس، وتفاصيل الأقسام عند الفتح.
+  ///
   /// تكلفة المشروع ليست إدخالًا يدويًا، بل مجموع تكاليف بنوده.
-  Widget _buildProjectCostsCard() {
+  Widget _buildProjectCostsPanel(CostLines planned) {
     final current = <String, double>{
       for (final category in ProjectCosts.categories)
-        category.key: _plannedTotalOf(category.key),
+        category.key: planned.totalOf(_kindOf(category.key)),
     };
 
     final projected = <String, double>{
@@ -1663,17 +1886,17 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
         ? 0.0
         : (itemTotal / projectedTotal).clamp(0.0, 1.0).toDouble();
 
-    return AppCard(
-      color: AppColors.background,
+    return _CostPanel(
+      title: 'تكلفة المشروع',
+      icon: Icons.account_balance_wallet_outlined,
+      color: AppColors.primary,
+      expanded: _projectCostsExpanded,
+      onToggle: _toggleProjectCosts,
+      subtitle: 'هذا البند ${ProjectCosts.formatMoney(itemTotal)}'
+          ' · المشروع بعد الحفظ ${ProjectCosts.formatMoney(projectedTotal)}',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const AppSectionTitle(
-            title: 'تكلفة المشروع',
-            subtitle: 'محسوبة تلقائيًا من مجموع تكاليف البنود',
-            icon: Icons.account_balance_wallet_outlined,
-          ),
-          AppSpacing.verticalSm,
           for (final category in ProjectCosts.categories)
             AppInfoRow(
               label: category.label,
@@ -1835,6 +2058,192 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
                     ],
                   ),
                 ),
+    );
+  }
+}
+
+/// لوحة قابلة للطي: رأس يُضغط عليه، ومحتوى يظهر عند الفتح.
+class _CostPanel extends StatelessWidget {
+  const _CostPanel({
+    required this.title,
+    required this.icon,
+    required this.color,
+    required this.expanded,
+    required this.onToggle,
+    this.subtitle,
+    this.chip,
+    this.child,
+  });
+
+  final String title;
+  final IconData icon;
+  final Color color;
+  final bool expanded;
+  final VoidCallback onToggle;
+  final String? subtitle;
+  final String? chip;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            expanded: expanded,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: AppTapFeedback.withTap(onToggle),
+                enableFeedback: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: color.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: Icon(icon, color: color, size: 22),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(title, style: AppTextStyles.cardTitle),
+                            if (subtitle != null) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                subtitle!,
+                                style: AppTextStyles.bodySecondary,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (chip != null) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: color.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: color.withValues(alpha: 0.20),
+                            ),
+                          ),
+                          child: Text(
+                            chip!,
+                            style: AppTextStyles.small.copyWith(
+                              color: color,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(width: 4),
+                      AnimatedRotation(
+                        turns: expanded ? 0.5 : 0,
+                        duration: const Duration(milliseconds: 180),
+                        child: const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (child != null)
+            Visibility(
+              visible: expanded,
+              // تبقى حالة المحرر (البحث والجدول) محفوظة عند الإغلاق.
+              maintainState: true,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Divider(height: 1),
+                    AppSpacing.verticalMd,
+                    child!,
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// رقم صغير في بطاقة الملخص: عنوان وقيمة بلون القسم.
+class _CostSummaryStat extends StatelessWidget {
+  const _CostSummaryStat({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withValues(alpha: 0.16)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 15, color: color),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  label,
+                  style: AppTextStyles.small,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              value,
+              maxLines: 1,
+              softWrap: false,
+              style: AppTextStyles.body.copyWith(
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
