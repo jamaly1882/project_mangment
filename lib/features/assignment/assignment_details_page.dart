@@ -1313,27 +1313,27 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
                 'أول إدخال يسجّل تاريخ بداية البند ويُحسب منه تاريخ الانتهاء.',
             icon: Icons.playlist_add_check,
           ),
-          AppInfoRow(
-            label: 'الكمية التعاقدية',
-            value: contract <= 0
-                ? 'غير محددة'
-                : '${_formatNumber(contract)} $unit',
-            icon: Icons.assignment_outlined,
-          ),
-          AppSpacing.verticalSm,
-          AppInfoRow(
-            label: 'الكمية المنفذة',
-            value: '${_formatNumber(executed)} $unit',
-            icon: Icons.done_all,
-          ),
-          AppSpacing.verticalSm,
-          AppInfoRow(
-            label: 'المتبقي',
-            value: remaining == null
-                ? 'غير محدد'
-                : '${_formatNumber(remaining)} $unit',
-            icon: Icons.pending_actions_outlined,
-          ),
+          _statStrip(<_StatData>[
+            _StatData(
+              'الكمية التعاقدية',
+              contract <= 0 ? 'غير محددة' : '${_formatNumber(contract)} $unit',
+              AppColors.primary,
+            ),
+            _StatData(
+              'الكمية المنفذة',
+              '${_formatNumber(executed)} $unit',
+              AppColors.supervisor,
+            ),
+            _StatData(
+              'المتبقي',
+              remaining == null
+                  ? 'غير محدد'
+                  : '${_formatNumber(remaining)} $unit',
+              remaining != null && remaining <= 0
+                  ? AppColors.warning
+                  : AppColors.success,
+            ),
+          ]),
           if (start != null) ...[
             AppSpacing.verticalSm,
             AppInfoRow(
@@ -1478,15 +1478,359 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
     );
   }
 
-  Widget _buildItemCard() {
+  /// ترويسة البند: الاسم والمشروع وأهم ثلاثة أرقام في نظرة واحدة.
+  Widget _buildHero() {
+    final item = _itemData ?? const <String, dynamic>{};
+    final details = _detailsData ?? const <String, dynamic>{};
+    final unit = _stringValue(item['unit']);
+    final allowance = _allowance ?? ItemAllowance.fromData(item);
+    final contract = allowance.contractQuantity;
+    final executed = allowance.executedQuantity;
+    final maxQuantity = allowance.maxQuantity;
+
+    final remaining = maxQuantity.isFinite
+        ? (maxQuantity - executed).clamp(0.0, double.infinity).toDouble()
+        : null;
+
+    final progress = contract <= 0
+        ? 0.0
+        : (executed / contract).clamp(0.0, 1.0).toDouble();
+
+    final typeName = _stringValue(item['typeName'], fallback: 'غير محدد');
+
+    return AppDashboardHero(
+      eyebrow: 'المشروع: '
+          '${_stringValue(item['projectName'], fallback: widget.projectId)}',
+      title: _itemName(item),
+      subtitle: 'نوع البند: $typeName · مشرف البند: ${_assigneeName(details)}',
+      icon: Icons.engineering_outlined,
+      badgeText: _assignmentData?['active'] == true
+          ? 'تكليف نشط'
+          : 'تكليف من سجل قديم',
+      badgeIcon: Icons.verified_user_outlined,
+      badgeColor: AppColors.success,
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final bool narrow = constraints.maxWidth < 480;
+
+              final List<Widget> metrics = <Widget>[
+                _heroMetric(
+                  'الكمية التعاقدية',
+                  contract <= 0
+                      ? 'غير محددة'
+                      : '${_formatNumber(contract)} $unit',
+                  Icons.assignment_outlined,
+                  narrow,
+                ),
+                _heroMetric(
+                  'الكمية المنفذة',
+                  '${_formatNumber(executed)} $unit',
+                  Icons.done_all,
+                  narrow,
+                ),
+                _heroMetric(
+                  'المتبقي',
+                  remaining == null
+                      ? 'غير محدد'
+                      : '${_formatNumber(remaining)} $unit',
+                  Icons.pending_actions_outlined,
+                  narrow,
+                ),
+              ];
+
+              return Row(
+                children: [
+                  for (var i = 0; i < metrics.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 10),
+                    Expanded(child: metrics[i]),
+                  ],
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Text(
+                'نسبة التنفيذ',
+                style: AppTextStyles.small.copyWith(
+                  color: AppColors.surface.withValues(alpha: 0.82),
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '${(progress * 100).toStringAsFixed(0)}%',
+                style: AppTextStyles.small.copyWith(
+                  color: AppColors.surface,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 6,
+              backgroundColor: AppColors.surface.withValues(alpha: 0.18),
+              color: AppColors.secondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _heroMetric(
+    String label,
+    String value,
+    IconData icon,
+    bool narrow,
+  ) {
+    final Widget labelText = Text(
+      label,
+      textAlign: narrow ? TextAlign.center : TextAlign.start,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: AppTextStyles.small.copyWith(
+        color: AppColors.surface.withValues(alpha: 0.82),
+        height: 1.35,
+      ),
+    );
+
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: narrow ? 8 : 12,
+        vertical: 10,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.surface.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: AppColors.surface.withValues(alpha: 0.18),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment:
+            narrow ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+        children: [
+          if (narrow)
+            labelText
+          else
+            Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 15,
+                  color: AppColors.surface.withValues(alpha: 0.8),
+                ),
+                const SizedBox(width: 6),
+                Expanded(child: labelText),
+              ],
+            ),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment:
+                narrow ? Alignment.center : AlignmentDirectional.centerStart,
+            child: Text(
+              value,
+              maxLines: 1,
+              softWrap: false,
+              style: const TextStyle(
+                color: AppColors.surface,
+                fontSize: 18,
+                height: 1.3,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// عمودان على الشاشات العريضة: بيانات البند والمعدة يمينًا،
+  /// وتسجيل الكمية يسارًا.
+  Widget _buildWorkspace() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool wide = constraints.maxWidth >= 900;
+
+        if (!wide) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildItemInfoCard(),
+              AppSpacing.verticalMd,
+              _buildEquipmentCard(),
+              AppSpacing.verticalMd,
+              _buildExecutionCard(),
+            ],
+          );
+        }
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 5,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildItemInfoCard(),
+                  AppSpacing.verticalMd,
+                  _buildEquipmentCard(),
+                ],
+              ),
+            ),
+            AppSpacing.horizontalMd,
+            Expanded(flex: 6, child: _buildExecutionCard()),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildItemInfoCard() {
     final item = _itemData ?? <String, dynamic>{};
     final details = _detailsData ?? <String, dynamic>{};
-    final unit = _stringValue(item['unit'], fallback: '');
-    final quantity = _toDouble(item['contractQuantity']);
-    final executed = _toDouble(item['executedQuantity']);
-    final remaining = quantity == null || executed == null
-        ? null
-        : (quantity - executed).clamp(0, double.infinity).toDouble();
+
+    final List<Widget> tiles = <Widget>[
+      _infoTile(
+        label: 'مشرف البند',
+        value: _assigneeName(details),
+        icon: Icons.person_outline,
+        color: AppColors.supervisor,
+      ),
+      _infoTile(
+        label: 'حالة التكليف',
+        value: _assignmentData?['active'] == true
+            ? 'نشط'
+            : 'نشط من سجل قديم',
+        icon: Icons.verified_user_outlined,
+        color: AppColors.success,
+      ),
+      _infoTile(
+        label: 'نوع البند',
+        value: _stringValue(item['typeName'], fallback: 'غير محدد'),
+        icon: Icons.category_outlined,
+        color: AppColors.primary,
+      ),
+      _infoTile(
+        label: 'المشروع',
+        value: _stringValue(
+          item['projectName'],
+          fallback: widget.projectId,
+        ),
+        icon: Icons.business_outlined,
+        color: AppColors.info,
+      ),
+    ];
+
+    return AppCard(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const AppSectionTitle(
+            title: 'بيانات البند',
+            subtitle: 'التكليف والمشروع ونوع البند',
+            icon: Icons.badge_outlined,
+          ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const double gap = 10;
+              final double tileWidth = (constraints.maxWidth - gap) / 2;
+
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final tile in tiles)
+                    SizedBox(width: tileWidth, child: tile),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _infoTile({
+    required String label,
+    required String value,
+    required IconData icon,
+    required Color color,
+  }) {
+    final Widget iconBox = Container(
+      width: 34,
+      height: 34,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(icon, size: 18, color: color),
+    );
+
+    final Widget text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: AppTextStyles.small),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: AppTextStyles.body.copyWith(
+            fontWeight: FontWeight.w600,
+            height: 1.5,
+          ),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceSubtle,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 170) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                iconBox,
+                const SizedBox(height: 8),
+                text,
+              ],
+            );
+          }
+
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              iconBox,
+              const SizedBox(width: 10),
+              Expanded(child: text),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildEquipmentCard() {
+    final details = _detailsData ?? <String, dynamic>{};
+
     // قد يعمل على البند أكثر من معدة.
     final equipmentNames = <String>[];
     final rawEquipmentNames = details['equipmentNames'];
@@ -1510,99 +1854,174 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
     final meter =
         _toDouble(details['equipmentCurrentMeterAtAssignment']);
 
+    const Color tone = AppColors.movementDeptManager;
+
     return AppCard(
       padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AppPageHeader(
-            title: _itemName(item),
-            subtitle: 'بيانات البند والتكاليف الفعلية',
-            icon: Icons.supervisor_account_outlined,
-          ),
-          AppSpacing.verticalMd,
-          AppInfoRow(
-            label: 'مشرف البند',
-            value: _assigneeName(details),
-            icon: Icons.person_outline,
-          ),
-          AppSpacing.verticalSm,
-          AppInfoRow(
-            label: 'حالة التكليف',
-            value: _assignmentData?['active'] == true
-                ? 'نشط'
-                : 'نشط من سجل قديم',
-            icon: Icons.person_outline,
-          ),
-          AppSpacing.verticalSm,
-          AppInfoRow(
-            label: 'نوع البند',
-            value: _stringValue(item['typeName'], fallback: 'غير محدد'),
-            icon: Icons.category_outlined,
-          ),
-          AppSpacing.verticalSm,
-          AppInfoRow(
-            label: 'المشروع',
-            value: _stringValue(
-              item['projectName'],
-              fallback: widget.projectId,
-            ),
-            icon: Icons.business_outlined,
-          ),
-          AppSpacing.verticalSm,
-          AppInfoRow(
-            label: 'الكمية التعاقدية',
-            value: quantity == null
-                ? 'غير محددة'
-                : '${_formatNumber(quantity)} $unit',
-            icon: Icons.assignment_outlined,
-          ),
-          AppSpacing.verticalSm,
-          AppInfoRow(
-            label: 'الكمية المنفذة المسجلة',
-            value: executed == null
-                ? 'لم يسجل بعد'
-                : '${_formatNumber(executed)} $unit',
-            icon: Icons.engineering_outlined,
-          ),
-          AppSpacing.verticalSm,
-          AppInfoRow(
-            label: 'المتبقي من الكمية التعاقدية',
-            value: remaining == null
-                ? 'غير محدد'
-                : '${_formatNumber(remaining)} $unit',
-            icon: Icons.pending_actions_outlined,
-          ),
-          const Divider(height: 28),
-          const AppSectionTitle(
+          AppSectionTitle(
             title: 'المعدة المسندة',
+            subtitle: equipmentNames.length > 1
+                ? '${equipmentNames.length} معدات تعمل على البند'
+                : null,
             icon: Icons.precision_manufacturing_outlined,
           ),
-          AppSpacing.verticalSm,
-          AppInfoRow(
-            label: equipmentNames.length > 1
-                ? 'المعدات (${equipmentNames.length})'
-                : 'اسم المعدة',
-            value: equipmentName,
-            icon: Icons.construction_outlined,
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: tone.withValues(alpha: 0.07),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: tone.withValues(alpha: 0.20)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: tone.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.construction_outlined,
+                    color: tone,
+                    size: 21,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        equipmentNames.length > 1
+                            ? 'المعدات (${equipmentNames.length})'
+                            : 'اسم المعدة',
+                        style: AppTextStyles.small,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        equipmentName,
+                        style: AppTextStyles.body.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
           AppSpacing.verticalSm,
-          AppInfoRow(
-            label: 'كود المعدة',
-            value: equipmentCode,
-            icon: Icons.tag_outlined,
+          _statStrip(<_StatData>[
+            _StatData('كود المعدة', equipmentCode, AppColors.textPrimary),
+            _StatData(
+              'وحدة عمل المعدة',
+              equipmentWorkUnit,
+              AppColors.textPrimary,
+            ),
+            _StatData(
+              'قراءة العداد وقت الإسناد',
+              meter == null ? 'غير مسجلة' : _formatNumber(meter),
+              AppColors.textPrimary,
+            ),
+          ]),
+        ],
+      ),
+    );
+  }
+
+  /// شريط أرقام: بطاقات متجاورة على الشاشات المتوسطة، وصفوف مضغوطة على الهاتف.
+  Widget _statStrip(List<_StatData> stats) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool narrow = constraints.maxWidth < 440;
+
+        if (narrow) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < stats.length; i++) ...[
+                if (i > 0) const SizedBox(height: 8),
+                _statTile(stats[i], narrow),
+              ],
+            ],
+          );
+        }
+
+        return Row(
+          children: [
+            for (var i = 0; i < stats.length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              Expanded(child: _statTile(stats[i], narrow)),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _statTile(_StatData stat, bool narrow) {
+    final Color color = stat.color;
+
+    final BoxDecoration decoration = BoxDecoration(
+      color: color.withValues(alpha: 0.07),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: color.withValues(alpha: 0.18)),
+    );
+
+    final Widget valueText = Text(
+      stat.value,
+      maxLines: 1,
+      softWrap: false,
+      style: AppTextStyles.body.copyWith(
+        fontWeight: FontWeight.w800,
+        color: color,
+      ),
+    );
+
+    if (narrow) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: decoration,
+        child: Row(
+          children: [
+            Expanded(child: Text(stat.label, style: AppTextStyles.small)),
+            const SizedBox(width: 8),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerEnd,
+                child: valueText,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: decoration,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            stat.label,
+            style: AppTextStyles.small.copyWith(
+              fontSize: 10.5,
+              height: 1.35,
+            ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
           ),
-          AppSpacing.verticalSm,
-          AppInfoRow(
-            label: 'وحدة عمل المعدة',
-            value: equipmentWorkUnit,
-            icon: Icons.speed_outlined,
-          ),
-          AppSpacing.verticalSm,
-          AppInfoRow(
-            label: 'قراءة العداد وقت الإسناد',
-            value: meter == null ? 'غير مسجلة' : _formatNumber(meter),
-            icon: Icons.speed_outlined,
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: valueText,
           ),
         ],
       ),
@@ -1617,32 +2036,32 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
         children: [
           const AppSectionTitle(
             title: 'الكميات المخططة للتكليف',
+            subtitle: 'من مدير المشروع، للمقارنة فقط',
             icon: Icons.rule_outlined,
           ),
-          AppSpacing.verticalMd,
-          AppInfoRow(
-            label: 'الوقود المخطط',
-            value: _defaultFuelQuantity == null
-                ? 'غير محدد'
-                : '${_formatNumber(_defaultFuelQuantity)} لتر',
-            icon: Icons.local_gas_station_outlined,
-          ),
-          AppSpacing.verticalSm,
-          AppInfoRow(
-            label: 'الزيت المخطط',
-            value: _defaultOilQuantity == null
-                ? 'غير محدد'
-                : '${_formatNumber(_defaultOilQuantity)} لتر',
-            icon: Icons.oil_barrel_outlined,
-          ),
-          AppSpacing.verticalSm,
-          AppInfoRow(
-            label: 'ساعات العمل المخططة',
-            value: _defaultWorkingHours == null
-                ? 'غير محددة'
-                : '${_formatNumber(_defaultWorkingHours)} ساعة',
-            icon: Icons.schedule_outlined,
-          ),
+          _statStrip(<_StatData>[
+            _StatData(
+              'الوقود المخطط',
+              _defaultFuelQuantity == null
+                  ? 'غير محدد'
+                  : '${_formatNumber(_defaultFuelQuantity)} لتر',
+              AppColors.fuelManager,
+            ),
+            _StatData(
+              'الزيت المخطط',
+              _defaultOilQuantity == null
+                  ? 'غير محدد'
+                  : '${_formatNumber(_defaultOilQuantity)} لتر',
+              AppColors.info,
+            ),
+            _StatData(
+              'ساعات العمل المخططة',
+              _defaultWorkingHours == null
+                  ? 'غير محددة'
+                  : '${_formatNumber(_defaultWorkingHours)} ساعة',
+              AppColors.time,
+            ),
+          ]),
           AppSpacing.verticalMd,
           const Text(
             'هذه الكميات المخططة من مدير المشروع للمقارنة فقط. '
@@ -1922,12 +2341,29 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
                 'أو نوع وقود. أرقام مدير المشروع تبقى كما هي للمقارنة.',
             icon: Icons.account_balance_wallet_outlined,
           ),
+          _statStrip(<_StatData>[
+            _StatData(
+              'المخطط لهذا البند',
+              ProjectCosts.formatMoney(plannedTotal),
+              AppColors.primary,
+            ),
+            _StatData(
+              'الفعلي المسجّل الآن',
+              ProjectCosts.formatMoney(actualTotal),
+              AppColors.supervisor,
+            ),
+            _StatData(
+              difference > 0
+                  ? 'زيادة عن المخطط'
+                  : (difference < 0 ? 'أقل من المخطط' : 'الفرق'),
+              ProjectCosts.formatMoney(difference.abs()),
+              difference > 0 ? AppColors.danger : AppColors.success,
+            ),
+          ]),
           AppSpacing.verticalSm,
           Text(
             'الكمية المحسوب عليها الإجمالي: '
-            '${_formatNumber(quantity)} $unit\n'
-            'المخطط لهذا البند (إدخال مدير المشروع): '
-            '${ProjectCosts.formatMoney(plannedTotal)}',
+            '${_formatNumber(quantity)} $unit',
             style: AppTextStyles.bodySecondary,
           ),
           AppSpacing.verticalSm,
@@ -2199,9 +2635,9 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _buildItemCard(),
+                      _buildHero(),
                       AppSpacing.verticalMd,
-                      _buildExecutionCard(),
+                      _buildWorkspace(),
                       AppSpacing.verticalMd,
                       _buildCostsCard(),
                       AppSpacing.verticalMd,
@@ -2227,4 +2663,13 @@ class _ExtraRequestInput {
 
   final double extra;
   final String note;
+}
+
+/// رقم واحد في شريط البطاقات: العنوان والقيمة ولون التمييز.
+class _StatData {
+  const _StatData(this.label, this.value, this.color);
+
+  final String label;
+  final String value;
+  final Color color;
 }

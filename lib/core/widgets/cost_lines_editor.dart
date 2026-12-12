@@ -1065,35 +1065,70 @@ class CostLinesComparison extends StatelessWidget {
 
     final tone = accent ?? AppColors.primary;
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: tone.withValues(alpha: 0.35)),
-      ),
+    return AppCard(
+      padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AppSectionTitle(
-            title: title,
-            subtitle: diff.summaryLabel(),
-            icon: Icons.compare_arrows,
+          // شريط لوني أعلى البطاقة يميّز المقارنة.
+          Container(
+            height: 4,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: AlignmentDirectional.centerStart,
+                end: AlignmentDirectional.centerEnd,
+                colors: <Color>[tone, tone.withValues(alpha: 0.35)],
+              ),
+            ),
           ),
-          AppSpacing.verticalSm,
-          _headCell(tone),
-          const Divider(height: 1),
-          for (final row in diff.rows) _bodyRow(row),
-          const Divider(height: 1),
-          _totalRow(diff, tone),
-          AppSpacing.verticalXs,
-          Text(
-            'الفروق على مستوى السطر تقريبية: كل سطر يُقارن بالسطر '
-            'الذي بنفس ترتيبه لدى الطرف الآخر داخل القسم، '
-            'والاعتبار الأول لمجموع القسم.',
-            style: AppTextStyles.small.copyWith(
-              color: AppColors.textLight,
-              height: 1.4,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AppSectionTitle(
+                  title: title,
+                  subtitle: diff.summaryLabel(),
+                  icon: Icons.compare_arrows,
+                ),
+                AppSpacing.verticalSm,
+                _summary(diff, tone),
+                AppSpacing.verticalMd,
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 980),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final compact = constraints.maxWidth < 640;
+
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (!compact) _headRow(),
+                            for (final row in diff.rows)
+                              compact ? _compactRow(row) : _wideRow(row),
+                            if (compact)
+                              _compactTotal(diff, tone)
+                            else
+                              _totalRow(diff, tone),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                AppSpacing.verticalSm,
+                Text(
+                  'الفروق على مستوى السطر تقريبية: كل سطر يُقارن بالسطر '
+                  'الذي بنفس ترتيبه لدى الطرف الآخر داخل القسم، '
+                  'والاعتبار الأول لمجموع القسم.',
+                  style: AppTextStyles.small.copyWith(
+                    color: AppColors.textLight,
+                    height: 1.4,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -1101,90 +1136,263 @@ class CostLinesComparison extends StatelessWidget {
     );
   }
 
-  Widget _headCell(Color tone) {
-    return Container(
-      color: tone.withValues(alpha: 0.06),
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          _cell('البيان', flex: 4, style: _headStyle),
-          _cell(plannedLabel, flex: 2, style: _headStyle, end: true),
-          _cell(actualLabel, flex: 2, style: _headStyle, end: true),
-          _cell('الفرق', flex: 2, style: _headStyle, end: true),
-        ],
-      ),
+  // ============================================================
+  // ملخص الأرقام الثلاثة أعلى الجدول
+  // ============================================================
+
+  Widget _summary(CostLinesDiff diff, Color tone) {
+    final Color deltaColor = diff.overBudget
+        ? AppColors.danger
+        : (diff.hasDifference ? AppColors.success : tone);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool narrow = constraints.maxWidth < 480;
+
+        final List<Widget> tiles = <Widget>[
+          _summaryTile(
+            label: plannedLabel,
+            value: ProjectCosts.formatMoney(diff.plannedTotal),
+            icon: Icons.flag_outlined,
+            color: tone,
+            narrow: narrow,
+          ),
+          _summaryTile(
+            label: actualLabel,
+            value: ProjectCosts.formatMoney(diff.actualTotal),
+            icon: Icons.fact_check_outlined,
+            color: tone,
+            narrow: narrow,
+          ),
+          _summaryTile(
+            label: 'الفرق',
+            value: _signed(diff.delta),
+            icon: diff.overBudget
+                ? Icons.trending_up
+                : Icons.trending_down,
+            color: deltaColor,
+            narrow: narrow,
+          ),
+        ];
+
+        if (narrow) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < tiles.length; i++) ...[
+                if (i > 0) const SizedBox(height: 8),
+                tiles[i],
+              ],
+            ],
+          );
+        }
+
+        return Row(
+          children: [
+            for (var i = 0; i < tiles.length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              Expanded(child: tiles[i]),
+            ],
+          ],
+        );
+      },
     );
   }
 
-  static TextStyle get _headStyle => AppTextStyles.small.copyWith(
-        fontWeight: FontWeight.w700,
-        color: AppColors.textSecondary,
+  Widget _summaryTile({
+    required String label,
+    required String value,
+    required IconData icon,
+    required Color color,
+    required bool narrow,
+  }) {
+    final BoxDecoration decoration = BoxDecoration(
+      color: color.withValues(alpha: 0.06),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: color.withValues(alpha: 0.16)),
+    );
+
+    final Widget valueText = Text(
+      value,
+      maxLines: 1,
+      softWrap: false,
+      style: AppTextStyles.body.copyWith(
+        fontWeight: FontWeight.w800,
+        color: color,
+      ),
+    );
+
+    if (narrow) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: decoration,
+        child: Row(
+          children: [
+            Icon(icon, size: 16, color: color),
+            const SizedBox(width: 8),
+            Expanded(child: Text(label, style: AppTextStyles.small)),
+            const SizedBox(width: 8),
+            Flexible(child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerEnd,
+              child: valueText,
+            )),
+          ],
+        ),
       );
-
-  Widget _bodyRow(CostDiffRow row) {
-    final Color deltaColor;
-
-    if (row.overBudget) {
-      deltaColor = AppColors.danger;
-    } else if (row.hasDelta) {
-      deltaColor = AppColors.success;
-    } else {
-      deltaColor = AppColors.textLight;
     }
 
-    final labelStyle = row.isCategorySummary
-        ? AppTextStyles.body.copyWith(fontWeight: FontWeight.w700)
-        : AppTextStyles.bodySecondary;
-
     return Container(
-      color: row.isCategorySummary
-          ? AppColors.background.withValues(alpha: 0.6)
-          : null,
-      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: decoration,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              _cell(
-                row.isCategorySummary
-                    ? row.label
-                    : '   ${row.index + 1}. ${row.label}',
-                flex: 4,
-                style: labelStyle,
-              ),
-              _cell(
-                ProjectCosts.formatMoney(row.planned),
-                flex: 2,
-                style: AppTextStyles.small,
-                end: true,
-              ),
-              _cell(
-                ProjectCosts.formatMoney(row.actual),
-                flex: 2,
-                style: AppTextStyles.small,
-                end: true,
-              ),
-              _cell(
-                _signed(row.delta),
-                flex: 2,
-                style: AppTextStyles.small.copyWith(color: deltaColor),
-                end: true,
+              Icon(icon, size: 15, color: color),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  label,
+                  style: AppTextStyles.small,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ],
           ),
-          if (!row.isCategorySummary && row.note != 'مطابق')
-            Padding(
-              padding: const EdgeInsets.only(right: 4, top: 2),
-              child: Text(
-                row.note,
-                style: AppTextStyles.small.copyWith(
-                  color: deltaColor,
-                  fontSize: 10,
-                ),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: valueText,
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ============================================================
+  // الجدول على الشاشات المتوسطة والعريضة
+  // ============================================================
+
+  Widget _headRow() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceSubtle,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Expanded(flex: 5, child: _headCell('البيان')),
+          Expanded(flex: 2, child: _headCell(plannedLabel, end: true)),
+          Expanded(flex: 2, child: _headCell(actualLabel, end: true)),
+          Expanded(flex: 2, child: _headCell('الفرق', end: true)),
+        ],
+      ),
+    );
+  }
+
+  Widget _headCell(String text, {bool end = false}) => Text(
+        text,
+        textAlign: end ? TextAlign.end : TextAlign.start,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppTextStyles.small.copyWith(
+          fontWeight: FontWeight.w700,
+          color: AppColors.textSecondary,
+        ),
+      );
+
+  Widget _wideRow(CostDiffRow row) {
+    final Color deltaColor = _deltaColor(row);
+
+    if (row.isCategorySummary) {
+      final Color color = row.kind.categoryColor;
+
+      return Container(
+        margin: const EdgeInsets.only(top: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              flex: 5,
+              child: Row(
+                children: [
+                  Icon(row.kind.categoryIcon, size: 17, color: color),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      row.label,
+                      style: AppTextStyles.body.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
+            Expanded(flex: 2, child: _money(row.planned, bold: true)),
+            Expanded(flex: 2, child: _money(row.actual, bold: true)),
+            Expanded(
+              flex: 2,
+              child: _moneyText(
+                _signed(row.delta),
+                color: deltaColor,
+                bold: true,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: AppColors.border.withValues(alpha: 0.7)),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 5,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _indexBadge(row.index + 1),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        row.label,
+                        style: AppTextStyles.body.copyWith(fontSize: 13),
+                      ),
+                      if (row.note != 'مطابق') ...[
+                        const SizedBox(height: 3),
+                        _noteChip(row.note, deltaColor),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(flex: 2, child: _money(row.planned)),
+          Expanded(flex: 2, child: _money(row.actual)),
+          Expanded(
+            flex: 2,
+            child: _moneyText(_signed(row.delta), color: deltaColor),
+          ),
         ],
       ),
     );
@@ -1195,64 +1403,297 @@ class CostLinesComparison extends StatelessWidget {
         ? AppColors.danger
         : (diff.hasDifference ? AppColors.success : tone);
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: AlignmentDirectional.centerStart,
+          end: AlignmentDirectional.centerEnd,
+          colors: <Color>[
+            tone.withValues(alpha: 0.14),
+            tone.withValues(alpha: 0.05),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(12),
+      ),
       child: Row(
         children: [
-          _cell(
-            'الإجمالي',
-            flex: 4,
-            style: AppTextStyles.body.copyWith(
-              fontWeight: FontWeight.w700,
+          Expanded(
+            flex: 5,
+            child: Text(
+              'الإجمالي',
+              style: AppTextStyles.body.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
-          _cell(
-            ProjectCosts.formatMoney(diff.plannedTotal),
+          Expanded(flex: 2, child: _money(diff.plannedTotal, bold: true)),
+          Expanded(flex: 2, child: _money(diff.actualTotal, bold: true)),
+          Expanded(
             flex: 2,
-            style: AppTextStyles.body.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-            end: true,
-          ),
-          _cell(
-            ProjectCosts.formatMoney(diff.actualTotal),
-            flex: 2,
-            style: AppTextStyles.body.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-            end: true,
-          ),
-          _cell(
-            _signed(diff.delta),
-            flex: 2,
-            style: AppTextStyles.body.copyWith(
-              fontWeight: FontWeight.w700,
+            child: _moneyText(
+              _signed(diff.delta),
               color: deltaColor,
+              bold: true,
             ),
-            end: true,
           ),
         ],
       ),
     );
   }
 
-  Widget _cell(
-    String text, {
-    required int flex,
-    required TextStyle style,
-    bool end = false,
-  }) {
-    return Expanded(
-      flex: flex,
-      child: Text(
-        text,
-        textAlign: end ? TextAlign.end : TextAlign.start,
-        style: style,
-        maxLines: end ? 1 : 2,
-        overflow: TextOverflow.ellipsis,
+  // ============================================================
+  // العرض المدمج على الهاتف
+  // ============================================================
+
+  Widget _compactRow(CostDiffRow row) {
+    final Color deltaColor = _deltaColor(row);
+
+    if (row.isCategorySummary) {
+      final Color color = row.kind.categoryColor;
+
+      return Container(
+        margin: const EdgeInsets.only(top: 8),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: color.withValues(alpha: 0.20)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(row.kind.categoryIcon, size: 18, color: color),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    row.label,
+                    style: AppTextStyles.body.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _compactValues(
+              row.planned,
+              row.actual,
+              _signed(row.delta),
+              deltaColor,
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _indexBadge(row.index + 1),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  row.label,
+                  style: AppTextStyles.body.copyWith(fontSize: 13),
+                ),
+              ),
+              if (row.note != 'مطابق') ...[
+                const SizedBox(width: 6),
+                _noteChip(row.note, deltaColor),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+          _compactValues(
+            row.planned,
+            row.actual,
+            _signed(row.delta),
+            deltaColor,
+          ),
+        ],
       ),
     );
   }
+
+  Widget _compactTotal(CostLinesDiff diff, Color tone) {
+    final Color deltaColor = diff.overBudget
+        ? AppColors.danger
+        : (diff.hasDifference ? AppColors.success : tone);
+
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: AlignmentDirectional.centerStart,
+          end: AlignmentDirectional.centerEnd,
+          colors: <Color>[
+            tone.withValues(alpha: 0.14),
+            tone.withValues(alpha: 0.05),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: tone.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'الإجمالي',
+            style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 8),
+          _compactValues(
+            diff.plannedTotal,
+            diff.actualTotal,
+            _signed(diff.delta),
+            deltaColor,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _compactValues(
+    double plannedValue,
+    double actualValue,
+    String deltaText,
+    Color deltaColor,
+  ) {
+    return Row(
+      children: [
+        Expanded(
+          child: _miniStat(
+            plannedLabel,
+            ProjectCosts.formatMoney(plannedValue),
+            AppColors.textSecondary,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: _miniStat(
+            actualLabel,
+            ProjectCosts.formatMoney(actualValue),
+            AppColors.textPrimary,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(child: _miniStat('الفرق', deltaText, deltaColor)),
+      ],
+    );
+  }
+
+  Widget _miniStat(String label, String value, Color color) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: AppTextStyles.small.copyWith(fontSize: 10.5),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 2),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              value,
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.4,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ),
+        ],
+      );
+
+  // ============================================================
+  // خلايا مشتركة
+  // ============================================================
+
+  Color _deltaColor(CostDiffRow row) {
+    if (row.overBudget) return AppColors.danger;
+    if (row.hasDelta) return AppColors.success;
+    return AppColors.textLight;
+  }
+
+  Widget _money(double value, {bool bold = false}) => _moneyText(
+        ProjectCosts.formatMoney(value),
+        bold: bold,
+      );
+
+  Widget _moneyText(String text, {Color? color, bool bold = false}) =>
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerEnd,
+        child: Text(
+          text,
+          maxLines: 1,
+          softWrap: false,
+          style: TextStyle(
+            fontSize: 13,
+            height: 1.5,
+            fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+            color: color ?? AppColors.textSecondary,
+          ),
+        ),
+      );
+
+  Widget _indexBadge(int number) => Container(
+        width: 22,
+        height: 22,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColors.surfaceSubtle,
+          shape: BoxShape.circle,
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Text(
+          '$number',
+          style: const TextStyle(
+            fontSize: 11,
+            height: 1.1,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textSecondary,
+          ),
+        ),
+      );
+
+  Widget _noteChip(String note, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          note,
+          style: TextStyle(
+            fontSize: 10.5,
+            height: 1.4,
+            fontWeight: FontWeight.w600,
+            color: color,
+          ),
+        ),
+      );
 
   static String _signed(double value) {
     if (value.abs() < 0.0001) return '—';

@@ -8,7 +8,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
   <meta name="description" content="نظام ادارة مشاريع - منصة متكاملة لإدارة المشاريع والبنود والتنفيذ والحسابات">
   <meta name="application-name" content="نظام ادارة مشاريع">
-  <meta name="theme-color" content="#1565C0">
+  <meta name="theme-color" content="#173F7A">
 
   <!-- Open Graph / WhatsApp / Telegram Link Preview -->
   <meta property="og:type" content="website">
@@ -38,19 +38,37 @@
   <link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin>
   <link rel="preload" href="assets/assets/fonts/NotoKufiArabic-Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="assets/assets/fonts/NotoKufiArabic-Bold.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="assets/assets/icon/executive_unit_logo.png" as="image">
 
   <title>نظام ادارة مشاريع</title>
   <link rel="manifest" href="manifest.json">
   <link rel="preload" href="flutter_bootstrap.js" as="script">
 
   <style>
+    /* خط التطبيق نفسه (Noto Kufi Arabic) ليطابق مظهر الواجهات بعد التحميل. */
+    @font-face {
+      font-family: "NotoKufiArabic";
+      src: url("assets/assets/fonts/NotoKufiArabic-Regular.ttf") format("truetype");
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    @font-face {
+      font-family: "NotoKufiArabic";
+      src: url("assets/assets/fonts/NotoKufiArabic-Bold.ttf") format("truetype");
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+
     html, body {
       margin: 0;
       padding: 0;
       width: 100%;
       height: 100%;
-      background-color: #F5F7FA;
-      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+      background-color: #F5F7FB;
+      font-family: "NotoKufiArabic", system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
       direction: rtl;
     }
 
@@ -62,11 +80,15 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      background: linear-gradient(135deg, #0D47A1 0%, #1565C0 55%, #1E88E5 100%);
+      /* أزرق كحلي مستمد من هوية الوحدة التنفيذية، مع لمسة برتقالية خفيفة. */
+      background:
+        radial-gradient(circle at 86% 10%, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0) 42%),
+        radial-gradient(circle at 10% 94%, rgba(245, 130, 32, 0.22) 0%, rgba(245, 130, 32, 0) 46%),
+        linear-gradient(135deg, #0B2244 0%, #102B55 38%, #173F7A 72%, #1E5AA8 100%);
       color: #FFFFFF;
       text-align: center;
       padding: 24px;
-      transition: opacity 0.14s ease-out, visibility 0.14s ease-out;
+      transition: opacity 0.2s ease-out, visibility 0.2s ease-out;
     }
 
     #app-splash.splash-hidden {
@@ -75,41 +97,46 @@
       pointer-events: none;
     }
 
-    .splash-icon-box {
-      width: 96px;
-      height: 96px;
-      border-radius: 24px;
-      background: rgba(255, 255, 255, 0.14);
-      border: 1px solid rgba(255, 255, 255, 0.28);
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+    .splash-content {
       display: flex;
+      flex-direction: column;
       align-items: center;
-      justify-content: center;
-      overflow: hidden;
-      margin-bottom: 20px;
+      max-width: 540px;
+      animation: splashRise 0.5s ease-out both;
     }
 
-    .splash-icon-box img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
+    /* لوحة بيضاء تحمل شعار الوحدة التنفيذية. */
+    .splash-logo-plate {
+      background: #FFFFFF;
+      border-radius: 28px;
+      padding: 20px 26px;
+      box-shadow: 0 22px 54px rgba(4, 16, 36, 0.38), 0 0 0 1px rgba(255, 255, 255, 0.55);
+      margin-bottom: 26px;
+    }
+
+    .splash-logo-plate img {
+      display: block;
+      width: 210px;
+      max-width: 60vw;
+      height: auto;
     }
 
     .splash-title {
-      font-size: 26px;
+      font-size: 30px;
       font-weight: 700;
+      line-height: 1.5;
       margin: 0 0 8px 0;
-      letter-spacing: 0.2px;
     }
 
     .splash-subtitle {
-      font-size: 14px;
-      color: rgba(255, 255, 255, 0.85);
-      margin: 0 0 28px 0;
+      font-size: 15px;
+      line-height: 1.8;
+      color: rgba(255, 255, 255, 0.84);
+      margin: 0 0 30px 0;
     }
 
     .splash-progress {
-      width: 180px;
+      width: 200px;
       height: 4px;
       background: rgba(255, 255, 255, 0.22);
       border-radius: 999px;
@@ -131,17 +158,59 @@
       0% { right: -45%; }
       100% { right: 100%; }
     }
+
+    @keyframes splashRise {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 480px) {
+      .splash-logo-plate {
+        padding: 16px 20px;
+        border-radius: 24px;
+        margin-bottom: 22px;
+      }
+
+      .splash-logo-plate img {
+        width: 170px;
+      }
+
+      .splash-title {
+        font-size: 24px;
+      }
+
+      .splash-subtitle {
+        font-size: 13.5px;
+        margin-bottom: 26px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .splash-content {
+        animation: none;
+      }
+
+      .splash-progress-bar {
+        animation-duration: 2.4s;
+      }
+    }
   </style>
 </head>
 <body>
   <div id="app-splash" role="status" aria-label="جاري تحميل نظام ادارة مشاريع">
-    <div class="splash-icon-box">
-      <img src="icons/Icon-192.png" alt="نظام ادارة مشاريع">
-    </div>
-    <h1 class="splash-title">نظام ادارة مشاريع</h1>
-    <p class="splash-subtitle">منصة متكاملة لإدارة المشاريع والبنود والتنفيذ والحسابات</p>
-    <div class="splash-progress">
-      <div class="splash-progress-bar"></div>
+    <div class="splash-content">
+      <div class="splash-logo-plate">
+        <img
+          src="assets/assets/icon/executive_unit_logo.png"
+          alt="الوحدة التنفيذية لإنشاء وصيانة الطرق والأماكن العامة"
+          onerror="this.onerror=null;this.src='icons/Icon-192.png';"
+        >
+      </div>
+      <h1 class="splash-title">نظام ادارة مشاريع</h1>
+      <p class="splash-subtitle">منصة متكاملة لإدارة المشاريع والبنود والتنفيذ والحسابات</p>
+      <div class="splash-progress" aria-hidden="true">
+        <div class="splash-progress-bar"></div>
+      </div>
     </div>
   </div>
 
