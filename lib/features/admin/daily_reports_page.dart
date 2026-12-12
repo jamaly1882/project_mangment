@@ -9,14 +9,16 @@ import '../../core/widgets/app_widgets.dart';
 import '../../core/widgets/supervisor_cost_report_card.dart';
 import '../assignment/daily_report_form_page.dart';
 import '../assignment/daily_report_output_page.dart';
+import 'admin_totals_report_page.dart';
 import 'management_report_preview_page.dart';
 
 // =============================================================
 // تقارير يومية — المشرف الرئيسي
 // =============================================================
-// تحتوي هذه الصفحة على أيقونتين كما هو مطلوب:
+// تحتوي هذه الصفحة على تقارير المشرف الرئيسي:
 //   1) كم صرف المشروع
 //   2) كم أنجز المشروع
+//   3) تقرير «كم صرف وكم أنجز» بنموذج التقرير اليومي (كل المشاريع)
 // =============================================================
 
 class DailyReportsPage extends StatelessWidget {
@@ -51,6 +53,22 @@ class DailyReportsPage extends StatelessWidget {
               AppSpacing.verticalLg,
               _SupervisorLiveCosts(projectIds: projectIds),
             ],
+            AppSpacing.verticalLg,
+            _ReportChoiceCard(
+              title: 'تقرير كم صرف وكم أنجز',
+              subtitle:
+                  'بنموذج التقرير اليومي نفسه لكل المشاريع: حركة الصرف '
+                  'والرصيد التراكمي والمقارنة بالمخطط، والكميات المنفذة '
+                  'ونسب الإنجاز والعمالة والمعدات، مع طباعة PDF',
+              icon: Icons.summarize_outlined,
+              color: AppColors.secondary,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => AdminTotalsReportPage(projectIds: projectIds),
+                ),
+              ),
+            ),
             AppSpacing.verticalLg,
             if (!cumulative) ...[
               _ReportChoiceCard(

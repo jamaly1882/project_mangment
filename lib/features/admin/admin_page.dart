@@ -6,6 +6,7 @@ import '../../core/constants/roles.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
+import 'admin_totals_report_page.dart';
 import 'daily_reports_page.dart';
 import '../assignment/daily_report_launcher_page.dart';
 import 'department_users_page.dart';
@@ -359,6 +360,16 @@ class _AdminPageState extends State<AdminPage> {
                 subtitle: 'كم صرف المشروع • كم أنجز المشروع',
                 onTap: () =>
                     _push(const DailyReportLauncherPage(allProjects: true)),
+              ),
+              _tile(
+                icon: Icons.summarize_outlined,
+                title: 'كم صرف وكم أنجز',
+                subtitle:
+                    'تقرير المشرف الرئيسي بنموذج التقرير اليومي: صرف اليوم '
+                    'والتراكمي والمخطط، والكميات المنفذة ونسب الإنجاز، '
+                    'والعمالة والمعدات والمواد، مع طباعة PDF',
+                onTap: () =>
+                    _push(const AdminTotalsReportPage()),
               ),
               _tile(
                 icon: Icons.stacked_line_chart_outlined,
