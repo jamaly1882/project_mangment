@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../services/project_team.dart';
 import 'cost_lines.dart';
 import 'costs.dart';
 import 'supervisor_cost_report.dart';
@@ -60,14 +61,19 @@ Future<Map<String, dynamic>> loadSupervisorDailyReportSnapshot({
   final changesSnapshot = await firestore.collection('item_cost_changes')
       .where('projectId', isEqualTo: projectId)
       .get();
-  return buildSupervisorDailyReportSnapshot(
-    items: items,
-    itemDetails: details,
-    assignments: assignments,
-    changes: changesSnapshot.docs.map((doc) => doc.data()),
-    projectId: projectId,
-    reportDate: reportDate,
-  );
+  final engineerName = await ProjectTeam.reportEngineerName(projectId);
+  return {
+    'engineerName': engineerName,
+    'engineerNameSource': 'projectSupervisor',
+    ...buildSupervisorDailyReportSnapshot(
+      items: items,
+      itemDetails: details,
+      assignments: assignments,
+      changes: changesSnapshot.docs.map((doc) => doc.data()),
+      projectId: projectId,
+      reportDate: reportDate,
+    ),
+  };
 }
 
 /// Creates a Firestore-safe snapshot of the supervisor-entered task costs for a

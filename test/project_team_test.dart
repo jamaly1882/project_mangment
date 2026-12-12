@@ -10,6 +10,27 @@ import 'package:azal/core/services/project_team.dart';
 // ============================================================
 
 void main() {
+  test('اسم مهندس التقرير هو مشرف المشروع ويقدم على الربط القديم', () {
+    expect(ProjectTeam.reportEngineerNameOf(const [
+      ProjectMember(id: 's1', name: 'م/ أحمد', role: 'project_supervisor'),
+      ProjectMember(id: 's2', name: 'حساب قديم', role: 'driver'),
+    ]), 'م/ أحمد');
+  });
+
+  test('لا يختار مهندس التقرير عشوائياً عند تعدد المشرفين', () {
+    expect(ProjectTeam.reportEngineerNameOf(const [
+      ProjectMember(id: 's1', name: 'أحمد', role: 'project_supervisor'),
+      ProjectMember(id: 's2', name: 'علي', role: 'project_supervisor'),
+    ]), isEmpty);
+    expect(ProjectTeam.reportEngineerNameOf(const []), isEmpty);
+  });
+
+  test('يدعم اسم المشرف من الربط القديم', () {
+    expect(ProjectTeam.reportEngineerNameOf(const [
+      ProjectMember(id: 's1', name: 'مشرف قديم', role: 'supervisor'),
+    ]), 'مشرف قديم');
+  });
+
   group('belongsToProject', () {
     test('قائمة projectIds', () {
       expect(

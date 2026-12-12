@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../core/services/project_team.dart';
 import '../../core/utils/arabic_pdf.dart';
 import '../../core/utils/costs.dart';
 import '../../core/utils/hijri_date.dart';
@@ -709,16 +710,9 @@ class DailyReportTemplateData {
     }
 
     // أسماء التوقيعات.
-    var engineerName = _text(report['engineerName']);
-    if (engineerName.isEmpty) {
-      for (final row in _rows(report['workers'])) {
-        final profession = _text(row['detail']);
-        if (profession.contains('مهندس') && !profession.contains('مساح')) {
-          engineerName = _text(row['name']);
-          if (engineerName.isNotEmpty) break;
-        }
-      }
-    }
+    final engineerName = report['engineerNameSource'] == 'projectSupervisor'
+        ? _text(report['engineerName'])
+        : await ProjectTeam.reportEngineerName(projectId);
     final sectorOfficer = _text(report['sectorOfficer']);
 
     final contractValue = ProjectCosts.nonNegative(projectData['contractValue']);

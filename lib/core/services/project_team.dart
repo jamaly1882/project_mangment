@@ -89,6 +89,19 @@ class ProjectTeam {
     );
   }
 
+  /// Report signatures belong to the project's field supervisor, not the
+  /// separate project-engineer account. Never pick arbitrarily among members.
+  static Future<String> reportEngineerName(String projectId) async {
+    final members = await supervisors(projectId);
+    return reportEngineerNameOf(members);
+  }
+
+  static String reportEngineerNameOf(List<ProjectMember> members) {
+    final primary = members.where((m) => m.role == AppRoles.projectSupervisor).toList();
+    final candidates = primary.isNotEmpty ? primary : members;
+    return candidates.length == 1 ? candidates.single.name.trim() : '';
+  }
+
   /// مهندسو المشروع المرتبطون به.
   static Future<List<ProjectMember>> engineers(String projectId) async {
     return _loadMembers(
