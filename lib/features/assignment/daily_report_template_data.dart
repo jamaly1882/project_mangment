@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../core/utils/arabic_pdf.dart';
 import '../../core/utils/costs.dart';
 import '../../core/utils/hijri_date.dart';
+import '../../core/utils/supervisor_daily_report.dart';
 
 // ============================================================
 // تنسيق الأرقام كما في نموذج التقرير
@@ -432,6 +433,7 @@ class DailyReportTemplateData {
     Map<String, dynamic> report,
     String reportId,
   ) async {
+    report = withSupervisorResources(report);
     final date = _dateOf(report['reportDate']) ?? DateTime.now();
     final dayStart = DateTime(date.year, date.month, date.day);
     final dayEnd = dayStart.add(const Duration(days: 1));
@@ -776,13 +778,13 @@ class DailyReportTemplateData {
       workers: workers,
       equipment: equipmentRows,
       photoUrls: photoUrls.toList(),
-      laborCount: workers.length,
-      driversCount: workers
+      laborCount: (report['laborCount'] as num?)?.toInt() ?? workers.length,
+      driversCount: (report['driversCount'] as num?)?.toInt() ?? workers
           .where((row) => row.profession.contains('سائق'))
           .length,
-      activeEquipmentCount:
+      activeEquipmentCount: (report['activeEquipmentCount'] as num?)?.toInt() ??
           equipmentRows.where((row) => row.present).length,
-      supervisorsCount: workers
+      supervisorsCount: (report['supervisorsCount'] as num?)?.toInt() ?? workers
           .where((row) =>
               row.profession.contains('مشرف') ||
               row.profession.contains('مهندس') ||
@@ -791,7 +793,7 @@ class DailyReportTemplateData {
               row.profession.contains('إدار') ||
               row.profession.contains('مدير'))
           .length,
-      surveyorsCount:
+      surveyorsCount: (report['surveyorsCount'] as num?)?.toInt() ??
           workers.where((row) => row.profession.contains('مساح')).length,
       hasProjectData: projectData.isNotEmpty,
       supervisorCostItems: supervisorCostItems,

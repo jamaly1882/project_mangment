@@ -98,18 +98,22 @@ class DailyReportDraft {
       contractQuantity > 0 ? totalQuantity / contractQuantity : 0;
 
   /// عدد العمالة.
-  int get laborCount => workers.where((w) => w.present).length;
+  int get laborCount =>
+      _resourceCount('laborCount') ?? workers.where((w) => w.present).length;
 
   /// عدد السائقين.
   int get driversCount =>
+      _resourceCount('driversCount') ??
       workers.where((w) => w.present && w.profession.contains('سائق')).length;
 
   /// المعدات التي تم العمل بها.
   int get activeEquipmentCount =>
+      _resourceCount('activeEquipmentCount') ??
       equipment.where((e) => e.present).length;
 
   /// الكادر المشرف.
-  int get supervisorsCount => workers
+  int get supervisorsCount =>
+      _resourceCount('supervisorsCount') ?? workers
       .where((w) =>
           w.present &&
           (w.profession.contains('مشرف') ||
@@ -120,7 +124,13 @@ class DailyReportDraft {
 
   /// مهندس مساح.
   int get surveyorsCount =>
+      _resourceCount('surveyorsCount') ??
       workers.where((w) => w.present && w.profession.contains('مساح')).length;
+
+  int? _resourceCount(String key) {
+    final resources = supervisorCostSnapshot['supervisorResources'];
+    return resources is Map ? (resources[key] as num?)?.toInt() : null;
+  }
 
   /// تاريخ بصيغة 2026/12/11.
   static String formatDate(DateTime value) {
@@ -288,6 +298,8 @@ class DailyReportDraft {
         // لا تقرير سابق: نبدأ فارغًا.
       }
     }
+
+    draftRows.addAll(withSupervisorResources(supervisorCostSnapshot));
 
     // 6) ما كتبه المشرف في النموذج الآن.
     final workers = <DailyReportWorker>[
