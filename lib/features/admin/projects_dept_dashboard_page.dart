@@ -39,7 +39,7 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: const Color(0xFFF4F7FB),
+        backgroundColor: AppColors.background,
         appBar: AppBar(
           title: const Text('إدارة المشاريع'),
           actions: [
@@ -100,8 +100,8 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
                       final stats = ProjectStatistics.fromProjects(snapshot.data!.docs.map((doc) => doc.data()));
                       return _stats(context, [
                         _Stat('إجمالي المشاريع', '${stats.total}', Icons.folder_copy_outlined, _blue),
-                        _Stat('مشاريع نشطة', '${stats.active}', Icons.check_circle_outline, const Color(0xFF008A72)),
-                        _Stat('بدون مدير', '${stats.withoutManager}', Icons.person_search_outlined, const Color(0xFFD48A24)),
+                        _Stat('مشاريع نشطة', '${stats.active}', Icons.check_circle_outline, AppColors.success),
+                        _Stat('بدون مدير', '${stats.withoutManager}', Icons.person_search_outlined, AppColors.warning),
                       ]);
                     },
                   ),
@@ -160,8 +160,8 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
                       final users = snapshot.data!.docs.where((doc) => roles.contains(AppRoles.normalize(doc.data()['role']?.toString()))).toList();
                       return _stats(context, [
                         _Stat('مستخدمو الإدارة', '${users.length}', Icons.people_outline, _blue),
-                        _Stat('حسابات نشطة', '${users.where((doc) => doc.data()['active'] != false).length}', Icons.verified_user_outlined, const Color(0xFF008A72)),
-                        _Stat('حسابات معطلة', '${users.where((doc) => doc.data()['active'] == false).length}', Icons.person_off_outlined, const Color(0xFFD48A24)),
+                        _Stat('حسابات نشطة', '${users.where((doc) => doc.data()['active'] != false).length}', Icons.verified_user_outlined, AppColors.success),
+                        _Stat('حسابات معطلة', '${users.where((doc) => doc.data()['active'] == false).length}', Icons.person_off_outlined, AppColors.warning),
                       ]);
                     },
                   ),
@@ -189,17 +189,33 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
   Widget _header() => Container(
         padding: const EdgeInsets.all(24),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(colors: [Color(0xFF103C68), Color(0xFF1769AA)]),
+          gradient: const LinearGradient(colors: [AppColors.primaryDark, AppColors.primary]),
           borderRadius: BorderRadius.circular(20),
         ),
         child: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('نظرة عامة', style: TextStyle(color: Color(0xFFB5DAF8), fontWeight: FontWeight.bold)),
+            Text(
+              'نظرة عامة',
+              style: TextStyle(
+                color: AppColors.surfaceSubtle,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
             SizedBox(height: 8),
-            Text('لوحة مدير إدارة المشاريع', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 23)),
+            Text(
+              'لوحة مدير إدارة المشاريع',
+              style: TextStyle(
+                color: AppColors.surface,
+                fontWeight: FontWeight.bold,
+                fontSize: 23,
+              ),
+            ),
             SizedBox(height: 8),
-            Text('كل ما تحتاجه لمتابعة المشاريع وفريق العمل في مكان واحد.', style: TextStyle(color: Color(0xFFD6E9F8), height: 1.6)),
+            Text(
+              'كل ما تحتاجه لمتابعة المشاريع وفريق العمل في مكان واحد.',
+              style: TextStyle(color: AppColors.surfaceSubtle, height: 1.6),
+            ),
           ],
         ),
       );
@@ -213,7 +229,7 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: _ink)),
             const SizedBox(height: 4),
-            Text(subtitle, style: const TextStyle(color: Color(0xFF728195), fontSize: 12)),
+            Text(subtitle, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
           ]),
           TextButton.icon(onPressed: onPressed, icon: const Icon(Icons.arrow_back, size: 18), label: Text(button)),
         ],
@@ -229,10 +245,10 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
               padding: const EdgeInsets.all(16),
               decoration: _cardDecoration(),
               child: Row(children: [
-                Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: stat.color.withOpacity(.09), borderRadius: BorderRadius.circular(12)), child: Icon(stat.icon, color: stat.color)),
+                Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: stat.color.withValues(alpha: 0.09), borderRadius: BorderRadius.circular(12)), child: Icon(stat.icon, color: stat.color)),
                 const SizedBox(width: 12),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(stat.label, style: const TextStyle(color: Color(0xFF728195), fontSize: 12)),
+                  Text(stat.label, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
                   Text(stat.value, style: const TextStyle(color: _ink, fontWeight: FontWeight.bold, fontSize: 22)),
                 ])),
               ]),
@@ -251,18 +267,21 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
       decoration: _cardDecoration(),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const CircleAvatar(backgroundColor: Color(0xFFEAF3FC), child: Icon(Icons.business_outlined, color: _blue)),
+          const CircleAvatar(
+            backgroundColor: AppColors.surfaceSubtle,
+            child: Icon(Icons.business_outlined, color: _blue),
+          ),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text((data['name'] ?? 'مشروع بدون اسم').toString(), style: const TextStyle(fontWeight: FontWeight.bold, color: _ink)),
             const SizedBox(height: 4),
-            Text('رقم المشروع: ${data['code'] ?? '—'}', style: const TextStyle(color: Color(0xFF728195), fontSize: 12)),
+            Text('رقم المشروع: ${data['code'] ?? '—'}', style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
           ])),
           _badge(active ? 'نشط' : 'غير نشط', active),
         ]),
         const SizedBox(height: 12),
-        Text('المدير: ${(data['managerName'] ?? '').toString().trim().isEmpty ? 'غير معين' : data['managerName']}', style: const TextStyle(color: Color(0xFF607286), fontSize: 12)),
-        if (location.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(location, style: const TextStyle(color: Color(0xFF607286), fontSize: 12))),
+        Text('المدير: ${(data['managerName'] ?? '').toString().trim().isEmpty ? 'غير معين' : data['managerName']}', style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+        if (location.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(location, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12))),
         const Divider(height: 24),
         Wrap(spacing: 8, children: [
           TextButton.icon(
@@ -271,7 +290,7 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
           ),
           TextButton.icon(
             onPressed: () => confirmDeleteProject(context, doc.id, data),
-            style: TextButton.styleFrom(foregroundColor: const Color(0xFFC14C50)),
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
             icon: const Icon(Icons.delete_outline, size: 18), label: const Text('حذف'),
           ),
         ]),
@@ -287,12 +306,15 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: _cardDecoration(),
       child: Row(children: [
-        const CircleAvatar(backgroundColor: Color(0xFFEAF3FC), child: Icon(Icons.person_outline, color: _blue)),
+        const CircleAvatar(
+          backgroundColor: AppColors.surfaceSubtle,
+          child: Icon(Icons.person_outline, color: _blue),
+        ),
         const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text((data['name'] ?? data['username'] ?? 'مستخدم بدون اسم').toString(), style: const TextStyle(fontWeight: FontWeight.bold, color: _ink)),
           const SizedBox(height: 4),
-          Text(role, style: const TextStyle(color: Color(0xFF728195), fontSize: 12)),
+          Text(role, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
         ])),
         _badge(active ? 'نشط' : 'معطل', active),
       ]),
@@ -301,25 +323,29 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
 
   Widget _badge(String label, bool active) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(color: active ? const Color(0xFFE4F5EE) : const Color(0xFFF1F3F5), borderRadius: BorderRadius.circular(20)),
-        child: Text(label, style: TextStyle(color: active ? const Color(0xFF168568) : const Color(0xFF77828D), fontSize: 11, fontWeight: FontWeight.bold)),
+        decoration: BoxDecoration(color: active ? AppColors.success.withValues(alpha: 0.10) : AppColors.surfaceSubtle, borderRadius: BorderRadius.circular(20)),
+        child: Text(label, style: TextStyle(color: active ? AppColors.success : AppColors.textSecondary, fontSize: 11, fontWeight: FontWeight.bold)),
       );
 
   Widget _tool(BuildContext context, IconData icon, String title, VoidCallback onPressed) => OutlinedButton.icon(
         onPressed: onPressed,
         icon: Icon(icon, size: 19),
         label: Text(title),
-        style: OutlinedButton.styleFrom(backgroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16)),
+        style: OutlinedButton.styleFrom(backgroundColor: AppColors.surface, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16)),
       );
 
   Widget _loading() => const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()));
 
   Widget _notice(String text, IconData icon) => Container(
         padding: const EdgeInsets.all(20), decoration: _cardDecoration(),
-        child: Row(children: [Icon(icon, color: const Color(0xFF8799AC)), const SizedBox(width: 12), Expanded(child: Text(text, style: const TextStyle(color: Color(0xFF728195))))]),
+        child: Row(children: [Icon(icon, color: AppColors.textLight), const SizedBox(width: 12), Expanded(child: Text(text, style: const TextStyle(color: AppColors.textSecondary)))]),
       );
 
-  BoxDecoration _cardDecoration() => BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFE6ECF2)));
+  BoxDecoration _cardDecoration() => BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.border),
+      );
 }
 
 class _Stat {

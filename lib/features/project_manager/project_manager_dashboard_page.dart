@@ -649,71 +649,74 @@ class ProjectManagerDashboardPage extends StatelessWidget {
                 const Duration(milliseconds: 300),
               );
             },
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
-              physics: const AlwaysScrollableScrollPhysics(),
-              child: Column(
-                crossAxisAlignment:
-                    CrossAxisAlignment.stretch,
-                children: [
-                  // =================================================
-                  // 1. بيانات المشروع
-                  // =================================================
+            child: AppContentFrame(
+              maxWidth: 1200,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+                physics: const AlwaysScrollableScrollPhysics(),
+                child: Column(
+                  crossAxisAlignment:
+                      CrossAxisAlignment.stretch,
+                  children: [
+                    // =================================================
+                    // 1. بيانات المشروع
+                    // =================================================
 
-                  _buildProjectInfo(
-                    projectName: projectName,
-                    projectCode: projectCode,
-                    projectStatus: projectStatus,
-                    governorateName:
-                        governorateName,
-                    districtName:
-                        districtName,
-                    managerName:
-                        managerName,
-                  ),
+                    _buildProjectInfo(
+                      projectName: projectName,
+                      projectCode: projectCode,
+                      projectStatus: projectStatus,
+                      governorateName:
+                          governorateName,
+                      districtName:
+                          districtName,
+                      managerName:
+                          managerName,
+                    ),
 
-                  AppSpacing.verticalXl,
+                    AppSpacing.verticalXl,
 
-                  // =================================================
-                  // 2. تكاليف المشروع
-                  // =================================================
+                    // =================================================
+                    // 2. تكاليف المشروع
+                    // =================================================
 
-                  Text(
-                    'تكاليف المشروع',
-                    style: AppTextStyles.sectionTitle,
-                  ),
+                    Text(
+                      'تكاليف المشروع',
+                      style: AppTextStyles.sectionTitle,
+                    ),
 
-                  AppSpacing.verticalMd,
+                    AppSpacing.verticalMd,
 
-                  _buildCostsSection(project),
+                    _buildCostsSection(project),
 
-                  AppSpacing.verticalXl,
+                    AppSpacing.verticalXl,
 
-                  // =================================================
-                  // 3. عدد البنود
-                  // =================================================
+                    // =================================================
+                    // 3. عدد البنود
+                    // =================================================
 
-                  Text(
-                    'إحصائيات المشروع',
-                    style: AppTextStyles.sectionTitle,
-                  ),
+                    Text(
+                      'إحصائيات المشروع',
+                      style: AppTextStyles.sectionTitle,
+                    ),
 
-                  AppSpacing.verticalMd,
+                    AppSpacing.verticalMd,
 
-                  LayoutBuilder(
-                    builder: (context, constraints) => Align(
-                      alignment: Alignment.centerRight,
-                      child: SizedBox(
-                        width: constraints.maxWidth < 300
-                            ? constraints.maxWidth
-                            : 300,
-                        child: _buildItemsStatisticCard(context),
+                    LayoutBuilder(
+                      builder: (context, constraints) => Align(
+                        alignment: Alignment.centerRight,
+                        child: SizedBox(
+                          width: constraints.maxWidth < 300
+                              ? constraints.maxWidth
+                              : 300,
+                          child: _buildItemsStatisticCard(context),
+                        ),
                       ),
                     ),
-                  ),
 
-                  AppSpacing.verticalXl,
-                ],
+                    AppSpacing.verticalXl,
+                  ],
+                ),
               ),
             ),
           );

@@ -3,7 +3,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/services/equipment_service.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/utils/equipment_calculations.dart';
+import '../../core/widgets/app_widgets.dart';
 import 'equipment_file_page.dart';
 import 'movement_widgets.dart';
 
@@ -106,12 +108,15 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
             icon: const Icon(Icons.add),
             label: const Text('تسجيل صرف ديزل'),
           ),
-          body: TabBarView(
-            children: <Widget>[
-              _equipmentConsumptionTab(),
-              _fuelConsumptionTab(),
-              _supervisorFuelTab(),
-            ],
+          body: AppContentFrame(
+            maxWidth: 1280,
+            child: TabBarView(
+              children: <Widget>[
+                _equipmentConsumptionTab(),
+                _fuelConsumptionTab(),
+                _supervisorFuelTab(),
+              ],
+            ),
           ),
         ),
       ),
@@ -177,13 +182,13 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
                   label: 'ديزل اليوم (لتر)',
                   value: fmtNum(todayLiters),
                   icon: Icons.local_gas_station_outlined,
-                  color: Colors.deepOrange,
+                  color: AppColors.secondaryDark,
                 ),
                 MovementStat(
                   label: 'تكلفة اليوم',
                   value: fmtMoney(todayCost),
                   icon: Icons.payments_outlined,
-                  color: Colors.green,
+                  color: AppColors.success,
                 ),
                 MovementStat(
                   label: 'آخر سعر لتر',
@@ -191,7 +196,7 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
                       ? fmtMoney(_lastPricePerLiter)
                       : '—',
                   icon: Icons.sell_outlined,
-                  color: Colors.blueGrey,
+                  color: AppColors.textSecondary,
                 ),
               ],
             ),
@@ -358,19 +363,19 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
                         label: 'إجمالي اللترات',
                         value: fmtNum(totalLiters),
                         icon: Icons.local_gas_station_outlined,
-                        color: Colors.deepOrange,
+                        color: AppColors.secondaryDark,
                       ),
                       MovementStat(
                         label: 'متوسط اليوم (لتر)',
                         value: fmtNum(dailyAverage),
                         icon: Icons.show_chart,
-                        color: Colors.blue,
+                        color: AppColors.info,
                       ),
                       MovementStat(
                         label: 'إجمالي التكلفة',
                         value: fmtMoney(totalCost),
                         icon: Icons.payments_outlined,
-                        color: Colors.green,
+                        color: AppColors.success,
                       ),
                     ],
                   ),
@@ -500,13 +505,13 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
                                 color: noProject
-                                    ? Colors.red.withValues(alpha: 0.06)
-                                    : Colors.green.withValues(alpha: 0.06),
+                                    ? AppColors.danger.withValues(alpha: 0.06)
+                                    : AppColors.success.withValues(alpha: 0.06),
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
                                   color: (noProject
-                                          ? Colors.red
-                                          : Colors.green)
+                                          ? AppColors.danger
+                                          : AppColors.success)
                                       .withValues(alpha: 0.3),
                                 ),
                               ),
@@ -795,9 +800,9 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: Colors.blue.withValues(alpha: 0.06),
+            color: AppColors.info.withValues(alpha: 0.06),
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: Colors.blue.withValues(alpha: 0.3)),
+            border: Border.all(color: AppColors.info.withValues(alpha: 0.3)),
           ),
           child: const Text(
             'يصل إلى هنا ما يسجّله مشرف كل مشروع من محروقات داخل '
@@ -820,27 +825,27 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
               label: 'بنود فيها محروقات مشرف',
               value: '${supervisorItems.length}',
               icon: Icons.list_alt_outlined,
-              color: Colors.teal,
+              color: AppColors.accent,
             ),
             MovementStat(
               label: 'ديزل المشرفين (لتر)',
               value: fmtNum(totalSupervisorDiesel),
               icon: Icons.supervisor_account_outlined,
-              color: Colors.deepOrange,
+              color: AppColors.secondaryDark,
             ),
             MovementStat(
               label: 'ديزل سجلات الحركة (لتر)',
               value: fmtNum(totalDieselLogs),
               icon: Icons.local_gas_station_outlined,
-              color: Colors.blue,
+              color: AppColors.info,
             ),
             MovementStat(
               label: 'صافي الفرق (لتر)',
               value: '${totalDiff > 0 ? '+' : ''}${fmtNum(totalDiff)}',
               icon: Icons.compare_arrows_outlined,
               color: totalDiff.abs() < 0.5
-                  ? Colors.green
-                  : Colors.redAccent,
+                  ? AppColors.success
+                  : AppColors.danger,
             ),
           ],
         ),
@@ -886,10 +891,10 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
         c.hasDieselLogs &&
         c.hasSupervisorInput;
     final Color diffColor = !c.hasDieselLogs || !c.hasSupervisorInput
-        ? Colors.blueGrey
+        ? AppColors.textSecondary
         : matched
-            ? Colors.green
-            : Colors.redAccent;
+            ? AppColors.success
+            : AppColors.danger;
     final String diffText = !c.hasSupervisorInput
         ? 'لا إدخال من مشرفي هذا المشروع بعد'
         : !c.hasDieselLogs

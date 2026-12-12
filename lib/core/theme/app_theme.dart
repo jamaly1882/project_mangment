@@ -59,6 +59,16 @@ class AppTheme {
         iconTheme: IconThemeData(color: AppColors.primary, size: 22),
         actionsIconTheme: IconThemeData(color: AppColors.primary, size: 21),
       ),
+      tabBarTheme: const TabBarThemeData(
+        labelColor: AppColors.primary,
+        unselectedLabelColor: AppColors.textSecondary,
+        indicatorColor: AppColors.secondary,
+        indicatorSize: TabBarIndicatorSize.label,
+        dividerColor: AppColors.border,
+        labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        unselectedLabelStyle:
+            TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+      ),
       cardTheme: CardThemeData(
         color: AppColors.surface,
         elevation: 0,
@@ -213,6 +223,15 @@ class AppTheme {
           color: AppColors.textSecondary,
           fontSize: 14,
           fontFamily: 'NotoKufiArabic',
+        ),
+      ),
+      datePickerTheme: DatePickerThemeData(
+        backgroundColor: AppColors.surface,
+        surfaceTintColor: Colors.transparent,
+        headerBackgroundColor: AppColors.primary,
+        headerForegroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
         ),
       ),
       snackBarTheme: SnackBarThemeData(

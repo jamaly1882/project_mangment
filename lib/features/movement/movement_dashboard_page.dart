@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/constants/roles.dart';
 import '../../core/services/equipment_service.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_widgets.dart';
 import '../admin/department_users_page.dart';
 import '../admin/equipment_page.dart';
 import '../admin/equipment_management_pages.dart' as equipment_data;
@@ -157,141 +159,143 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
           icon: const Icon(Icons.add),
           label: const Text('إضافة معدة'),
         ),
-        body: Column(
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-              child: TextField(
-                controller: _searchController,
-                decoration: InputDecoration(
-                  hintText: 'بحث بكود المعدة أو نوعها أو رقم المشروع...',
-                  prefixIcon: const Icon(Icons.search),
-                  suffixIcon: _search.isEmpty
-                      ? null
-                      : IconButton(
-                          icon: const Icon(Icons.clear),
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() => _search = '');
-                          },
-                        ),
-                  border: const OutlineInputBorder(),
-                  isDense: true,
+        body: AppContentFrame(
+          maxWidth: 1280,
+          child: Column(
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                child: TextField(
+                  controller: _searchController,
+                  decoration: InputDecoration(
+                    hintText: 'بحث بكود المعدة أو نوعها أو رقم المشروع...',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _search.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.clear),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _search = '');
+                            },
+                          ),
+                    isDense: true,
+                  ),
+                  onChanged: (value) =>
+                      setState(() => _search = value.trim().toLowerCase()),
                 ),
-                onChanged: (value) =>
-                    setState(() => _search = value.trim().toLowerCase()),
               ),
-            ),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Row(
-                children: <Widget>[
-                  _filterChip('all', 'الكل'),
-                  _filterChip('withProject', 'تعمل في مشروع'),
-                  _filterChip('withoutProject', 'بدون مشروع'),
-                  _filterChip('broken', 'معطلة'),
-                ],
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Row(
+                  children: <Widget>[
+                    _filterChip('all', 'الكل'),
+                    _filterChip('withProject', 'تعمل في مشروع'),
+                    _filterChip('withoutProject', 'بدون مشروع'),
+                    _filterChip('broken', 'معطلة'),
+                  ],
+                ),
               ),
-            ),
-            Expanded(
-              child: StreamBuilder<List<EquipmentDoc>>(
-                stream: _service.equipmentStream(),
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(
-                          'تعذر تحميل حصر المعدات.\n${snapshot.error}',
-                          textAlign: TextAlign.center,
+              Expanded(
+                child: StreamBuilder<List<EquipmentDoc>>(
+                  stream: _service.equipmentStream(),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            'تعذر تحميل حصر المعدات.\n${snapshot.error}',
+                            textAlign: TextAlign.center,
+                          ),
                         ),
-                      ),
-                    );
-                  }
-                  if (snapshot.connectionState == ConnectionState.waiting &&
-                      !snapshot.hasData) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-
-                  final List<EquipmentDoc> all =
-                      snapshot.data ?? <EquipmentDoc>[];
-
-                  final List<EquipmentDoc> docs = all.where((e) {
-                    switch (_filter) {
-                      case 'withProject':
-                        if (!e.hasProject) return false;
-                        break;
-                      case 'withoutProject':
-                        if (e.hasProject) return false;
-                        break;
-                      case 'broken':
-                        if (!e.isBroken) return false;
-                        break;
+                      );
                     }
-                    if (_search.isEmpty) return true;
-                    final String text =
-                        '${e.code} ${e.type} ${e.projectCode} ${e.projectName} '
-                                '${e.driverName} ${e.manufacturer}'
-                            .toLowerCase();
-                    return text.contains(_search);
-                  }).toList();
+                    if (snapshot.connectionState == ConnectionState.waiting &&
+                        !snapshot.hasData) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
 
-                  return ListView(
-                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 96),
-                    children: <Widget>[
-                      MovementStatGrid(
-                        stats: <MovementStat>[
-                          MovementStat(
-                            label: 'كل المعدات',
-                            value: '${all.length}',
-                            icon: Icons.precision_manufacturing_outlined,
-                          ),
-                          MovementStat(
-                            label: 'تعمل في مشروع',
-                            value:
-                                '${all.where((e) => e.hasProject).length}',
-                            icon: Icons.apartment_outlined,
-                            color: Colors.green,
-                          ),
-                          MovementStat(
-                            label: 'بدون مشروع',
-                            value:
-                                '${all.where((e) => !e.hasProject).length}',
-                            icon: Icons.warehouse_outlined,
-                            color: Colors.orange,
-                          ),
-                          MovementStat(
-                            label: 'معطلة',
-                            value: '${all.where((e) => e.isBroken).length}',
-                            icon: Icons.build_circle_outlined,
-                            color: Colors.red,
-                          ),
-                        ],
-                      ),
-                      const MovementSectionTitle(
-                        title: 'حصر المعدات',
-                        icon: Icons.list_alt_outlined,
-                      ),
-                      if (docs.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 32),
-                          child: MovementEmpty(
-                            icon: Icons.precision_manufacturing_outlined,
-                            message: 'لا توجد معدات مطابقة',
-                            hint: 'اضغط «إضافة معدة» لإدخال معدة جديدة '
-                                'بكودها وربطها بالمشروع الذي ستعمل فيه، '
-                                'وستظهر فورًا في الديزل والورشة.',
-                          ),
-                        )
-                      else
-                        ...docs.map(_equipmentCard),
-                    ],
-                  );
-                },
+                    final List<EquipmentDoc> all =
+                        snapshot.data ?? <EquipmentDoc>[];
+
+                    final List<EquipmentDoc> docs = all.where((e) {
+                      switch (_filter) {
+                        case 'withProject':
+                          if (!e.hasProject) return false;
+                          break;
+                        case 'withoutProject':
+                          if (e.hasProject) return false;
+                          break;
+                        case 'broken':
+                          if (!e.isBroken) return false;
+                          break;
+                      }
+                      if (_search.isEmpty) return true;
+                      final String text =
+                          '${e.code} ${e.type} ${e.projectCode} ${e.projectName} '
+                                  '${e.driverName} ${e.manufacturer}'
+                              .toLowerCase();
+                      return text.contains(_search);
+                    }).toList();
+
+                    return ListView(
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 96),
+                      children: <Widget>[
+                        MovementStatGrid(
+                          stats: <MovementStat>[
+                            MovementStat(
+                              label: 'كل المعدات',
+                              value: '${all.length}',
+                              icon: Icons.precision_manufacturing_outlined,
+                            ),
+                            MovementStat(
+                              label: 'تعمل في مشروع',
+                              value:
+                                  '${all.where((e) => e.hasProject).length}',
+                              icon: Icons.apartment_outlined,
+                              color: AppColors.success,
+                            ),
+                            MovementStat(
+                              label: 'بدون مشروع',
+                              value:
+                                  '${all.where((e) => !e.hasProject).length}',
+                              icon: Icons.warehouse_outlined,
+                              color: AppColors.warning,
+                            ),
+                            MovementStat(
+                              label: 'معطلة',
+                              value: '${all.where((e) => e.isBroken).length}',
+                              icon: Icons.build_circle_outlined,
+                              color: AppColors.danger,
+                            ),
+                          ],
+                        ),
+                        const MovementSectionTitle(
+                          title: 'حصر المعدات',
+                          icon: Icons.list_alt_outlined,
+                        ),
+                        if (docs.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 32),
+                            child: MovementEmpty(
+                              icon: Icons.precision_manufacturing_outlined,
+                              message: 'لا توجد معدات مطابقة',
+                              hint: 'اضغط «إضافة معدة» لإدخال معدة جديدة '
+                                  'بكودها وربطها بالمشروع الذي ستعمل فيه، '
+                                  'وستظهر فورًا في الديزل والورشة.',
+                            ),
+                          )
+                        else
+                          ...docs.map(_equipmentCard),
+                      ],
+                    );
+                  },
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -313,11 +317,11 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
       margin: const EdgeInsets.symmetric(vertical: 5),
       child: ListTile(
         leading: CircleAvatar(
-          backgroundColor: (e.isBroken ? Colors.red : Colors.blue)
+          backgroundColor: (e.isBroken ? AppColors.danger : AppColors.primary)
               .withValues(alpha: 0.10),
           child: Icon(
             Icons.precision_manufacturing_outlined,
-            color: e.isBroken ? Colors.red : Colors.blue,
+            color: e.isBroken ? AppColors.danger : AppColors.primary,
           ),
         ),
         title: Text(
@@ -355,9 +359,9 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
                       label: Text(
                         'أعطال مفتوحة: ${e.openBreakdownCount}',
                         style:
-                            const TextStyle(color: Colors.red, fontSize: 12),
+                            const TextStyle(color: AppColors.danger, fontSize: 12),
                       ),
-                      backgroundColor: Colors.red.withValues(alpha: 0.08),
+                      backgroundColor: AppColors.danger.withValues(alpha: 0.08),
                       visualDensity: VisualDensity.compact,
                       materialTapTargetSize:
                           MaterialTapTargetSize.shrinkWrap,
@@ -544,7 +548,7 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
                                 'إلى إدارة الديزل برقم هذا المشروع، '
                                 'وتظهر في الورشة والصيانة مباشرة.',
                                 style: TextStyle(
-                                    fontSize: 12, color: Colors.black54),
+                                    fontSize: 12, color: AppColors.textSecondary),
                               ),
                             ),
                           ],
@@ -576,7 +580,6 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
                               isExpanded: true,
                               decoration: const InputDecoration(
                                 labelText: 'حالة المعدة',
-                                border: OutlineInputBorder(),
                                 isDense: true,
                               ),
                               items: const <DropdownMenuItem<String>>[
@@ -793,7 +796,7 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
                             'ومن الآن يُسجَّل ديزلها وصيانتها على المشروع '
                             'الجديد، ويبقى تاريخ تنقلاتها في ملفها.',
                             style: TextStyle(
-                                fontSize: 12, color: Colors.black54),
+                                fontSize: 12, color: AppColors.textSecondary),
                           ),
                         ],
                       ),
