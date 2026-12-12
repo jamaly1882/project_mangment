@@ -177,7 +177,58 @@ Map<String, dynamic> buildSupervisorDailyReportSnapshot({
     });
   }
 
+  // Keep resource quantities numeric; never infer headcounts from money or
+  // formatted quantity descriptions. Only consumed, supervisor-entered rows.
+  final workers = <Map<String, dynamic>>[];
+  final equipment = <Map<String, dynamic>>[];
+  final fuel = <Map<String, dynamic>>[];
+  final counts = <String, int>{
+    'laborCount': 0, 'driversCount': 0, 'supervisorsCount': 0,
+    'surveyorsCount': 0, 'activeEquipmentCount': 0,
+  };
+  for (final record in dailyRecords) {
+    for (final kind in [CostLineKind.labor, CostLineKind.driversSupervisors,
+        CostLineKind.equipment, CostLineKind.nonRawMaterial]) {
+      final schema = CostLineSchema.of(kind);
+      for (final line in record.recordedLines[kind]) {
+        if (!schema.hasConsumedQuantity(line)) continue;
+        final name = CostLineSchema.text(line, schema.titleKey);
+        if (kind == CostLineKind.nonRawMaterial) {
+          if (!name.contains('ديزل') && !name.toLowerCase().contains('diesel')) continue;
+          // The fuel table is in liters. Other units cannot be added to it.
+          final unit = CostLineSchema.text(line, 'unit').toLowerCase();
+          if (!['لتر', 'لترات', 'لتر ديزل', 'l', 'liter', 'litre'].contains(unit)) continue;
+          fuel.add({'name': '$name — ${record.name}', 'previous': 0,
+            'current': ProjectCosts.nonNegative(line['quantity'])});
+          continue;
+        }
+        final count = ProjectCosts.nonNegative(line['count']).toInt();
+        final row = <String, dynamic>{
+          'name': '$name (العدد: $count)', 'detail': name,
+          'amount': '${ProjectCosts.nonNegative(line[kind == CostLineKind.equipment ? 'quantity' : 'duration'])}',
+          'present': true,
+        };
+        if (kind == CostLineKind.equipment) {
+          counts['activeEquipmentCount'] = counts['activeEquipmentCount']! + count;
+          equipment.add(row);
+        } else {
+          workers.add(row);
+          counts['laborCount'] = counts['laborCount']! + count;
+          for (final entry in <String, bool>{
+            'driversCount': name.contains('سائق'),
+            'surveyorsCount': name.contains('مساح'),
+            'supervisorsCount': ['مشرف', 'مهندس', 'ضابط', 'مدير'].any(name.contains),
+          }.entries) {
+            if (entry.value) counts[entry.key] = counts[entry.key]! + count;
+          }
+        }
+      }
+    }
+  }
+
   return <String, dynamic>{
+    'supervisorResources': {'workers': workers, 'equipment': equipment,
+      'fuel': fuel, ...counts},
     'supervisorCostItems': taskCosts,
     'supervisorActualCostItems': allActualCostItems,
     'supervisorCostChanges': changeItems,
@@ -192,4 +243,12 @@ Map<String, dynamic> buildSupervisorDailyReportSnapshot({
       'lineCount': report.recordedLineCount,
     },
   };
+}
+
+/// New reports use cost resources exclusively, including an empty cost day.
+/// Older saved reports without this snapshot retain their original manual data.
+Map<String, dynamic> withSupervisorResources(Map<String, dynamic> report) {
+  final resources = report['supervisorResources'];
+  if (resources is! Map) return report;
+  return {...report, ...Map<String, dynamic>.from(resources)};
 }
