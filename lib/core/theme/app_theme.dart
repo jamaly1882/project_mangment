@@ -27,7 +27,7 @@ class AppTheme {
     );
 
     final roundedButtonShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(14),
     );
 
     return ThemeData(
@@ -45,16 +45,19 @@ class AppTheme {
         foregroundColor: AppColors.textPrimary,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        scrolledUnderElevation: 1,
+        scrolledUnderElevation: 2,
+        shadowColor: Color(0x120E2948),
+        toolbarHeight: 64,
         centerTitle: true,
         titleTextStyle: TextStyle(
           color: AppColors.textPrimary,
           fontFamily: 'NotoKufiArabic',
           fontSize: 17,
           fontWeight: FontWeight.w700,
+          letterSpacing: -0.2,
         ),
-        iconTheme: IconThemeData(color: AppColors.primary),
-        actionsIconTheme: IconThemeData(color: AppColors.primary),
+        iconTheme: IconThemeData(color: AppColors.primary, size: 22),
+        actionsIconTheme: IconThemeData(color: AppColors.primary, size: 21),
       ),
       cardTheme: CardThemeData(
         color: AppColors.surface,
@@ -62,35 +65,71 @@ class AppTheme {
         margin: EdgeInsets.zero,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(20),
           side: const BorderSide(color: AppColors.border),
         ),
       ),
+      chipTheme: ChipThemeData(
+        backgroundColor: AppColors.surfaceSubtle,
+        selectedColor: AppColors.primary.withValues(alpha: 0.10),
+        disabledColor: AppColors.background,
+        secondarySelectedColor: AppColors.primary.withValues(alpha: 0.12),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        labelStyle: const TextStyle(color: AppColors.textPrimary, fontSize: 12),
+        secondaryLabelStyle: const TextStyle(color: AppColors.primary, fontSize: 12),
+        side: const BorderSide(color: AppColors.border),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: AppColors.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 6,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: AppColors.border),
+        ),
+        textStyle: const TextStyle(color: AppColors.textPrimary, fontSize: 13),
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.surface,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+        fillColor: AppColors.surfaceSubtle,
+        textStyle: const TextStyle(
+          color: AppColors.textPrimary,
+          fontSize: 14,
+          height: 1.5,
+        ),
+        helperStyle: const TextStyle(color: AppColors.textSecondary, fontSize: 11),
+        errorStyle: const TextStyle(color: AppColors.danger, fontSize: 11),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        isDense: false,
+        prefixIconColor: AppColors.textSecondary,
+        suffixIconColor: AppColors.textSecondary,
         hintStyle: const TextStyle(color: AppColors.textLight, fontSize: 13),
         labelStyle: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+        floatingLabelStyle: const TextStyle(
+          color: AppColors.primary,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: AppColors.border),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: AppColors.border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(13),
-          borderSide: const BorderSide(color: AppColors.primary, width: 1.7),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppColors.primary, width: 1.8),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: AppColors.danger),
         ),
         focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(13),
-          borderSide: const BorderSide(color: AppColors.danger, width: 1.7),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppColors.danger, width: 1.8),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -98,8 +137,8 @@ class AppTheme {
           enableFeedback: true,
           backgroundColor: AppColors.primary,
           foregroundColor: Colors.white,
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+          minimumSize: const Size(52, 50),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
           shape: roundedButtonShape,
         ),
@@ -109,8 +148,8 @@ class AppTheme {
           enableFeedback: true,
           backgroundColor: AppColors.primary,
           foregroundColor: Colors.white,
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+          minimumSize: const Size(52, 50),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
           shape: roundedButtonShape,
         ),
@@ -119,7 +158,7 @@ class AppTheme {
         style: OutlinedButton.styleFrom(
           enableFeedback: true,
           foregroundColor: AppColors.primary,
-          minimumSize: const Size(48, 46),
+          minimumSize: const Size(52, 48),
           side: const BorderSide(color: AppColors.border),
           shape: roundedButtonShape,
         ),
@@ -136,7 +175,11 @@ class AppTheme {
         style: IconButton.styleFrom(
           enableFeedback: true,
           foregroundColor: AppColors.primary,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          minimumSize: const Size(44, 44),
+          overlayColor: AppColors.primary.withValues(alpha: 0.08),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(13),
+          ),
         ),
       ),
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
