@@ -10,6 +10,7 @@ import '../../core/services/supabase_storage_service.dart';
 import '../../core/services/project_team.dart';
 import '../../core/utils/supervisor_daily_report.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
 import 'daily_report_draft.dart';
 import 'daily_report_output_page.dart';
@@ -375,10 +376,15 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final horizontalGutter = screenWidth > 1240
+        ? (screenWidth - 1200) / 2
+        : 20.0;
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: const Color(0xfff3f5f8),
+        backgroundColor: AppColors.background,
         appBar: AppBar(
           title: const Text('نموذج التقرير اليومي'),
           centerTitle: true,
@@ -403,11 +409,19 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
           ],
         ),
         body: _loadingProjects
-            ? const Center(child: CircularProgressIndicator())
+            ? const AppLoading(message: 'جاري تحميل المشاريع...')
             : _projects.isEmpty
-                ? const Center(child: Text('لا توجد مشاريع مرتبطة بحسابك.'))
+                ? const AppEmpty(
+                    icon: Icons.business_outlined,
+                    message: 'لا توجد مشاريع مرتبطة بحسابك.',
+                  )
                 : ListView(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 28),
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalGutter,
+                      20,
+                      horizontalGutter,
+                      36,
+                    ),
                     children: [
                       _reportBanner(),
                       const SizedBox(height: 8),
@@ -587,14 +601,32 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
   }
 
   Widget _section(String title, IconData icon, List<Widget> children) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xffe2e7ed))),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [Icon(icon, color: AppColors.primary, size: 20), const SizedBox(width: 8), Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xff24364b)))]),
-        const Divider(height: 22),
-        ...children,
-      ]),
+    return AppCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(icon, color: AppColors.primary, size: 19),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(title, style: AppTextStyles.sectionTitle),
+              ),
+            ],
+          ),
+          const Divider(height: 24),
+          ...children,
+        ],
+      ),
     );
   }
 
@@ -686,10 +718,18 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
     ]);
   }
 
-  Widget _rowField(TextEditingController controller, String label, {bool numeric = false}) => TextField(
+  Widget _rowField(
+    TextEditingController controller,
+    String label, {
+    bool numeric = false,
+  }) =>
+      AppTextField(
         controller: controller,
-        keyboardType: numeric ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
-        decoration: InputDecoration(labelText: label, isDense: true, contentPadding: const EdgeInsets.symmetric(horizontal: 9, vertical: 11), border: OutlineInputBorder(borderRadius: BorderRadius.circular(9))),
+        label: label,
+        keyboardType: numeric
+            ? const TextInputType.numberWithOptions(decimal: true)
+            : TextInputType.text,
+        compact: true,
       );
 
   Widget _photoPlaceholder() => Container(width: 92, height: 82, color: Colors.grey.shade200, child: const Icon(Icons.broken_image_outlined));
