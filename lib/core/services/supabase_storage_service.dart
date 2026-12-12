@@ -146,6 +146,11 @@ class SupabaseStorageService {
   // جلب الروابط
   // =====================================================
 
+  /// Authenticated object read using the configured Firebase token provider.
+  Future<Uint8List> download(String path, {
+    String bucket = SupabaseConfig.mediaBucket,
+  }) => _client.storage.from(bucket).download(path);
+
   /// رابط عام لملف داخل الحاوية.
   ///
   /// يتطلب أن تكون الحاوية Public:

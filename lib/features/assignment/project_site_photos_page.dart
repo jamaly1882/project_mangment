@@ -1,3 +1,4 @@
+import '../../core/widgets/report_photo.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -304,7 +305,7 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
                       context: context,
                       builder: (context) => Dialog(
                         child: InteractiveViewer(
-                          child: Image.network(
+                          child: ReportPhoto(
                             (data['photoUrl'] ?? '').toString(),
                             fit: BoxFit.contain,
                             errorBuilder: (_, __, ___) => const Padding(
@@ -315,7 +316,7 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
                         ),
                       ),
                     ),
-                    child: Image.network(
+                    child: ReportPhoto(
                       (data['photoUrl'] ?? '').toString(),
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => const Center(

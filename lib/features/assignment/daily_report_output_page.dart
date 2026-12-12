@@ -1,3 +1,4 @@
+import '../../core/widgets/report_photo.dart';
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -977,7 +978,7 @@ class _TemplatePreview extends StatelessWidget {
       ),
       itemBuilder: (context, index) => Container(
         decoration: BoxDecoration(border: Border.all(color: _border, width: .8)),
-        child: Image.network(
+        child: ReportPhoto(
           urls[index],
           fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined)),
