@@ -34,6 +34,7 @@ class CostTableEditor extends StatefulWidget {
     this.searchFirst = false,
     this.autoQuantityOnAdd = false,
     this.allowedLabels,
+    this.framed = true,
   });
 
   final CostLineSchema schema;
@@ -49,6 +50,10 @@ class CostTableEditor extends StatefulWidget {
 
   /// عند تحديدها يُعرض المخطط المختار فقط، بلا كتالوج أو أسطر مخصصة.
   final List<String>? allowedLabels;
+
+  /// يعرض البطاقة بهيكلها الكامل (شريط لوني وعنوان). عند false يُعرض
+  /// المحتوى فقط ليُدمج داخل لوحة قابلة للطي عنوانها خارج المحرر.
+  final bool framed;
 
   /// عند الإضافة من البحث: يبدأ السطر بكمية ١ فتظهر تكلفته فورًا
   /// (صفحة المشرف). عند مدير التكلفة والإنتاج يبقى صفرًا حتى يُدخل المشرف كميته.
@@ -290,6 +295,95 @@ class _CostTableEditorState extends State<CostTableEditor> {
             },
           );
 
+    final Widget content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.framed) ...[
+          _cardHeader(accent, subtitle, chipLabel),
+          AppSpacing.verticalMd,
+        ],
+
+        // ------- البحث -------
+        _searchBar(accent),
+        AppSpacing.verticalSm,
+
+        // ------- نتائج البحث (وضع «ابحث وأضف») -------
+        if (searching) ...[
+          _searchResults(analysis, accent),
+          AppSpacing.verticalMd,
+        ],
+
+        tableArea,
+
+        if (widget.searchFirst && !restricted) ...[
+          AppSpacing.verticalXs,
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () => setState(() => _showAll = !_showAll),
+              icon: Icon(
+                _showAll ? Icons.visibility_off_outlined : Icons.table_rows_outlined,
+                size: 18,
+              ),
+              label: Text(
+                _showAll
+                    ? 'إخفاء جدول التحليل'
+                    : 'عرض كل الأسطر '
+                        '(${UnitAnalysisSeed.rowsOf(_schema.kind).length})',
+              ),
+            ),
+          ),
+        ],
+
+        if (custom.isNotEmpty) ...[
+          AppSpacing.verticalMd,
+          Text(
+            'أسطر مخصصة',
+            style: AppTextStyles.body.copyWith(fontWeight: FontWeight.bold),
+          ),
+          for (final index in custom) _customRow(index, lines, accent),
+        ],
+
+        if (widget.allowCustom && !restricted) ...[
+          AppSpacing.verticalSm,
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () => _controller.addRow(),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('إضافة سطر مخصص'),
+            ),
+          ),
+        ],
+
+        AppSpacing.verticalMd,
+        _totalBand(accent),
+
+        if (widget.trailingNote != null) ...[
+          AppSpacing.verticalSm,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.info_outline,
+                size: 15,
+                color: AppColors.textLight,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  widget.trailingNote!,
+                  style: AppTextStyles.small,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+
+    if (!widget.framed) return content;
+
     return AppCard(
       padding: EdgeInsets.zero,
       child: Column(
@@ -308,90 +402,7 @@ class _CostTableEditorState extends State<CostTableEditor> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _cardHeader(accent, subtitle, chipLabel),
-                AppSpacing.verticalMd,
-
-                // ------- البحث -------
-                _searchBar(accent),
-                AppSpacing.verticalSm,
-
-                // ------- نتائج البحث (وضع «ابحث وأضف») -------
-                if (searching) ...[
-                  _searchResults(analysis, accent),
-                  AppSpacing.verticalMd,
-                ],
-
-                tableArea,
-
-                if (widget.searchFirst && !restricted) ...[
-                  AppSpacing.verticalXs,
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
-                      onPressed: () => setState(() => _showAll = !_showAll),
-                      icon: Icon(
-                        _showAll ? Icons.visibility_off_outlined : Icons.table_rows_outlined,
-                        size: 18,
-                      ),
-                      label: Text(
-                        _showAll
-                            ? 'إخفاء جدول التحليل'
-                            : 'عرض كل الأسطر '
-                                '(${UnitAnalysisSeed.rowsOf(_schema.kind).length})',
-                      ),
-                    ),
-                  ),
-                ],
-
-                if (custom.isNotEmpty) ...[
-                  AppSpacing.verticalMd,
-                  Text(
-                    'أسطر مخصصة',
-                    style: AppTextStyles.body.copyWith(fontWeight: FontWeight.bold),
-                  ),
-                  for (final index in custom) _customRow(index, lines, accent),
-                ],
-
-                if (widget.allowCustom && !restricted) ...[
-                  AppSpacing.verticalSm,
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
-                      onPressed: () => _controller.addRow(),
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('إضافة سطر مخصص'),
-                    ),
-                  ),
-                ],
-
-                AppSpacing.verticalMd,
-                _totalBand(accent),
-
-                if (widget.trailingNote != null) ...[
-                  AppSpacing.verticalSm,
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(
-                        Icons.info_outline,
-                        size: 15,
-                        color: AppColors.textLight,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          widget.trailingNote!,
-                          style: AppTextStyles.small,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
+            child: content,
           ),
         ],
       ),
