@@ -93,11 +93,6 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: AppColors.surfaceSubtle,
-        textStyle: const TextStyle(
-          color: AppColors.textPrimary,
-          fontSize: 14,
-          height: 1.5,
-        ),
         helperStyle: const TextStyle(color: AppColors.textSecondary, fontSize: 11),
         errorStyle: const TextStyle(color: AppColors.danger, fontSize: 11),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
