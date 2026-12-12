@@ -148,303 +148,322 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
 
   @override
   Widget build(BuildContext context) {
-    final linkedOnly = widget.projectIds.isNotEmpty;
+    final bool linkedOnly = widget.projectIds.isNotEmpty;
 
     return AppScaffold(
       title: 'التكلفة والإنتاج',
-      actions: [
+      actions: <Widget>[
         IconButton(
           tooltip: 'تسجيل الخروج',
           onPressed: _logout,
           icon: const Icon(Icons.logout_outlined),
         ),
       ],
-      // القائمة تستخدم Expanded فلا بد من تمرير scrollable: false.
       child: AppPage(
         scrollable: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const AppPageHeader(
-              title: 'بنود المشاريع',
-              subtitle:
-                  'أدخل البنود وكمياتها التعاقدية وتكاليفها وأسعارها. '
-                  'مهندس المشروع للعرض والإحصاءات، والمشرف لتسجيل '
-                  'الكميات المنفذة.',
-              icon: Icons.fact_check_outlined,
-            ),
-            AppSpacing.verticalMd,
+        padding: EdgeInsets.zero,
+        child: CustomScrollView(
+          slivers: <Widget>[
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    AppDashboardHero(
+                      eyebrow: 'إدارة التكلفة والإنتاج',
+                      title: 'بنود المشاريع',
+                      subtitle:
+                          'أدخل البنود وكمياتها التعاقدية وتكاليفها وأسعارها. '
+                          'مهندس المشروع للعرض والإحصاءات، والمشرف لتسجيل '
+                          'الكميات المنفذة.',
+                      icon: Icons.fact_check_outlined,
+                      badgeText: linkedOnly ? 'المشاريع المرتبطة' : 'كل المشاريع',
+                      badgeIcon: Icons.filter_alt_outlined,
+                      badgeColor: AppColors.qualityCostManager,
+                    ),
+                    AppSpacing.verticalMd,
 
-            // إضافة ومتابعة بنود المشروع — انتقلت من لوحة مهندس المشروع
-            // لأن إدخال البنود والتكاليف من صلاحية مدير التكلفة والإنتاج.
-            _buildItemsManagementCard(),
-
-            AppSpacing.verticalMd,
-            AppTextField(
-              controller: _searchController,
-              label: 'البحث',
-              hint: 'ابحث باسم المشروع أو بكوده',
-              prefixIcon: Icons.search,
-              onChanged: (value) {
-                setState(() => _search = value.trim().toLowerCase());
-              },
-            ),
-            AppSpacing.verticalSm,
-
-            // أسعار التكاليف: صلاحية مدير التكلفة والإنتاج.
-            AppOutlinedButton(
-              label: 'أسعار التكاليف (الأقسام الستة على البنود)',
-              icon: Icons.price_change_outlined,
-              expanded: true,
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => ItemPricesPage(
-                    projectIds: widget.projectIds,
-                  ),
-                ),
-              ),
-            ),
-            AppSpacing.verticalSm,
-
-            // استيراد الجدول مرة واحدة لكل مشروع.
-            AppOutlinedButton(
-              label: 'استيراد جدول الأسعار على مستوى المشروع',
-              icon: Icons.table_chart_outlined,
-              expanded: true,
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => ProjectPricesPage(
-                    projectIds: widget.projectIds,
-                  ),
-                ),
-              ),
-            ),
-            AppSpacing.verticalSm,
-
-            Row(
-              children: [
-                Expanded(
-                  child: AppOutlinedButton(
-                    label: 'تكاليف محملة على المشروع',
-                    icon: Icons.account_balance_wallet_outlined,
-                    expanded: true,
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ProjectOverheadCostsPage(
+                    // إدخال ومتابعة البنود من صلاحية مدير التكلفة والإنتاج.
+                    _buildItemsManagementCard(),
+                    AppSpacing.verticalMd,
+                    AppTextField(
+                      controller: _searchController,
+                      label: 'البحث',
+                      hint: 'ابحث باسم المشروع أو بكوده',
+                      prefixIcon: Icons.search,
+                      onChanged: (value) {
+                        setState(() => _search = value.trim().toLowerCase());
+                      },
+                    ),
+                    AppSectionTitle(
+                      title: 'إعدادات وموازنات المشاريع',
+                      subtitle: 'أسعار البنود والتكاليف المحملة والضرائب',
+                      icon: Icons.tune_outlined,
+                    ),
+                    AppResponsiveGrid(
+                      minItemWidth: 320,
+                      spacing: 12,
+                      children: <Widget>[
+                        AppOutlinedButton(
+                          label: 'أسعار التكاليف (الأقسام الستة على البنود)',
+                          icon: Icons.price_change_outlined,
+                          expanded: true,
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ItemPricesPage(
+                                projectIds: widget.projectIds,
+                              ),
+                            ),
+                          ),
+                        ),
+                        AppOutlinedButton(
+                          label: 'استيراد جدول الأسعار على مستوى المشروع',
+                          icon: Icons.table_chart_outlined,
+                          expanded: true,
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ProjectPricesPage(
+                                projectIds: widget.projectIds,
+                              ),
+                            ),
+                          ),
+                        ),
+                        AppOutlinedButton(
+                          label: 'تكاليف محملة على المشروع',
+                          icon: Icons.account_balance_wallet_outlined,
+                          expanded: true,
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ProjectOverheadCostsPage(
+                                projectIds: widget.projectIds,
+                              ),
+                            ),
+                          ),
+                        ),
+                        AppOutlinedButton(
+                          label: 'الموازنة التخطيطية للمشروع',
+                          icon: Icons.pie_chart_outline,
+                          expanded: true,
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ProjectPlanningBudgetPage(
+                                projectIds: widget.projectIds,
+                              ),
+                            ),
+                          ),
+                        ),
+                        AppOutlinedButton(
+                          label: 'إعدادات الضريبة (%) للمشاريع',
+                          icon: Icons.percent_outlined,
+                          expanded: true,
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ProjectTaxSettingsPage(
+                                projectIds: widget.projectIds,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    AppSectionTitle(
+                      title: 'طلبات تحتاج مراجعتك',
+                      subtitle: 'تابع قرارات الكميات الإضافية وتمديد الوقت',
+                      icon: Icons.fact_check_outlined,
+                    ),
+                    AppResponsiveGrid(
+                      minItemWidth: 280,
+                      spacing: 12,
+                      children: <Widget>[
+                        _ApprovalTile(
+                          title: 'الكميات الإضافية',
+                          icon: Icons.add_chart_outlined,
+                          color: AppColors.warning,
+                          stream: ItemApprovals.stream(
+                            kind: ApprovalKind.extraQuantity,
+                            status: ApprovalStatus.pending,
+                          ),
                           projectIds: widget.projectIds,
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ApprovalsPage(
+                                kind: ApprovalKind.extraQuantity,
+                                projectIds: widget.projectIds,
+                              ),
+                            ),
+                          ),
+                        ),
+                        _ApprovalTile(
+                          title: 'تمديد الوقت',
+                          icon: Icons.more_time_outlined,
+                          color: AppColors.info,
+                          stream: ItemApprovals.stream(
+                            kind: ApprovalKind.timeExtension,
+                            status: ApprovalStatus.pending,
+                          ),
+                          projectIds: widget.projectIds,
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ApprovalsPage(
+                                kind: ApprovalKind.timeExtension,
+                                projectIds: widget.projectIds,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    _NonMatchingTile(
+                      projectIds: widget.projectIds,
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => NonMatchingRequestsPage(
+                            projectIds: widget.projectIds,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ),
-                AppSpacing.horizontalSm,
-                Expanded(
-                  child: AppOutlinedButton(
-                    label: 'الموازنة التخطيطية للمشروع',
-                    icon: Icons.pie_chart_outline,
-                    expanded: true,
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ProjectPlanningBudgetPage(
-                          projectIds: widget.projectIds,
-                        ),
-                      ),
+                    AppSectionTitle(
+                      title: linkedOnly ? 'المشاريع المرتبطة' : 'المشاريع',
+                      subtitle: linkedOnly
+                          ? 'المشاريع المرتبطة بحسابك فقط'
+                          : 'اختر مشروعًا لفتح البنود وإدارتها',
+                      icon: Icons.business_outlined,
                     ),
-                  ),
-                ),
-              ],
-            ),
-
-            AppSpacing.verticalSm,
-
-            AppOutlinedButton(
-              label: 'إعدادات الضريبة (%) للمشاريع',
-              icon: Icons.percent_outlined,
-              expanded: true,
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => ProjectTaxSettingsPage(
-                    projectIds: widget.projectIds,
-                  ),
+                  ],
                 ),
               ),
             ),
-
-            AppSpacing.verticalLg,
-
-            // أيقونات الموافقات والطلبات غير المطابقة.
-            Row(
-              children: [
-                Expanded(
-                  child: _ApprovalTile(
-                    title: 'الكميات الإضافية',
-                    icon: Icons.add_chart_outlined,
-                    color: AppColors.warning,
-                    stream: ItemApprovals.stream(
-                      kind: ApprovalKind.extraQuantity,
-                      status: ApprovalStatus.pending,
-                    ),
-                    projectIds: widget.projectIds,
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ApprovalsPage(
-                          kind: ApprovalKind.extraQuantity,
-                          projectIds: widget.projectIds,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                AppSpacing.horizontalSm,
-                Expanded(
-                  child: _ApprovalTile(
-                    title: 'تمديد الوقت',
-                    icon: Icons.more_time_outlined,
-                    color: AppColors.info,
-                    stream: ItemApprovals.stream(
-                      kind: ApprovalKind.timeExtension,
-                      status: ApprovalStatus.pending,
-                    ),
-                    projectIds: widget.projectIds,
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ApprovalsPage(
-                          kind: ApprovalKind.timeExtension,
-                          projectIds: widget.projectIds,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            AppSpacing.verticalSm,
-            _NonMatchingTile(
-              projectIds: widget.projectIds,
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => NonMatchingRequestsPage(
-                    projectIds: widget.projectIds,
-                  ),
-                ),
-              ),
-            ),
-
-            AppSpacing.verticalLg,
-
-            Expanded(
-              child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: _firestore.collection('projects').snapshots(),
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return AppError(
-                      message: 'تعذر تحميل المشاريع:\n${snapshot.error}',
+            StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: _firestore.collection('projects').snapshots(),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: AppError(
+                      message: 'تعذر تحميل المشاريع: ${snapshot.error}',
                       onRetry: () => setState(() {}),
-                    );
-                  }
+                    ),
+                  );
+                }
 
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const AppLoading(message: 'جاري تحميل المشاريع...');
-                  }
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: AppLoading(message: 'جاري تحميل المشاريع...'),
+                  );
+                }
 
-                  final docs = (snapshot.data?.docs ??
-                          <QueryDocumentSnapshot<Map<String, dynamic>>>[])
-                      .where(
-                        (doc) => linkedOnly
-                            ? widget.projectIds.contains(doc.id)
-                            : true,
-                      )
-                      .where((doc) => _matches(doc.data()))
-                      .toList();
+                final docs = (snapshot.data?.docs ??
+                        <QueryDocumentSnapshot<Map<String, dynamic>>>[])
+                    .where(
+                      (doc) => linkedOnly
+                          ? widget.projectIds.contains(doc.id)
+                          : true,
+                    )
+                    .where((doc) => _matches(doc.data()))
+                    .toList();
 
-                  if (docs.isEmpty) {
-                    return AppEmpty(
+                if (docs.isEmpty) {
+                  return SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: AppEmpty(
                       message: linkedOnly
                           ? 'لا توجد مشاريع مرتبطة بحسابك. '
                               'اطلب من مدير إدارة المشاريع ربطك بالمشروع.'
                           : 'لا توجد مشاريع حتى الآن.',
                       icon: Icons.business_outlined,
-                    );
-                  }
-
-                  return ListView.separated(
-                    itemCount: docs.length,
-                    separatorBuilder: (_, __) => AppSpacing.verticalSm,
-                    itemBuilder: (context, index) {
-                      final doc = docs[index];
-                      final data = doc.data();
-
-                      final name = _text(data['name'], fallback: 'مشروع');
-                      final code = _text(data['code']);
-                      final active = data['status'] != 'inactive';
-
-                      return AppCard(
-                        onTap: () => _openItems(doc.id),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 48,
-                              height: 48,
-                              decoration: BoxDecoration(
-                                color: AppColors.qualityCostManager
-                                    .withValues(alpha: 0.10),
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: const Icon(
-                                Icons.business_outlined,
-                                color: AppColors.qualityCostManager,
-                              ),
-                            ),
-                            AppSpacing.horizontalMd,
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    code.isEmpty ? name : '$name — $code',
-                                    style: AppTextStyles.cardTitle,
-                                  ),
-                                  AppSpacing.verticalXs,
-                                  Text(
-                                    'اضغط لإضافة البنود وإدخال الكميات التعاقدية والتكاليف',
-                                    style: AppTextStyles.bodySecondary,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            AppStatusBadge(
-                              text: active ? 'نشط' : 'موقوف',
-                              color: active
-                                  ? AppColors.success
-                                  : AppColors.danger,
-                            ),
-                            AppSpacing.horizontalSm,
-                            const Icon(
-                              Icons.arrow_back_ios_new,
-                              size: 16,
-                              color: AppColors.textSecondary,
-                            ),
-                          ],
-                        ),
-                      );
-                    },
+                    ),
                   );
-                },
-              ),
+                }
+
+                return SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  sliver: SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) {
+                        final doc = docs[index];
+                        final data = doc.data();
+                        final name = _text(data['name'], fallback: 'مشروع');
+                        final code = _text(data['code']);
+                        final active = data['status'] != 'inactive';
+
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: AppCard(
+                            onTap: () => _openItems(doc.id),
+                            child: Row(
+                              children: <Widget>[
+                                Container(
+                                  width: 48,
+                                  height: 48,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.qualityCostManager
+                                        .withValues(alpha: 0.10),
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: const Icon(
+                                    Icons.business_outlined,
+                                    color: AppColors.qualityCostManager,
+                                  ),
+                                ),
+                                AppSpacing.horizontalMd,
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      Text(
+                                        code.isEmpty ? name : '$name — $code',
+                                        style: AppTextStyles.cardTitle,
+                                      ),
+                                      AppSpacing.verticalXs,
+                                      Text(
+                                        'اضغط لإضافة البنود وإدخال الكميات التعاقدية والتكاليف',
+                                        style: AppTextStyles.bodySecondary,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                AppStatusBadge(
+                                  text: active ? 'نشط' : 'موقوف',
+                                  color: active
+                                      ? AppColors.success
+                                      : AppColors.danger,
+                                ),
+                                AppSpacing.horizontalSm,
+                                const Icon(
+                                  Icons.arrow_back_ios_new,
+                                  size: 16,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                      childCount: docs.length,
+                    ),
+                  ),
+                );
+              },
             ),
           ],
         ),
       ),
     );
   }
+
 }
 
 

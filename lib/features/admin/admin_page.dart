@@ -132,72 +132,17 @@ class _AdminPageState extends State<AdminPage> {
     );
   }
 
-  Widget _welcomeCard() {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-          colors: [AppColors.primaryDark, AppColors.primary, Color(0xFF28629B)],
-        ),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.16),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 54,
-            height: 54,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(17),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
-            ),
-            child: const Icon(
-              Icons.admin_panel_settings_rounded,
-              color: Colors.white,
-              size: 29,
-            ),
-          ),
-          const SizedBox(width: 16),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'مرحباً بك في لوحة الإدارة',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 21,
-                    height: 1.4,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                SizedBox(height: 7),
-                Text(
-                  'إدارة البيانات الجغرافية، متابعة المشاريع، والتقارير '
-                  'التشغيلية من مساحة عمل واحدة.',
-                  style: TextStyle(
-                    color: Color(0xDFFFFFFF),
-                    fontSize: 13,
-                    height: 1.7,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _welcomeCard() => const AppDashboardHero(
+        eyebrow: 'الوحدة التنفيذية لصيانة الطرق',
+        title: 'مرحباً بك في لوحة الإدارة',
+        subtitle:
+            'إدارة البيانات الجغرافية، متابعة المشاريع، والتقارير '
+            'التشغيلية من مساحة عمل واحدة.',
+        icon: Icons.admin_panel_settings_rounded,
+        badgeText: 'المشرف الرئيسي',
+        badgeIcon: Icons.verified_user_outlined,
+        badgeColor: AppColors.generalManager,
+      );
 
   Widget _tile({
     required IconData icon,

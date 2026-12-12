@@ -910,31 +910,41 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
             ? 'مسؤول عن كل أعمال المشروع: سندات القبض والصرف، الصندوق، '
                 'والقيود اليومية.'
             : 'عرض حركة الوحدة المالية: السندات والصندوق والقيود.';
+    final Color roleColor = data.isFinanceManager
+        ? AppColors.financialManager
+        : AppColors.projectAccountant;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        AppPageHeader(
+        AppDashboardHero(
+          eyebrow: 'الإدارة المالية',
           title: title,
           subtitle: subtitle,
-          icon: Icons.account_balance,
-          trailing: AccountingBadge(
-            label: AppRoles.label(data.role),
-            color: data.isFinanceManager
-                ? AppColors.financialManager
-                : AppColors.projectAccountant,
-            icon: Icons.badge_outlined,
-          ),
+          icon: Icons.account_balance_rounded,
+          badgeText: AppRoles.label(data.role),
+          badgeIcon: Icons.badge_outlined,
+          badgeColor: roleColor,
         ),
+        const SizedBox(height: 12),
         AppCard(
-          color: AppColors.primary.withValues(alpha: 0.05),
+          color: AppColors.primary.withValues(alpha: 0.045),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              const CircleAvatar(
-                radius: 22,
-                child: Icon(Icons.person_outline),
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(
+                  Icons.person_outline,
+                  color: AppColors.primary,
+                ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -963,6 +973,7 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
       ],
     );
   }
+
 }
 
 // ============================================================

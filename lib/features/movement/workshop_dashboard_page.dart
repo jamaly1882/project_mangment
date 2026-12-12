@@ -179,6 +179,18 @@ class _WorkshopDashboardPageState extends State<WorkshopDashboardPage> {
                     return ListView(
                       padding: const EdgeInsets.fromLTRB(12, 6, 12, 96),
                       children: <Widget>[
+                        AppDashboardHero(
+                          eyebrow: 'إدارة الورشة والصيانة',
+                          title: 'سجلات الورشة',
+                          subtitle:
+                              'تابع الأعطال المفتوحة وتكاليف الصيانة حسب '
+                              'المعدة المسجلة.',
+                          icon: Icons.handyman_outlined,
+                          badgeText: '${all.length} سجل',
+                          badgeIcon: Icons.receipt_long_outlined,
+                          badgeColor: AppColors.workshopManager,
+                        ),
+                        const SizedBox(height: 16),
                         MovementStatGrid(
                           stats: <MovementStat>[
                             MovementStat(

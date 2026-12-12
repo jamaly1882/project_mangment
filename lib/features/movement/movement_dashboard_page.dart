@@ -173,6 +173,7 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
                     suffixIcon: _search.isEmpty
                         ? null
                         : IconButton(
+                            tooltip: 'مسح البحث',
                             icon: const Icon(Icons.clear),
                             onPressed: () {
                               _searchController.clear();
@@ -243,6 +244,18 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
                     return ListView(
                       padding: const EdgeInsets.fromLTRB(12, 6, 12, 96),
                       children: <Widget>[
+                        AppDashboardHero(
+                          eyebrow: 'إدارة الحركة',
+                          title: 'حصر المعدات',
+                          subtitle:
+                              'اربط المعدات بالمشاريع وتابع حالتها قبل '
+                              'تسجيل الديزل والصيانة.',
+                          icon: Icons.precision_manufacturing_outlined,
+                          badgeText: '${all.length} معدة',
+                          badgeIcon: Icons.inventory_2_outlined,
+                          badgeColor: AppColors.movementDeptManager,
+                        ),
+                        const SizedBox(height: 16),
                         MovementStatGrid(
                           stats: <MovementStat>[
                             MovementStat(
