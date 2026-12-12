@@ -7,7 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
 import 'daily_reports_page.dart';
-import '../assignment/daily_cost_pdf_page.dart';
+import '../assignment/daily_report_launcher_page.dart';
 import 'department_users_page.dart';
 import 'districts_page.dart';
 import 'governorates_page.dart';
@@ -357,7 +357,8 @@ class _AdminPageState extends State<AdminPage> {
                 icon: Icons.assessment_outlined,
                 title: 'تقارير يومية',
                 subtitle: 'كم صرف المشروع • كم أنجز المشروع',
-                onTap: () => _push(const DailyCostProjectPage()),
+                onTap: () =>
+                    _push(const DailyReportLauncherPage(allProjects: true)),
               ),
               _tile(
                 icon: Icons.stacked_line_chart_outlined,

@@ -12,10 +12,21 @@ import 'daily_report_preview_page.dart';
 /// بعد الاختيار يُفتح **نموذج التقرير اليومي** مباشرةً بكل صفحاته
 /// (الغلاف، جدول الكميات ونسب الإنجاز، الأعمال التفصيلية، العمالة والمعدات
 /// والمواد، المحروقات والعاملون والصور) بدل الاكتفاء بتقرير الصرف.
+///
+/// تُفتح الصفحة نفسها من أيقونة «تقارير يومية» في لوحة المشرف الرئيسي
+/// (المدير) مع [allProjects] لأن حسابه غير مسجَّل في إسنادات البنود، فيظهر
+/// له كل المشاريع بنفس النموذج الذي يراه مشرف المشروع.
 class DailyReportLauncherPage extends StatefulWidget {
-  const DailyReportLauncherPage({super.key, this.projectIds = const <String>[]});
+  const DailyReportLauncherPage({
+    super.key,
+    this.projectIds = const <String>[],
+    this.allProjects = false,
+  });
 
   final List<String> projectIds;
+
+  /// وضع المشرف الرئيسي: تُعرض كل المشاريع بدل مشاريع إسناد الحساب.
+  final bool allProjects;
 
   @override
   State<DailyReportLauncherPage> createState() =>
@@ -37,6 +48,24 @@ class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
         .map((id) => id.trim())
         .where((id) => id.isNotEmpty)
         .toSet();
+
+    // المشرف الرئيسي: كل المشاريع، لأن حسابه غير مرتبط بإسنادات البنود.
+    if (widget.allProjects && ids.isEmpty) {
+      final snapshot = await db.collection('projects').get();
+      final all = <_ReportProject>[];
+      for (final doc in snapshot.docs) {
+        final data = doc.data();
+        all.add(_ReportProject(
+          id: doc.id,
+          name: _name(data),
+          code: (data['code'] ?? '').toString().trim(),
+          district: (data['districtName'] ?? '').toString().trim(),
+          governorate: (data['governorateName'] ?? '').toString().trim(),
+        ));
+      }
+      all.sort((a, b) => a.name.compareTo(b.name));
+      return all;
+    }
 
     // حسابات المشرفين: نستخرج المشاريع من إسنادات البنود إن لم تُمرَّر.
     if (ids.isEmpty) {
@@ -128,12 +157,14 @@ class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
             }
             final projects = snapshot.data ?? const <_ReportProject>[];
             if (projects.isEmpty) {
-              return const Center(
+              return Center(
                 child: Padding(
-                  padding: EdgeInsets.all(24),
+                  padding: const EdgeInsets.all(24),
                   child: Text(
-                    'لا توجد مشاريع مرتبطة بحسابك.\n'
-                    'اطلب من مدير إدارة المشاريع إسناد بنود مشروع إليك أولًا.',
+                    widget.allProjects
+                        ? 'لا توجد مشاريع مسجَّلة لعرض تقاريرها.'
+                        : 'لا توجد مشاريع مرتبطة بحسابك.\n'
+                            'اطلب من مدير إدارة المشاريع إسناد بنود مشروع إليك أولًا.',
                     textAlign: TextAlign.center,
                   ),
                 ),
