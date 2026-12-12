@@ -3,6 +3,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/roles.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_text_styles.dart';
+import '../../core/widgets/app_widgets.dart';
 import 'daily_reports_page.dart';
 import '../assignment/daily_cost_pdf_page.dart';
 import 'department_users_page.dart';
@@ -98,14 +101,100 @@ class _AdminPageState extends State<AdminPage> {
   // ==========================================================
 
   Widget _section(String title) {
+    final IconData icon = switch (title) {
+      'إحصائيات عامة' => Icons.insights_rounded,
+      'المتابعة والتقارير' => Icons.track_changes_rounded,
+      'البيانات الجغرافية' => Icons.map_outlined,
+      'مديرو الإدارات' => Icons.groups_2_outlined,
+      'مسار الإدارة المالية' => Icons.account_balance_wallet_outlined,
+      _ => Icons.account_tree_outlined,
+    };
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 18, 4, 6),
-      child: Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: Text(
-          title,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+      padding: const EdgeInsets.fromLTRB(2, 24, 2, 12),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, size: 19, color: AppColors.primary),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(title, style: AppTextStyles.sectionTitle),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _welcomeCard() {
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [AppColors.primaryDark, AppColors.primary, Color(0xFF28629B)],
         ),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primary.withValues(alpha: 0.16),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 54,
+            height: 54,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(17),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+            ),
+            child: const Icon(
+              Icons.admin_panel_settings_rounded,
+              color: Colors.white,
+              size: 29,
+            ),
+          ),
+          const SizedBox(width: 16),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'مرحباً بك في لوحة الإدارة',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 21,
+                    height: 1.4,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                SizedBox(height: 7),
+                Text(
+                  'إدارة البيانات الجغرافية، متابعة المشاريع، والتقارير '
+                  'التشغيلية من مساحة عمل واحدة.',
+                  style: TextStyle(
+                    color: Color(0xDFFFFFFF),
+                    fontSize: 13,
+                    height: 1.7,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -116,18 +205,58 @@ class _AdminPageState extends State<AdminPage> {
     required String subtitle,
     required VoidCallback onTap,
   }) {
-    return Card(
-      margin: const EdgeInsets.symmetric(vertical: 5),
+    return AppCard(
+      padding: EdgeInsets.zero,
+      onTap: onTap,
       child: ListTile(
-        leading: CircleAvatar(child: Icon(icon)),
-        title: Text(
-          title,
-          style: const TextStyle(fontWeight: FontWeight.bold),
+        contentPadding: const EdgeInsetsDirectional.fromSTEB(16, 10, 16, 10),
+        minLeadingWidth: 48,
+        leading: Container(
+          width: 46,
+          height: 46,
+          decoration: BoxDecoration(
+            color: AppColors.primary.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Icon(icon, color: AppColors.primary, size: 22),
         ),
-        subtitle: Text(subtitle),
-        trailing: const Icon(Icons.arrow_back_ios, size: 16),
-        onTap: onTap,
+        title: Text(title, style: AppTextStyles.cardTitle),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(subtitle, style: AppTextStyles.bodySecondary),
+        ),
+        trailing: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: AppColors.surfaceSubtle,
+            borderRadius: BorderRadius.circular(11),
+          ),
+          child: const Icon(
+            Icons.chevron_left_rounded,
+            size: 21,
+            color: AppColors.textSecondary,
+          ),
+        ),
       ),
+    );
+  }
+
+  Widget _tileGrid(List<Widget> tiles) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 760 ? 2 : 1;
+        final width = columns == 2
+            ? (constraints.maxWidth - 12) / 2
+            : constraints.maxWidth;
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final tile in tiles) SizedBox(width: width, child: tile),
+          ],
+        );
+      },
     );
   }
 
@@ -136,45 +265,47 @@ class _AdminPageState extends State<AdminPage> {
     required String label,
     required Future<int> future,
   }) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(icon, color: Theme.of(context).colorScheme.primary),
-            const SizedBox(height: 8),
-            FutureBuilder<int>(
-              future: future,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return const Text(
-                    'خطأ',
-                    style: TextStyle(
-                        fontWeight: FontWeight.bold, color: Colors.red),
-                  );
-                }
-                return Text(
-                  snapshot.hasData ? '${snapshot.data}' : '...',
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 18),
-                );
-              },
+    return AppCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: AppColors.accent.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(13),
             ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, color: Colors.black54),
-            ),
-          ],
-        ),
+            child: Icon(icon, color: AppColors.accent, size: 21),
+          ),
+          const SizedBox(height: 14),
+          FutureBuilder<int>(
+            future: future,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return const Text('—', style: AppTextStyles.statisticNumber);
+              }
+              return Text(
+                snapshot.hasData ? '${snapshot.data}' : '…',
+                style: AppTextStyles.statisticNumber,
+              );
+            },
+          ),
+          const SizedBox(height: 3),
+          Text(label, style: AppTextStyles.bodySecondary),
+        ],
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final horizontalGutter = screenWidth > 1240
+        ? (screenWidth - 1200) / 2
+        : 20.0;
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -195,51 +326,43 @@ class _AdminPageState extends State<AdminPage> {
           ],
         ),
         body: ListView(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
+          padding: EdgeInsets.fromLTRB(
+            horizontalGutter,
+            24,
+            horizontalGutter,
+            36,
+          ),
           children: <Widget>[
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: <Widget>[
-                    const CircleAvatar(
-                      radius: 24,
-                      child: Icon(Icons.admin_panel_settings, size: 26),
+            _welcomeCard(),
+            const SizedBox(height: 12),
+            AppCard(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.info_outline_rounded,
+                    color: AppColors.info,
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'تنشئ من هنا المحافظات والمديريات وحسابات مديري '
+                      'الإدارات الثلاثة. أما بقية المستخدمين والأعمال '
+                      'فتُدار من صفحات إداراتهم.',
+                      style: AppTextStyles.bodySecondary,
                     ),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            'صفحة المشرف الرئيسي',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                            ),
-                          ),
-                          SizedBox(height: 4),
-                          Text(
-                            'تنشئ من هنا فقط: المحافظات والمديريات، '
-                            'وحسابات مديري الإدارات الثلاثة. وكل إدارة '
-                            'تنشئ بقية مستخدميها وأعمالها من صفحتها — '
-                            'فالمدير المالي ينشئ المحاسب ويحدد مشروعه، '
-                            'والمحاسب يدير سندات ذلك المشروع وصندوقه '
-                            'وقيوده.',
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
             _section('إحصائيات عامة'),
             LayoutBuilder(
               builder: (context, constraints) {
-                final double width = constraints.maxWidth > 520
-                    ? (constraints.maxWidth - 24) / 4
-                    : (constraints.maxWidth - 8) / 2;
+                final int columns =
+                    (constraints.maxWidth / 160).floor().clamp(1, 4).toInt();
+                const double spacing = 12;
+                final double width =
+                    (constraints.maxWidth - spacing * (columns - 1)) / columns;
                 final List<Widget> cards = <Widget>[
                   _statCard(
                     icon: Icons.map_outlined,
@@ -263,8 +386,8 @@ class _AdminPageState extends State<AdminPage> {
                   ),
                 ];
                 return Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                  spacing: spacing,
+                  runSpacing: spacing,
                   children: cards
                       .map((c) => SizedBox(width: width, child: c))
                       .toList(),
@@ -272,51 +395,56 @@ class _AdminPageState extends State<AdminPage> {
               },
             ),
             _section('المتابعة والتقارير'),
-            _tile(
-              icon: Icons.report_problem_outlined,
-              title: 'الإشكاليات',
-              subtitle: 'متابعة ومعالجة إشكاليات ومعوقات المشاريع',
-              onTap: () => _push(const IssuesPage()),
-            ),
-            _tile(
-              icon: Icons.assignment_turned_in_outlined,
-              title: 'طلبات الاحتياج',
-              subtitle: 'مراجعة واعتماد طلبات الاحتياج للمشاريع',
-              onTap: () => _push(const NeedRequestsPage()),
-            ),
-            _tile(
-              icon: Icons.assessment_outlined,
-              title: 'تقارير يومية',
-              subtitle: 'كم صرف المشروع • كم أنجز المشروع',
-              onTap: () => _push(const DailyCostProjectPage()),
-            ),
-            _tile(
-              icon: Icons.stacked_line_chart_outlined,
-              title: 'التقرير التراكمي',
-              subtitle: 'إجمالي الصرف والإنجاز لكل الفترات',
-              onTap: () => _push(const DailyReportsPage(cumulative: true)),
-            ),
-            _tile(
-              icon: Icons.photo_library_outlined,
-              title: 'صور المشاريع اليومية',
-              subtitle: 'استعراض صور المواقع المرفوعة بتاريخ اليوم أو حسب التاريخ',
-              onTap: () => _push(
-                const ProjectSitePhotosPage(canUpload: false),
+            _tileGrid([
+              _tile(
+                icon: Icons.report_problem_outlined,
+                title: 'الإشكاليات',
+                subtitle: 'متابعة ومعالجة إشكاليات ومعوقات المشاريع',
+                onTap: () => _push(const IssuesPage()),
               ),
-            ),
+              _tile(
+                icon: Icons.assignment_turned_in_outlined,
+                title: 'طلبات الاحتياج',
+                subtitle: 'مراجعة واعتماد طلبات الاحتياج للمشاريع',
+                onTap: () => _push(const NeedRequestsPage()),
+              ),
+              _tile(
+                icon: Icons.assessment_outlined,
+                title: 'تقارير يومية',
+                subtitle: 'كم صرف المشروع • كم أنجز المشروع',
+                onTap: () => _push(const DailyCostProjectPage()),
+              ),
+              _tile(
+                icon: Icons.stacked_line_chart_outlined,
+                title: 'التقرير التراكمي',
+                subtitle: 'إجمالي الصرف والإنجاز لكل الفترات',
+                onTap: () => _push(const DailyReportsPage(cumulative: true)),
+              ),
+              _tile(
+                icon: Icons.photo_library_outlined,
+                title: 'صور المشاريع اليومية',
+                subtitle:
+                    'استعراض صور المواقع المرفوعة بتاريخ اليوم أو حسب التاريخ',
+                onTap: () => _push(
+                  const ProjectSitePhotosPage(canUpload: false),
+                ),
+              ),
+            ]),
             _section('البيانات الجغرافية'),
-            _tile(
-              icon: Icons.map_outlined,
-              title: 'المحافظات',
-              subtitle: 'إنشاء المحافظات وإدارتها',
-              onTap: () => _push(const GovernoratesPage()),
-            ),
-            _tile(
-              icon: Icons.location_city_outlined,
-              title: 'المديريات',
-              subtitle: 'إنشاء المديريات وربطها بمحافظاتها',
-              onTap: () => _push(const DistrictsPage()),
-            ),
+            _tileGrid([
+              _tile(
+                icon: Icons.map_outlined,
+                title: 'المحافظات',
+                subtitle: 'إنشاء المحافظات وإدارتها',
+                onTap: () => _push(const GovernoratesPage()),
+              ),
+              _tile(
+                icon: Icons.location_city_outlined,
+                title: 'المديريات',
+                subtitle: 'إنشاء المديريات وربطها بمحافظاتها',
+                onTap: () => _push(const DistrictsPage()),
+              ),
+            ]),
             _section('مديرو الإدارات'),
             _tile(
               icon: Icons.supervisor_account_outlined,

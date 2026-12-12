@@ -1053,6 +1053,7 @@ class AppTextField extends StatelessWidget {
   final VoidCallback? onTap;
   final bool readOnly;
   final bool enabled;
+  final bool compact;
 
   const AppTextField({
     super.key,
@@ -1071,6 +1072,7 @@ class AppTextField extends StatelessWidget {
     this.onTap,
     this.readOnly = false,
     this.enabled = true,
+    this.compact = false,
   });
 
   @override
@@ -1089,6 +1091,10 @@ class AppTextField extends StatelessWidget {
         enabled: enabled,
         textAlign: TextAlign.right,
         decoration: InputDecoration(
+          isDense: compact,
+          contentPadding: compact
+              ? const EdgeInsets.symmetric(horizontal: 12, vertical: 12)
+              : null,
           labelText: label,
           hintText: hint,
           helperText: helperText,
@@ -1937,10 +1943,12 @@ class AppDrawer
                 width: double.infinity,
                 padding:
                     const EdgeInsets.all(20),
-                decoration:
-                    const BoxDecoration(
-                  color:
-                      AppColors.primary,
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topRight,
+                    end: Alignment.bottomLeft,
+                    colors: [AppColors.primaryDark, AppColors.primary],
+                  ),
                 ),
                 child: Column(
                   crossAxisAlignment:
@@ -1977,10 +1985,10 @@ class AppDrawer
 
                     Text(
                       userName,
-                      textAlign:
-                          TextAlign.right,
-                      style: AppTextStyles
-                          .drawerTitle,
+                      textAlign: TextAlign.right,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.drawerTitle,
                     ),
 
                     const SizedBox(
@@ -1989,12 +1997,11 @@ class AppDrawer
 
                     Text(
                       roleName,
-                      textAlign:
-                          TextAlign.right,
-                      style:
-                          const TextStyle(
-                        color:
-                            Colors.white70,
+                      textAlign: TextAlign.right,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white70,
                         fontSize: 13,
                       ),
                     ),
@@ -2006,12 +2013,11 @@ class AppDrawer
                       ),
                       Text(
                         projectName!,
-                        textAlign:
-                            TextAlign.right,
-                        style:
-                            const TextStyle(
-                          color:
-                              Colors.white70,
+                        textAlign: TextAlign.right,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white70,
                           fontSize: 12,
                         ),
                       ),
@@ -2032,52 +2038,53 @@ class AppDrawer
                     ...items.map(
                       (item) =>
                           ListTile(
-                        leading: Icon(
-                          item.icon,
-                          color: item.selected
-                              ? AppColors
-                                  .primary
-                              : AppColors
-                                  .textSecondary,
+                        leading: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: item.selected
+                                ? AppColors.primary.withValues(alpha: 0.12)
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            item.icon,
+                            size: 20,
+                            color: item.selected
+                                ? AppColors.primary
+                                : AppColors.textSecondary,
+                          ),
                         ),
 
                         title: Text(
                           item.title,
-                          textAlign:
-                              TextAlign.right,
+                          textAlign: TextAlign.right,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 14,
-                            fontWeight:
-                                item.selected
-                                    ? FontWeight
-                                        .bold
-                                    : FontWeight
-                                        .normal,
+                            fontSize: 13,
+                            fontWeight: item.selected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
                             color: item.selected
-                                ? AppColors
-                                    .primary
-                                : AppColors
-                                    .textPrimary,
+                                ? AppColors.primary
+                                : AppColors.textPrimary,
                           ),
                         ),
 
                         selected:
                             item.selected,
 
-                        selectedTileColor:
-                            AppColors
-                                .primary
-                                .withValues(
-                          alpha: 0.08,
+                        selectedTileColor: AppColors.primary.withValues(
+                          alpha: 0.06,
                         ),
-
-                        shape:
-                            RoundedRectangleBorder(
-                          borderRadius:
-                              BorderRadius
-                                  .circular(
-                            10,
-                          ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: item.selected
+                              ? BorderSide(
+                                  color: AppColors.primary.withValues(alpha: 0.12),
+                                )
+                              : BorderSide.none,
                         ),
 
                         enableFeedback: false,
