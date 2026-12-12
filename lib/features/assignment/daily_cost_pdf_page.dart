@@ -14,6 +14,7 @@ import '../../core/utils/costs.dart';
 import '../../core/utils/hijri_date.dart';
 import '../../core/utils/report_photo_decoder.dart';
 import '../../core/utils/supervisor_cost_report.dart';
+import '../../core/widgets/app_widgets.dart';
 import '../admin/daily_reports_page.dart';
 
 /// اختيار المشروع قبل عرض تقرير تكاليف البنود، دون إنشاء تقرير موقع يدوي.
@@ -110,7 +111,9 @@ class _DailyCostProjectPageState extends State<DailyCostProjectPage> {
   Widget build(BuildContext context) => Directionality(
         textDirection: TextDirection.rtl,
         child: Scaffold(
-          appBar: AppBar(title: const Text('تقرير تكاليف المشرف')),
+          appBar: AppBar(
+            title: const AppBarBrandTitle('تقرير تكاليف المشرف'),
+          ),
           body: FutureBuilder<List<_Project>>(
             future: _projects,
             builder: (context, snapshot) {
@@ -544,7 +547,7 @@ class _DailyCostPdfPageState extends State<DailyCostPdfPage> {
         textDirection: TextDirection.rtl,
         child: Scaffold(
           appBar: AppBar(
-            title: Text('تكاليف المشرف — ${widget.projectName}'),
+            title: AppBarBrandTitle('تكاليف المشرف — ${widget.projectName}'),
             actions: [
               IconButton(
                 tooltip: 'تحديث البيانات',

@@ -89,7 +89,7 @@ class _WorkshopDashboardPageState extends State<WorkshopDashboardPage> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('إدارة الورشة والصيانة'),
+          title: const AppBarBrandTitle('إدارة الورشة والصيانة'),
           centerTitle: true,
           actions: <Widget>[
             IconButton(

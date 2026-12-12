@@ -77,7 +77,7 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
         length: 3,
         child: Scaffold(
           appBar: AppBar(
-            title: const Text('إدارة الديزل'),
+            title: const AppBarBrandTitle('إدارة الديزل'),
             centerTitle: true,
             actions: <Widget>[
               IconButton(

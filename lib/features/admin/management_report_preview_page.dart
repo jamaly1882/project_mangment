@@ -6,6 +6,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../../core/utils/arabic_pdf.dart';
+import '../../core/widgets/app_widgets.dart';
 
 /// A frozen copy of the selected project's report and period, shared by the
 /// preview, print and download actions. No additional Firestore reads.
@@ -37,7 +38,9 @@ class ManagementReportPreviewPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title)),
+        appBar: AppBar(
+          title: AppBarBrandTitle(title),
+        ),
         body: PdfPreview(
           pdfFileName: 'management_report_${generatedAt.millisecondsSinceEpoch}.pdf',
           canChangeOrientation: false,

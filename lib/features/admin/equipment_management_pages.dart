@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/widgets/app_widgets.dart';
+
 /// شاشات إدارة مبنية على أوراق ملف الإكسل.
 /// أضف هذا الملف إلى lib/ ثم اربطه من AdminPage.
 /// أسماء المجموعات: equipment, equipment_consumption_rules,
@@ -209,7 +211,9 @@ class _ExcelFirestoreCrudPageState extends State<_ExcelFirestoreCrudPage> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: Text(widget.spec.title)),
+        appBar: AppBar(
+          title: AppBarBrandTitle(widget.spec.title),
+        ),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _editRecord(),
           icon: const Icon(Icons.add),

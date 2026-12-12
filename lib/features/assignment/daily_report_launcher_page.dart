@@ -127,7 +127,7 @@ class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
       child: Scaffold(
         backgroundColor: const Color(0xfff3f5f8),
         appBar: AppBar(
-          title: const Text('التقرير اليومي'),
+          title: const AppBarBrandTitle('التقرير اليومي'),
           centerTitle: true,
         ),
         body: FutureBuilder<List<_ReportProject>>(

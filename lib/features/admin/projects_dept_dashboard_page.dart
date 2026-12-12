@@ -42,7 +42,7 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
       child: Scaffold(
         backgroundColor: AppColors.background,
         appBar: AppBar(
-          title: const Text('إدارة المشاريع'),
+          title: const AppBarBrandTitle('إدارة المشاريع'),
           actions: [
             IconButton(
               tooltip: 'تسجيل الخروج',

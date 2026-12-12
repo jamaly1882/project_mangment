@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../core/constants/roles.dart';
+import '../../core/widgets/app_widgets.dart';
 
 /// صفحة حصر المعدات لمسؤول النظام.
 ///
@@ -1210,8 +1211,7 @@ class _EquipmentPageState extends State<EquipmentPage> {
           TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title:
-              const Text('حصر المعدات'),
+          title: const AppBarBrandTitle('حصر المعدات'),
           centerTitle: true,
         ),
 

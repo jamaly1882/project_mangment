@@ -43,7 +43,10 @@ class _EquipmentFilePageState extends State<EquipmentFilePage> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('ملف المعدة'), centerTitle: true),
+        appBar: AppBar(
+          title: const AppBarBrandTitle('ملف المعدة'),
+          centerTitle: true,
+        ),
         body: StreamBuilder<EquipmentDoc?>(
           stream: _service.equipmentDocStream(widget.equipmentId),
           builder: (context, equipmentSnapshot) {

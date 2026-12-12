@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/roles.dart';
+import '../../core/widgets/app_widgets.dart';
 
 // ============================================================
 // صفحة مستخدمي إدارة — «كل إدارة تنشئ مستخدميها»
@@ -172,7 +173,10 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: Text(widget.title), centerTitle: true),
+        appBar: AppBar(
+          title: AppBarBrandTitle(widget.title),
+          centerTitle: true,
+        ),
         floatingActionButton: widget.roles.isEmpty
             ? null
             : FloatingActionButton.extended(
