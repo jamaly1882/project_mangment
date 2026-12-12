@@ -298,7 +298,11 @@ class AppScaffold extends StatelessWidget {
 
 class AppPage extends StatelessWidget {
   final Widget child;
-  final EdgeInsetsGeometry padding;
+
+  /// Explicit page padding wins; otherwise gutters adapt to the viewport.
+  final EdgeInsetsGeometry? padding;
+
+  final double maxWidth;
 
   /// true:
   /// الصفحة تستخدم SingleChildScrollView.
@@ -311,37 +315,87 @@ class AppPage extends StatelessWidget {
   const AppPage({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(20),
+    this.padding,
+    this.maxWidth = 1200,
     this.scrollable = true,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: scrollable
-          ? SingleChildScrollView(
-              padding: padding,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: 1200,
-                  ),
-                  child: child,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double availableWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : maxWidth;
+        final double horizontalGutter = availableWidth < 380
+            ? 12
+            : availableWidth < 600
+                ? 16
+                : availableWidth < 900
+                    ? 20
+                    : 24;
+        final EdgeInsetsGeometry pagePadding = padding ??
+            EdgeInsetsDirectional.fromSTEB(
+              horizontalGutter,
+              20,
+              horizontalGutter,
+              24,
+            );
+        final Widget framedChild = AppContentFrame(
+          maxWidth: maxWidth,
+          child: child,
+        );
+
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: scrollable
+              ? SingleChildScrollView(
+                  padding: pagePadding,
+                  child: framedChild,
+                )
+              : Padding(
+                  padding: pagePadding,
+                  child: framedChild,
                 ),
-              ),
-            )
-          : Padding(
-              padding: padding,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: 1200,
-                  ),
-                  child: child,
-                ),
-              ),
-            ),
+        );
+      },
+    );
+  }
+}
+
+/// Centers ordinary page content while keeping line lengths comfortable on
+/// wide monitors. Use around a scrollable body when it needs to fill the
+/// available height (for example, a ListView or TabBarView).
+class AppContentFrame extends StatelessWidget {
+  const AppContentFrame({
+    super.key,
+    required this.child,
+    this.maxWidth = 1200,
+    this.alignment = Alignment.topCenter,
+  });
+
+  final Widget child;
+  final double maxWidth;
+  final AlignmentGeometry alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double availableWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : maxWidth;
+        final double contentWidth =
+            availableWidth.clamp(0.0, maxWidth).toDouble();
+
+        return Align(
+          alignment: alignment,
+          child: SizedBox(
+            width: contentWidth,
+            child: child,
+          ),
+        );
+      },
     );
   }
 }
@@ -364,76 +418,89 @@ class AppPageHeader extends StatelessWidget {
     this.icon,
   });
 
+  Widget _icon() => Container(
+        width: 52,
+        height: 52,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topRight,
+            end: Alignment.bottomLeft,
+            colors: [
+              AppColors.primary.withValues(alpha: 0.13),
+              AppColors.accent.withValues(alpha: 0.08),
+            ],
+          ),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: AppColors.primary.withValues(alpha: 0.08),
+          ),
+        ),
+        child: Icon(icon, color: AppColors.primary, size: 25),
+      );
+
+  Widget _titleBlock() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            textAlign: TextAlign.right,
+            style: AppTextStyles.pageTitle,
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 5),
+            Text(
+              subtitle!,
+              textAlign: TextAlign.right,
+              style: AppTextStyles.bodySecondary,
+            ),
+          ],
+        ],
+      );
+
+  Widget _heading() => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (icon != null) ...[
+            _icon(),
+            const SizedBox(width: 14),
+          ],
+          Expanded(child: _titleBlock()),
+        ],
+      );
+
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Padding(
-        padding: const EdgeInsets.only(
-          bottom: 20,
-        ),
-        child: Row(
-          crossAxisAlignment:
-              CrossAxisAlignment.start,
-          children: [
-            if (icon != null) ...[
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topRight,
-                    end: Alignment.bottomLeft,
-                    colors: [
-                      AppColors.primary.withValues(alpha: 0.13),
-                      AppColors.accent.withValues(alpha: 0.08),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool stackActions =
+            trailing != null && constraints.maxWidth < 600;
+
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 20),
+            child: stackActions
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _heading(),
+                      const SizedBox(height: 12),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: trailing!,
+                      ),
+                    ],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: _heading()),
+                      if (trailing != null) trailing!,
                     ],
                   ),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: AppColors.primary.withValues(alpha: 0.08),
-                  ),
-                ),
-                child: Icon(
-                  icon,
-                  color: AppColors.primary,
-                  size: 25,
-                ),
-              ),
-              const SizedBox(width: 14),
-            ],
-
-            Expanded(
-              child: Column(
-                crossAxisAlignment:
-                    CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    textAlign: TextAlign.right,
-                    style:
-                        AppTextStyles.pageTitle,
-                  ),
-
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 5),
-                    Text(
-                      subtitle!,
-                      textAlign:
-                          TextAlign.right,
-                      style: AppTextStyles
-                          .bodySecondary,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-
-            if (trailing != null)
-              trailing!,
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
@@ -600,61 +667,77 @@ class AppSectionTitle extends StatelessWidget {
     this.icon,
   });
 
+  Widget _icon() => Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: AppColors.primary.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(11),
+        ),
+        child: Icon(icon, color: AppColors.primary, size: 19),
+      );
+
+  Widget _titleBlock() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            textAlign: TextAlign.right,
+            style: AppTextStyles.sectionTitle,
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              subtitle!,
+              textAlign: TextAlign.right,
+              style: AppTextStyles.bodySecondary,
+            ),
+          ],
+        ],
+      );
+
+  Widget _heading() => Row(
+        children: [
+          if (icon != null) ...[
+            _icon(),
+            const SizedBox(width: 10),
+          ],
+          Expanded(child: _titleBlock()),
+        ],
+      );
+
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Padding(
-        padding: const EdgeInsets.only(
-          bottom: 12,
-        ),
-        child: Row(
-          children: [
-            if (icon != null) ...[
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: Icon(icon, color: AppColors.primary, size: 19),
-              ),
-              const SizedBox(width: 10),
-            ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool stackActions =
+            trailing != null && constraints.maxWidth < 560;
 
-            Expanded(
-              child: Column(
-                crossAxisAlignment:
-                    CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    textAlign:
-                        TextAlign.right,
-                    style:
-                        AppTextStyles.sectionTitle,
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: stackActions
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _heading(),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: trailing!,
+                      ),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      Expanded(child: _heading()),
+                      if (trailing != null) trailing!,
+                    ],
                   ),
-
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle!,
-                      textAlign:
-                          TextAlign.right,
-                      style: AppTextStyles
-                          .bodySecondary,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-
-            if (trailing != null)
-              trailing!,
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
@@ -1585,6 +1668,7 @@ class AppInfoRow extends StatelessWidget {
           vertical: 7,
         ),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (icon != null) ...[
               Icon(
@@ -1845,8 +1929,7 @@ class AppSpacingHorizontal {
 // Grid متجاوب
 // ============================================================
 
-class AppResponsiveGrid
-    extends StatelessWidget {
+class AppResponsiveGrid extends StatelessWidget {
   final List<Widget> children;
   final double minItemWidth;
   final double spacing;
@@ -1861,47 +1944,42 @@ class AppResponsiveGrid
   @override
   Widget build(BuildContext context) {
     return Directionality(
-      textDirection:
-          TextDirection.rtl,
+      textDirection: TextDirection.rtl,
       child: LayoutBuilder(
-        builder:
-            (context, constraints) {
-          final availableWidth =
-              constraints.maxWidth;
+        builder: (context, constraints) {
+          if (children.isEmpty) return const SizedBox.shrink();
 
-          int columns =
-              (availableWidth /
-                      (minItemWidth +
-                          spacing))
-                  .floor();
-
-          if (columns < 1) {
-            columns = 1;
+          final double availableWidth = constraints.maxWidth;
+          if (!availableWidth.isFinite) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (int index = 0; index < children.length; index++) ...[
+                  if (index > 0) SizedBox(height: spacing),
+                  children[index],
+                ],
+              ],
+            );
           }
 
-          return GridView.builder(
-            shrinkWrap: true,
-            physics:
-                const NeverScrollableScrollPhysics(),
-            itemCount:
-                children.length,
-            gridDelegate:
-                SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount:
-                  columns,
-              crossAxisSpacing:
-                  spacing,
-              mainAxisSpacing:
-                  spacing,
-              childAspectRatio:
-                  columns == 1
-                      ? 2.2
-                      : 1.55,
-            ),
-            itemBuilder:
-                (context, index) {
-              return children[index];
-            },
+          final int columns = ((availableWidth + spacing) /
+                  (minItemWidth + spacing))
+              .floor()
+              .clamp(1, children.length)
+              .toInt();
+          final double itemWidth = columns == 1
+              ? availableWidth
+              : (availableWidth - spacing * (columns - 1)) / columns;
+
+          // Wrap intentionally allows each row to size to its content. Fixed
+          // grid ratios clipped long Arabic labels and form rows on phones.
+          return Wrap(
+            spacing: spacing,
+            runSpacing: spacing,
+            children: [
+              for (final child in children)
+                SizedBox(width: itemWidth, child: child),
+            ],
           );
         },
       ),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/app_tap_feedback.dart';
+import '../../core/widgets/app_widgets.dart';
 import '../admin/issues_page.dart';
 import 'assignment_details_page.dart';
 import 'daily_report_launcher_page.dart';
@@ -135,7 +136,9 @@ class AssignmentWorkspacePage extends StatelessWidget {
                   textDirection: TextDirection.rtl,
                 ),
               )
-            : Column(
+            : AppContentFrame(
+              maxWidth: 1200,
+              child: Column(
                 children: [
                   if (supervisorMode && projectIds.isNotEmpty)
                     _LinkedProjectsHeader(projectIds: projectIds),
@@ -404,6 +407,7 @@ class AssignmentWorkspacePage extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
       ),
     );
   }

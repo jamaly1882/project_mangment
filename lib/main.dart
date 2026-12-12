@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/services/supabase_storage_service.dart' deferred as supabase_storage;
 import 'core/theme/app_theme.dart';
@@ -37,6 +38,8 @@ class MyApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'الوحدة التنفيذية لصيانة الطرق',
       locale: const Locale('ar'),
+      supportedLocales: const <Locale>[Locale('ar')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: AppTheme.lightTheme,
       builder: (context, child) => Directionality(
         textDirection: TextDirection.rtl,

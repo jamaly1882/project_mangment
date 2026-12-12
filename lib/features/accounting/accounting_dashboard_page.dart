@@ -295,461 +295,464 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
               _reload();
               await _future;
             },
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
-              children: <Widget>[
-                _header(data),
+            child: AppContentFrame(
+              maxWidth: 1280,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                children: <Widget>[
+                  _header(data),
 
-                if (data.canEdit) ...<Widget>[
-                  const SizedBox(height: 12),
-                  _projectScopeCard(),
-                ],
+                  if (data.canEdit) ...<Widget>[
+                    const SizedBox(height: 12),
+                    _projectScopeCard(),
+                  ],
 
-                const SizedBox(height: 16),
+                  const SizedBox(height: 16),
 
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final double width = constraints.maxWidth > 760
-                        ? (constraints.maxWidth - 30) / 4
-                        : (constraints.maxWidth - 10) / 2;
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final double width = constraints.maxWidth > 760
+                          ? (constraints.maxWidth - 30) / 4
+                          : (constraints.maxWidth - 10) / 2;
 
-                    return Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: <Widget>[
-                        SizedBox(
-                          width: width,
-                          child: AccountingMetricCard(
-                            title: 'رصيد الصندوق',
-                            value: formatMoney(cashBalance, decimals: 0),
-                            icon: Icons.savings_outlined,
-                            color: cashBalance >= 0
-                                ? AppColors.primary
-                                : AppColors.danger,
-                            subtitle: 'الصندوق النقدي',
+                      return Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: <Widget>[
+                          SizedBox(
+                            width: width,
+                            child: AccountingMetricCard(
+                              title: 'رصيد الصندوق',
+                              value: formatMoney(cashBalance, decimals: 0),
+                              icon: Icons.savings_outlined,
+                              color: cashBalance >= 0
+                                  ? AppColors.primary
+                                  : AppColors.danger,
+                              subtitle: 'الصندوق النقدي',
+                            ),
                           ),
-                        ),
-                        SizedBox(
-                          width: width,
-                          child: AccountingMetricCard(
-                            title: 'رصيد البنك',
-                            value: formatMoney(bankBalance, decimals: 0),
-                            icon: Icons.account_balance_outlined,
-                            color: AppColors.info,
-                            subtitle: 'بنك وشيكات',
+                          SizedBox(
+                            width: width,
+                            child: AccountingMetricCard(
+                              title: 'رصيد البنك',
+                              value: formatMoney(bankBalance, decimals: 0),
+                              icon: Icons.account_balance_outlined,
+                              color: AppColors.info,
+                              subtitle: 'بنك وشيكات',
+                            ),
                           ),
-                        ),
-                        SizedBox(
-                          width: width,
-                          child: AccountingMetricCard(
-                            title: 'قبض هذا الشهر',
-                            value: formatMoney(monthReceipts, decimals: 0),
-                            icon: Icons.south_west,
-                            color: AppColors.success,
-                            subtitle: '${monthVouchers.where((v) => v.isReceipt).length} سند',
+                          SizedBox(
+                            width: width,
+                            child: AccountingMetricCard(
+                              title: 'قبض هذا الشهر',
+                              value: formatMoney(monthReceipts, decimals: 0),
+                              icon: Icons.south_west,
+                              color: AppColors.success,
+                              subtitle: '${monthVouchers.where((v) => v.isReceipt).length} سند',
+                            ),
                           ),
-                        ),
-                        SizedBox(
-                          width: width,
-                          child: AccountingMetricCard(
-                            title: 'صرف هذا الشهر',
-                            value: formatMoney(monthPayments, decimals: 0),
-                            icon: Icons.north_east,
-                            color: AppColors.danger,
-                            subtitle: '${monthVouchers.where((v) => v.isPayment).length} سند',
+                          SizedBox(
+                            width: width,
+                            child: AccountingMetricCard(
+                              title: 'صرف هذا الشهر',
+                              value: formatMoney(monthPayments, decimals: 0),
+                              icon: Icons.north_east,
+                              color: AppColors.danger,
+                              subtitle: '${monthVouchers.where((v) => v.isPayment).length} سند',
+                            ),
                           ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-
-                if (data.isFinanceManager) ...<Widget>[
-                  const SizedBox(height: 20),
-                  const AppSectionTitle(
-                    title: 'إنشاء محاسب لكل مشروع',
-                    subtitle:
-                        'أنشئ محاسبًا خاصًا بكل مشروع، أو أدر حسابات '
-                        'مشتريات مركزية والمخازن والحسابات والمراجعة.',
-                    icon: Icons.group,
+                        ],
+                      );
+                    },
                   ),
-                  AppManagementCard(
-                    title: data.accountants.isEmpty
-                        ? 'إنشاء محاسب للمشروع'
-                        : 'المحاسبون (${data.accountants.length})',
-                    subtitle: data.accountants.isEmpty
-                        ? 'لا يوجد محاسب بعد. أنشئ حساب محاسب لكل مشروع '
-                            'لإدارة سنداته وصندوقه وقيوده.'
-                        : data.accountants
-                            .map((accountant) => accountant.name.isEmpty
-                                ? accountant.username
-                                : accountant.name)
-                            .join('، '),
-                    icon: Icons.person_add_alt_1,
-                    color: AppColors.projectAccountant,
-                    onTap: () => _openAccountants(
-                      initialRole: AppRoles.projectAccountant,
+
+                  if (data.isFinanceManager) ...<Widget>[
+                    const SizedBox(height: 20),
+                    const AppSectionTitle(
+                      title: 'إنشاء محاسب لكل مشروع',
+                      subtitle:
+                          'أنشئ محاسبًا خاصًا بكل مشروع، أو أدر حسابات '
+                          'مشتريات مركزية والمخازن والحسابات والمراجعة.',
+                      icon: Icons.group,
                     ),
-                  ),
-                  if (data.projects.isNotEmpty) ...<Widget>[
+                    AppManagementCard(
+                      title: data.accountants.isEmpty
+                          ? 'إنشاء محاسب للمشروع'
+                          : 'المحاسبون (${data.accountants.length})',
+                      subtitle: data.accountants.isEmpty
+                          ? 'لا يوجد محاسب بعد. أنشئ حساب محاسب لكل مشروع '
+                              'لإدارة سنداته وصندوقه وقيوده.'
+                          : data.accountants
+                              .map((accountant) => accountant.name.isEmpty
+                                  ? accountant.username
+                                  : accountant.name)
+                              .join('، '),
+                      icon: Icons.person_add_alt_1,
+                      color: AppColors.projectAccountant,
+                      onTap: () => _openAccountants(
+                        initialRole: AppRoles.projectAccountant,
+                      ),
+                    ),
+                    if (data.projects.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 8),
+                      AppCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            const Text(
+                              'تغطية المشاريع بالمحاسبين',
+                              style: AppTextStyles.cardTitle,
+                            ),
+                            const SizedBox(height: 8),
+                            for (final _ProjectRef project in data.projects) ...[
+                              Builder(
+                                builder: (context) {
+                                  final matched = data.accountants
+                                      .where((a) => a.projectId == project.id)
+                                      .toList();
+                                  final hasAcc = matched.isNotEmpty;
+                                  final accName = hasAcc
+                                      ? matched
+                                          .map((a) => a.name.isEmpty
+                                              ? a.username
+                                              : a.name)
+                                          .join('، ')
+                                      : 'بدون محاسب';
+
+                                  return Padding(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 4),
+                                    child: Row(
+                                      children: <Widget>[
+                                        Icon(
+                                          hasAcc
+                                              ? Icons.check_circle_outline
+                                              : Icons.person_add_outlined,
+                                          size: 18,
+                                          color: hasAcc
+                                              ? AppColors.success
+                                              : AppColors.warning,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: <Widget>[
+                                              Text(
+                                                project.label,
+                                                style: AppTextStyles.body
+                                                    .copyWith(
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                              Text(
+                                                accName,
+                                                style: AppTextStyles.small,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        TextButton.icon(
+                                          onPressed: () => _openAccountants(
+                                            initialRole:
+                                                AppRoles.projectAccountant,
+                                            project: project,
+                                            openAddOnStart: true,
+                                          ),
+                                          icon: const Icon(Icons.add, size: 16),
+                                          label: const Text('إنشاء محاسب'),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    const AppSectionTitle(
+                      title: 'حسابات الإدارة المالية',
+                      subtitle:
+                          'مشتريات مركزية • المخازن • الحسابات والمراجعة',
+                      icon: Icons.account_tree_outlined,
+                    ),
+                    _buildFinancialDeptAccounts(data),
                     const SizedBox(height: 8),
                     AppCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                      color: AppColors.info.withValues(alpha: 0.06),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          const Text(
-                            'تغطية المشاريع بالمحاسبين',
-                            style: AppTextStyles.cardTitle,
+                          const Icon(
+                            Icons.visibility_outlined,
+                            color: AppColors.info,
                           ),
-                          const SizedBox(height: 8),
-                          for (final _ProjectRef project in data.projects) ...[
-                            Builder(
-                              builder: (context) {
-                                final matched = data.accountants
-                                    .where((a) => a.projectId == project.id)
-                                    .toList();
-                                final hasAcc = matched.isNotEmpty;
-                                final accName = hasAcc
-                                    ? matched
-                                        .map((a) => a.name.isEmpty
-                                            ? a.username
-                                            : a.name)
-                                        .join('، ')
-                                    : 'بدون محاسب';
-
-                                return Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 4),
-                                  child: Row(
-                                    children: <Widget>[
-                                      Icon(
-                                        hasAcc
-                                            ? Icons.check_circle_outline
-                                            : Icons.person_add_outlined,
-                                        size: 18,
-                                        color: hasAcc
-                                            ? AppColors.success
-                                            : AppColors.warning,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: <Widget>[
-                                            Text(
-                                              project.label,
-                                              style: AppTextStyles.body
-                                                  .copyWith(
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                            Text(
-                                              accName,
-                                              style: AppTextStyles.small,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      TextButton.icon(
-                                        onPressed: () => _openAccountants(
-                                          initialRole:
-                                              AppRoles.projectAccountant,
-                                          project: project,
-                                          openAddOnStart: true,
-                                        ),
-                                        icon: const Icon(Icons.add, size: 16),
-                                        label: const Text('إنشاء محاسب'),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              },
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'أنت في وضع الإشراف: تراجع السندات والصندوق '
+                              'والقيود والموازنات وتدير حسابات المشاريع والإدارة المالية.',
+                              style: AppTextStyles.bodySecondary,
                             ),
-                          ],
+                          ),
                         ],
                       ),
                     ),
                   ],
-                  const SizedBox(height: 16),
-                  const AppSectionTitle(
-                    title: 'حسابات الإدارة المالية',
-                    subtitle:
-                        'مشتريات مركزية • المخازن • الحسابات والمراجعة',
-                    icon: Icons.account_tree_outlined,
-                  ),
-                  _buildFinancialDeptAccounts(data),
-                  const SizedBox(height: 8),
-                  AppCard(
-                    color: AppColors.info.withValues(alpha: 0.06),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+
+                  if (data.canEdit) ...<Widget>[
+                    const SizedBox(height: 20),
+                    const AppSectionTitle(
+                      title: 'إجراءات سريعة',
+                      icon: Icons.bolt_outlined,
+                    ),
+                    Row(
                       children: <Widget>[
-                        const Icon(
-                          Icons.visibility_outlined,
-                          color: AppColors.info,
+                        Expanded(
+                          child: AppButton(
+                            text: 'سند قبض',
+                            icon: Icons.south_west,
+                            onPressed: () =>
+                                _openVoucherForm(VoucherKind.receipt),
+                          ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: Text(
-                            'أنت في وضع الإشراف: تراجع السندات والصندوق '
-                            'والقيود والموازنات وتدير حسابات المشاريع والإدارة المالية.',
-                            style: AppTextStyles.bodySecondary,
+                          child: AppButton(
+                            text: 'سند صرف',
+                            icon: Icons.north_east,
+                            onPressed: () =>
+                                _openVoucherForm(VoucherKind.payment),
                           ),
                         ),
                       ],
                     ),
-                  ),
-                ],
+                  ],
 
-                if (data.canEdit) ...<Widget>[
                   const SizedBox(height: 20),
+
                   const AppSectionTitle(
-                    title: 'إجراءات سريعة',
-                    icon: Icons.bolt_outlined,
+                    title: 'العمليات المحاسبية',
+                    subtitle: 'كل ما هو مسؤول عنه المحاسب في الوحدة',
+                    icon: Icons.account_balance_wallet_outlined,
                   ),
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: AppButton(
-                          text: 'سند قبض',
-                          icon: Icons.south_west,
-                          onPressed: () =>
-                              _openVoucherForm(VoucherKind.receipt),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: AppButton(
-                          text: 'سند صرف',
-                          icon: Icons.north_east,
-                          onPressed: () =>
-                              _openVoucherForm(VoucherKind.payment),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
 
-                const SizedBox(height: 20),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final double width = constraints.maxWidth > 760
+                          ? (constraints.maxWidth - 30) / 3
+                          : (constraints.maxWidth - 10) / 2;
 
-                const AppSectionTitle(
-                  title: 'العمليات المحاسبية',
-                  subtitle: 'كل ما هو مسؤول عنه المحاسب في الوحدة',
-                  icon: Icons.account_balance_wallet_outlined,
-                ),
-
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final double width = constraints.maxWidth > 760
-                        ? (constraints.maxWidth - 30) / 3
-                        : (constraints.maxWidth - 10) / 2;
-
-                    final List<Widget> cards = <Widget>[
-                      AppManagementCard(
-                        title: VoucherKind.receipt.plural,
-                        subtitle:
-                            '${receipts.length} سند — ${formatMoney(sumVouchers(receipts, VoucherKind.receipt), decimals: 0)} ريال',
-                        icon: Icons.south_west,
-                        color: AppColors.success,
-                        onTap: () => _open(
-                          VouchersPage(
-                            kind: VoucherKind.receipt,
-                            canEdit: data.canEdit,
-                            scope: widget.scope,
-                          ),
-                        ),
-                      ),
-                      AppManagementCard(
-                        title: VoucherKind.payment.plural,
-                        subtitle:
-                            '${payments.length} سند — ${formatMoney(sumVouchers(payments, VoucherKind.payment), decimals: 0)} ريال',
-                        icon: Icons.north_east,
-                        color: AppColors.danger,
-                        onTap: () => _open(
-                          VouchersPage(
-                            kind: VoucherKind.payment,
-                            canEdit: data.canEdit,
-                            scope: widget.scope,
-                          ),
-                        ),
-                      ),
-                      AppManagementCard(
-                        title: 'الصندوق',
-                        subtitle:
-                            'الرصيد ${formatMoney(cashBalance, decimals: 0)} ريال',
-                        icon: Icons.account_balance_wallet,
-                        color: AppColors.primary,
-                        onTap: () => _open(
-                          CashBoxPage(
-                            canEdit: data.canEdit,
-                            scope: widget.scope,
-                          ),
-                        ),
-                      ),
-                      AppManagementCard(
-                        title: 'القيود اليومية',
-                        subtitle:
-                            '${entries.length} قيد — تشمل قيود السندات',
-                        icon: Icons.menu_book_outlined,
-                        color: AppColors.primaryDark,
-                        onTap: () => _open(
-                          JournalEntriesPage(
-                            canEdit: data.canEdit,
-                            scope: widget.scope,
-                          ),
-                        ),
-                      ),
-                      if (data.isFinanceManager || widget.scope.isScoped) ...<Widget>[
+                      final List<Widget> cards = <Widget>[
                         AppManagementCard(
-                          title: 'ميزانية المشاريع',
+                          title: VoucherKind.receipt.plural,
                           subtitle:
-                              'أصول وخصوم وإيرادات ومصروفات المشروع، '
-                              'وما يشمله كل قسم',
-                          icon: Icons.pie_chart_outline,
-                          color: AppColors.financialManager,
+                              '${receipts.length} سند — ${formatMoney(sumVouchers(receipts, VoucherKind.receipt), decimals: 0)} ريال',
+                          icon: Icons.south_west,
+                          color: AppColors.success,
                           onTap: () => _open(
-                            ProjectBudgetPage(
+                            VouchersPage(
+                              kind: VoucherKind.receipt,
+                              canEdit: data.canEdit,
+                              scope: widget.scope,
+                            ),
+                          ),
+                        ),
+                        AppManagementCard(
+                          title: VoucherKind.payment.plural,
+                          subtitle:
+                              '${payments.length} سند — ${formatMoney(sumVouchers(payments, VoucherKind.payment), decimals: 0)} ريال',
+                          icon: Icons.north_east,
+                          color: AppColors.danger,
+                          onTap: () => _open(
+                            VouchersPage(
+                              kind: VoucherKind.payment,
+                              canEdit: data.canEdit,
+                              scope: widget.scope,
+                            ),
+                          ),
+                        ),
+                        AppManagementCard(
+                          title: 'الصندوق',
+                          subtitle:
+                              'الرصيد ${formatMoney(cashBalance, decimals: 0)} ريال',
+                          icon: Icons.account_balance_wallet,
+                          color: AppColors.primary,
+                          onTap: () => _open(
+                            CashBoxPage(
+                              canEdit: data.canEdit,
+                              scope: widget.scope,
+                            ),
+                          ),
+                        ),
+                        AppManagementCard(
+                          title: 'القيود اليومية',
+                          subtitle:
+                              '${entries.length} قيد — تشمل قيود السندات',
+                          icon: Icons.menu_book_outlined,
+                          color: AppColors.primaryDark,
+                          onTap: () => _open(
+                            JournalEntriesPage(
+                              canEdit: data.canEdit,
+                              scope: widget.scope,
+                            ),
+                          ),
+                        ),
+                        if (data.isFinanceManager || widget.scope.isScoped) ...<Widget>[
+                          AppManagementCard(
+                            title: 'ميزانية المشاريع',
+                            subtitle:
+                                'أصول وخصوم وإيرادات ومصروفات المشروع، '
+                                'وما يشمله كل قسم',
+                            icon: Icons.pie_chart_outline,
+                            color: AppColors.financialManager,
+                            onTap: () => _open(
+                              ProjectBudgetPage(
+                                scope: widget.scope,
+                                canViewAllProjects: data.isFinanceManager,
+                              ),
+                            ),
+                          ),
+                          AppManagementCard(
+                            title: 'الموازنة التخطيطية للمشروع',
+                            subtitle:
+                                'الموازنة التقديرية للمشروع ومقارنتها '
+                                'بالمنصرف الفعلي',
+                            icon: Icons.assignment_outlined,
+                            color: AppColors.qualityCostManager,
+                            onTap: () => _open(
+                              ProjectPlanningBudgetPage(
+                                fixedProjectId: widget.scope.isScoped
+                                    ? widget.scope.projectId
+                                    : null,
+                                readOnly: !data.isFinanceManager,
+                              ),
+                            ),
+                          ),
+                        ],
+                        AppManagementCard(
+                          title: 'التقارير المالية',
+                          subtitle: 'ملخص الفترة والحركة حسب المشروع والميزان',
+                          icon: Icons.bar_chart,
+                          color: AppColors.info,
+                          onTap: () => _open(
+                            AccountingReportsPage(
                               scope: widget.scope,
                               canViewAllProjects: data.isFinanceManager,
                             ),
                           ),
                         ),
                         AppManagementCard(
-                          title: 'الموازنة التخطيطية للمشروع',
+                          title: 'دليل الحسابات',
                           subtitle:
-                              'الموازنة التقديرية للمشروع ومقارنتها '
-                              'بالمنصرف الفعلي',
-                          icon: Icons.assignment_outlined,
-                          color: AppColors.qualityCostManager,
+                              '${financeChartOfAccounts.length} حسابًا معتمدًا',
+                          icon: Icons.account_tree_outlined,
+                          color: AppColors.warning,
+                          onTap: () => _open(const ChartOfAccountsPage()),
+                        ),
+                      ];
+
+                      return Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: cards
+                            .map(
+                              (card) => SizedBox(width: width, child: card),
+                            )
+                            .toList(),
+                      );
+                    },
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  AppSectionTitle(
+                    title: 'آخر السندات',
+                    subtitle: vouchers.isEmpty
+                        ? 'لم تُسجَّل سندات بعد'
+                        : 'أحدث ${vouchers.length < 5 ? vouchers.length : 5} سند',
+                    icon: Icons.history,
+                  ),
+
+                  if (vouchers.isEmpty)
+                    AppCard(
+                      child: AccountingEmptyState(
+                        title: 'لا توجد سندات بعد',
+                        message: data.isFinanceManager
+                            ? 'أنشئ حساب المحاسب وحدد له مشروعه ليبدأ '
+                                'بتسجيل سندات القبض والصرف.'
+                            : 'ابدأ بتسجيل سند قبض أو صرف؛ سيُرحَّل تلقائيًا '
+                                'إلى القيود اليومية.',
+                        icon: Icons.receipt_long_outlined,
+                        actionText: data.canEdit ? 'سند قبض جديد' : null,
+                        onAction: data.canEdit
+                            ? () => _openVoucherForm(VoucherKind.receipt)
+                            : null,
+                      ),
+                    )
+                  else
+                    for (final Voucher voucher in vouchers.take(5))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: AppCard(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
                           onTap: () => _open(
-                            ProjectPlanningBudgetPage(
-                              fixedProjectId: widget.scope.isScoped
-                                  ? widget.scope.projectId
-                                  : null,
-                              readOnly: !data.isFinanceManager,
+                            VouchersPage(
+                              kind: voucher.kind,
+                              canEdit: data.canEdit,
+                              scope: widget.scope,
                             ),
                           ),
-                        ),
-                      ],
-                      AppManagementCard(
-                        title: 'التقارير المالية',
-                        subtitle: 'ملخص الفترة والحركة حسب المشروع والميزان',
-                        icon: Icons.bar_chart,
-                        color: AppColors.info,
-                        onTap: () => _open(
-                          AccountingReportsPage(
-                            scope: widget.scope,
-                            canViewAllProjects: data.isFinanceManager,
-                          ),
-                        ),
-                      ),
-                      AppManagementCard(
-                        title: 'دليل الحسابات',
-                        subtitle:
-                            '${financeChartOfAccounts.length} حسابًا معتمدًا',
-                        icon: Icons.account_tree_outlined,
-                        color: AppColors.warning,
-                        onTap: () => _open(const ChartOfAccountsPage()),
-                      ),
-                    ];
-
-                    return Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: cards
-                          .map(
-                            (card) => SizedBox(width: width, child: card),
-                          )
-                          .toList(),
-                    );
-                  },
-                ),
-
-                const SizedBox(height: 20),
-
-                AppSectionTitle(
-                  title: 'آخر السندات',
-                  subtitle: vouchers.isEmpty
-                      ? 'لم تُسجَّل سندات بعد'
-                      : 'أحدث ${vouchers.length < 5 ? vouchers.length : 5} سند',
-                  icon: Icons.history,
-                ),
-
-                if (vouchers.isEmpty)
-                  AppCard(
-                    child: AccountingEmptyState(
-                      title: 'لا توجد سندات بعد',
-                      message: data.isFinanceManager
-                          ? 'أنشئ حساب المحاسب وحدد له مشروعه ليبدأ '
-                              'بتسجيل سندات القبض والصرف.'
-                          : 'ابدأ بتسجيل سند قبض أو صرف؛ سيُرحَّل تلقائيًا '
-                              'إلى القيود اليومية.',
-                      icon: Icons.receipt_long_outlined,
-                      actionText: data.canEdit ? 'سند قبض جديد' : null,
-                      onAction: data.canEdit
-                          ? () => _openVoucherForm(VoucherKind.receipt)
-                          : null,
-                    ),
-                  )
-                else
-                  for (final Voucher voucher in vouchers.take(5))
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: AppCard(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        onTap: () => _open(
-                          VouchersPage(
-                            kind: voucher.kind,
-                            canEdit: data.canEdit,
-                            scope: widget.scope,
-                          ),
-                        ),
-                        child: Row(
-                          children: <Widget>[
-                            Icon(
-                              voucherKindIcon(voucher.kind),
-                              color: voucherKindColor(voucher.kind),
-                              size: 20,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: <Widget>[
-                                  Text(
-                                    '${voucher.number} — ${voucher.partyName}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTextStyles.body.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                  Text(
-                                    '${formatDate(voucher.date)}  •  '
-                                    '${voucher.method.shortLabel}',
-                                    style: AppTextStyles.small,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Text(
-                              formatMoney(voucher.amount, decimals: 0),
-                              style: AppTextStyles.cardTitle.copyWith(
-                                fontSize: 14,
+                          child: Row(
+                            children: <Widget>[
+                              Icon(
+                                voucherKindIcon(voucher.kind),
                                 color: voucherKindColor(voucher.kind),
+                                size: 20,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    Text(
+                                      '${voucher.number} — ${voucher.partyName}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTextStyles.body.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${formatDate(voucher.date)}  •  '
+                                      '${voucher.method.shortLabel}',
+                                      style: AppTextStyles.small,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                formatMoney(voucher.amount, decimals: 0),
+                                style: AppTextStyles.cardTitle.copyWith(
+                                  fontSize: 14,
+                                  color: voucherKindColor(voucher.kind),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-              ],
+                ],
+              ),
             ),
           );
         },

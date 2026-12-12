@@ -2,7 +2,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/services/equipment_service.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/utils/equipment_calculations.dart';
+import '../../core/widgets/app_widgets.dart';
 import 'movement_widgets.dart';
 
 // ============================================================
@@ -125,175 +127,178 @@ class _EquipmentFilePageState extends State<EquipmentFilePage> {
                               maintenanceDocs.map((d) => d.data()).toList(),
                         );
 
-                        return ListView(
-                          padding:
-                              const EdgeInsets.fromLTRB(12, 12, 12, 32),
-                          children: <Widget>[
-                            _header(equipment),
-                            const MovementSectionTitle(
-                              title: 'الديزل والعمل (إدارة الديزل)',
-                              icon: Icons.local_gas_station_outlined,
-                            ),
-                            MovementStatGrid(
-                              stats: <MovementStat>[
-                                MovementStat(
-                                  label: 'إجمالي الديزل (لتر)',
-                                  value: fmtNum(totals.totalLiters),
-                                  icon: Icons.local_gas_station_outlined,
-                                  color: Colors.deepOrange,
-                                ),
-                                MovementStat(
-                                  label: 'تكلفة الديزل',
-                                  value: fmtMoney(totals.totalFuelCost),
-                                  icon: Icons.payments_outlined,
-                                  color: Colors.green,
-                                ),
-                                MovementStat(
-                                  label: 'وحدات العمل المنفذة'
-                                      '${equipment.workUnit.isEmpty ? '' : ' (${equipment.workUnit})'}',
-                                  value: fmtNum(totals.totalWorkUnits),
-                                  icon: Icons.speed_outlined,
-                                  color: Colors.blue,
-                                ),
-                                MovementStat(
-                                  label: 'تكلفة الديزل / وحدة عمل',
-                                  value:
-                                      fmtMoney(totals.dieselCostPerWorkUnit),
-                                  icon: Icons.functions_outlined,
-                                  color: Colors.blueGrey,
-                                ),
-                              ],
-                            ),
-                            const MovementSectionTitle(
-                              title: 'الورشة والصيانة (الأعطال والتواير والقطع)',
-                              icon: Icons.handyman_outlined,
-                            ),
-                            MovementStatGrid(
-                              stats: <MovementStat>[
-                                MovementStat(
-                                  label: 'إجمالي الصيانة',
-                                  value:
-                                      fmtMoney(totals.totalMaintenanceCost),
-                                  icon: Icons.handyman_outlined,
-                                  color: Colors.indigo,
-                                ),
-                                MovementStat(
-                                  label: 'الأعطال: ${totals.breakdownCount} '
-                                      '(مفتوحة ${totals.openBreakdownCount})',
-                                  value: fmtMoney(totals.breakdownCost),
-                                  icon: Icons.report_problem_outlined,
-                                  color: Colors.red,
-                                ),
-                                MovementStat(
-                                  label: 'بدلات التواير',
-                                  value: fmtMoney(totals.tiresCost),
-                                  icon: Icons.tire_repair,
-                                  color: Colors.blueGrey,
-                                ),
-                                MovementStat(
-                                  label: 'قطع الغيار',
-                                  value: fmtMoney(totals.partsCost),
-                                  icon: Icons.settings_outlined,
-                                  color: Colors.deepPurple,
-                                ),
-                                MovementStat(
-                                  label: 'صيانة أخرى',
-                                  value: fmtMoney(totals.serviceCost),
-                                  icon: Icons.build_outlined,
-                                  color: Colors.teal,
-                                ),
-                                MovementStat(
-                                  label: 'ساعات التوقف',
-                                  value: fmtNum(totals.totalDowntimeHours),
-                                  icon: Icons.timer_off_outlined,
-                                  color: Colors.brown,
-                                ),
-                                MovementStat(
-                                  label: 'إجمالي التشغيل (ديزل + صيانة)',
-                                  value: fmtMoney(totals.totalOperatingCost),
-                                  icon: Icons.account_balance_wallet_outlined,
-                                  color: Colors.green.shade800,
-                                ),
-                              ],
-                            ),
-                            const MovementSectionTitle(
-                              title: 'الإهلاك وبدل الأعطال المحتسب',
-                              icon: Icons.calculate_outlined,
-                            ),
-                            _depreciationCard(equipment, totals),
-                            const MovementSectionTitle(
-                              title: 'سجل صرف الديزل',
-                              icon: Icons.receipt_long_outlined,
-                            ),
-                            if (dieselDocs.isEmpty)
-                              const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 12),
-                                child: Text(
-                                  'لا يوجد صرف ديزل مسجل لهذه المعدة بعد. '
-                                  'يُسجَّل من إدارة الديزل — نافذة '
-                                  '«استهلاك المعدات».',
-                                ),
-                              )
-                            else ...<Widget>[
-                              ...dieselDocs
-                                  .take(_maxShown)
-                                  .map(_dieselRow),
-                              if (dieselDocs.length > _maxShown)
-                                Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 6),
-                                  child: Text(
-                                    'يُعرض أحدث $_maxShown سجلًا من أصل '
-                                    '${dieselDocs.length}.',
-                                    style: const TextStyle(
-                                        color: Colors.black54),
+                        return AppContentFrame(
+                          maxWidth: 1200,
+                          child: ListView(
+                            padding:
+                                const EdgeInsets.fromLTRB(16, 16, 16, 32),
+                            children: <Widget>[
+                              _header(equipment),
+                              const MovementSectionTitle(
+                                title: 'الديزل والعمل (إدارة الديزل)',
+                                icon: Icons.local_gas_station_outlined,
+                              ),
+                              MovementStatGrid(
+                                stats: <MovementStat>[
+                                  MovementStat(
+                                    label: 'إجمالي الديزل (لتر)',
+                                    value: fmtNum(totals.totalLiters),
+                                    icon: Icons.local_gas_station_outlined,
+                                    color: AppColors.secondaryDark,
                                   ),
-                                ),
-                            ],
-                            const MovementSectionTitle(
-                              title: 'سجل الورشة: الأعطال والتواير والقطع',
-                              icon: Icons.handyman_outlined,
-                            ),
-                            if (maintenanceDocs.isEmpty)
-                              const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 12),
-                                child: Text(
-                                  'لا توجد أعطال أو صيانة مسجلة لهذه '
-                                  'المعدة بعد. تُسجَّل من إدارة الورشة '
-                                  'والصيانة.',
-                                ),
-                              )
-                            else ...<Widget>[
-                              ...maintenanceDocs
-                                  .take(_maxShown)
-                                  .map(_maintenanceRow),
-                              if (maintenanceDocs.length > _maxShown)
-                                Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 6),
-                                  child: Text(
-                                    'يُعرض أحدث $_maxShown سجلًا من أصل '
-                                    '${maintenanceDocs.length}.',
-                                    style: const TextStyle(
-                                        color: Colors.black54),
+                                  MovementStat(
+                                    label: 'تكلفة الديزل',
+                                    value: fmtMoney(totals.totalFuelCost),
+                                    icon: Icons.payments_outlined,
+                                    color: AppColors.success,
                                   ),
-                                ),
+                                  MovementStat(
+                                    label: 'وحدات العمل المنفذة'
+                                        '${equipment.workUnit.isEmpty ? '' : ' (${equipment.workUnit})'}',
+                                    value: fmtNum(totals.totalWorkUnits),
+                                    icon: Icons.speed_outlined,
+                                    color: AppColors.info,
+                                  ),
+                                  MovementStat(
+                                    label: 'تكلفة الديزل / وحدة عمل',
+                                    value:
+                                        fmtMoney(totals.dieselCostPerWorkUnit),
+                                    icon: Icons.functions_outlined,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ],
+                              ),
+                              const MovementSectionTitle(
+                                title: 'الورشة والصيانة (الأعطال والتواير والقطع)',
+                                icon: Icons.handyman_outlined,
+                              ),
+                              MovementStatGrid(
+                                stats: <MovementStat>[
+                                  MovementStat(
+                                    label: 'إجمالي الصيانة',
+                                    value:
+                                        fmtMoney(totals.totalMaintenanceCost),
+                                    icon: Icons.handyman_outlined,
+                                    color: AppColors.admin,
+                                  ),
+                                  MovementStat(
+                                    label: 'الأعطال: ${totals.breakdownCount} '
+                                        '(مفتوحة ${totals.openBreakdownCount})',
+                                    value: fmtMoney(totals.breakdownCost),
+                                    icon: Icons.report_problem_outlined,
+                                    color: AppColors.danger,
+                                  ),
+                                  MovementStat(
+                                    label: 'بدلات التواير',
+                                    value: fmtMoney(totals.tiresCost),
+                                    icon: Icons.tire_repair,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                  MovementStat(
+                                    label: 'قطع الغيار',
+                                    value: fmtMoney(totals.partsCost),
+                                    icon: Icons.settings_outlined,
+                                    color: AppColors.time,
+                                  ),
+                                  MovementStat(
+                                    label: 'صيانة أخرى',
+                                    value: fmtMoney(totals.serviceCost),
+                                    icon: Icons.build_outlined,
+                                    color: AppColors.accent,
+                                  ),
+                                  MovementStat(
+                                    label: 'ساعات التوقف',
+                                    value: fmtNum(totals.totalDowntimeHours),
+                                    icon: Icons.timer_off_outlined,
+                                    color: AppColors.warehouses,
+                                  ),
+                                  MovementStat(
+                                    label: 'إجمالي التشغيل (ديزل + صيانة)',
+                                    value: fmtMoney(totals.totalOperatingCost),
+                                    icon: Icons.account_balance_wallet_outlined,
+                                    color: AppColors.success,
+                                  ),
+                                ],
+                              ),
+                              const MovementSectionTitle(
+                                title: 'الإهلاك وبدل الأعطال المحتسب',
+                                icon: Icons.calculate_outlined,
+                              ),
+                              _depreciationCard(equipment, totals),
+                              const MovementSectionTitle(
+                                title: 'سجل صرف الديزل',
+                                icon: Icons.receipt_long_outlined,
+                              ),
+                              if (dieselDocs.isEmpty)
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 12),
+                                  child: Text(
+                                    'لا يوجد صرف ديزل مسجل لهذه المعدة بعد. '
+                                    'يُسجَّل من إدارة الديزل — نافذة '
+                                    '«استهلاك المعدات».',
+                                  ),
+                                )
+                              else ...<Widget>[
+                                ...dieselDocs
+                                    .take(_maxShown)
+                                    .map(_dieselRow),
+                                if (dieselDocs.length > _maxShown)
+                                  Padding(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 6),
+                                    child: Text(
+                                      'يُعرض أحدث $_maxShown سجلًا من أصل '
+                                      '${dieselDocs.length}.',
+                                      style: const TextStyle(
+                                          color: AppColors.textSecondary),
+                                    ),
+                                  ),
+                              ],
+                              const MovementSectionTitle(
+                                title: 'سجل الورشة: الأعطال والتواير والقطع',
+                                icon: Icons.handyman_outlined,
+                              ),
+                              if (maintenanceDocs.isEmpty)
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 12),
+                                  child: Text(
+                                    'لا توجد أعطال أو صيانة مسجلة لهذه '
+                                    'المعدة بعد. تُسجَّل من إدارة الورشة '
+                                    'والصيانة.',
+                                  ),
+                                )
+                              else ...<Widget>[
+                                ...maintenanceDocs
+                                    .take(_maxShown)
+                                    .map(_maintenanceRow),
+                                if (maintenanceDocs.length > _maxShown)
+                                  Padding(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 6),
+                                    child: Text(
+                                      'يُعرض أحدث $_maxShown سجلًا من أصل '
+                                      '${maintenanceDocs.length}.',
+                                      style: const TextStyle(
+                                          color: AppColors.textSecondary),
+                                    ),
+                                  ),
+                              ],
+                              const MovementSectionTitle(
+                                title: 'سجل التنقلات بين المشاريع',
+                                icon: Icons.swap_horiz_outlined,
+                              ),
+                              if (assignmentDocs.isEmpty)
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 12),
+                                  child: Text(
+                                    'لا توجد تنقلات مسجلة. ينقلها مدير '
+                                    'الحركة من لوحة إدارة الحركة.',
+                                  ),
+                                )
+                              else
+                                ...assignmentDocs.map(_assignmentRow),
                             ],
-                            const MovementSectionTitle(
-                              title: 'سجل التنقلات بين المشاريع',
-                              icon: Icons.swap_horiz_outlined,
-                            ),
-                            if (assignmentDocs.isEmpty)
-                              const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 12),
-                                child: Text(
-                                  'لا توجد تنقلات مسجلة. ينقلها مدير '
-                                  'الحركة من لوحة إدارة الحركة.',
-                                ),
-                              )
-                            else
-                              ...assignmentDocs.map(_assignmentRow),
-                          ],
+                          ),
                         );
                       },
                     );
@@ -498,7 +503,7 @@ class _EquipmentFilePageState extends State<EquipmentFilePage> {
               'قارن بدل الأعطال المحتسب بتكلفة الصيانة الفعلية: '
               'الفعلية الأعلى باستمرار تعني أن المعدة تكلّف أكثر '
               'مما خُصص لمواجهة أعطالها.',
-              style: TextStyle(fontSize: 12, color: Colors.black54),
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
             ),
           ],
         ),
@@ -570,7 +575,7 @@ class _EquipmentFilePageState extends State<EquipmentFilePage> {
       margin: const EdgeInsets.symmetric(vertical: 4),
       child: ListTile(
         dense: true,
-        leading: Icon(icon, color: isOpen ? Colors.red : null),
+        leading: Icon(icon, color: isOpen ? AppColors.danger : null),
         title: Text(
           '${MaintenanceTypes.label(type)}'
           '${partName.isEmpty ? '' : ': $partName'}'

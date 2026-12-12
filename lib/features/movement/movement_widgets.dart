@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../core/services/equipment_service.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/equipment_calculations.dart';
+import '../../core/widgets/app_widgets.dart';
 
 // ============================================================
 // أدوات مشتركة بين شاشات الحركة والديزل والورشة
@@ -61,13 +64,11 @@ void showMovementMessage(
   String message, {
   bool error = false,
 }) {
-  if (!context.mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(message),
-      backgroundColor: error ? Colors.red : Colors.green,
-    ),
-  );
+  if (error) {
+    AppWidgets.showError(context, message);
+  } else {
+    AppWidgets.showSuccess(context, message);
+  }
 }
 
 /// حوار تأكيد (حذف/إنهاء) يعيد true عند التأكيد.
@@ -92,7 +93,7 @@ Future<bool> confirmMovementAction(
           ),
           FilledButton(
             style: danger
-                ? FilledButton.styleFrom(backgroundColor: Colors.red)
+                ? FilledButton.styleFrom(backgroundColor: AppColors.danger)
                 : null,
             onPressed: () => Navigator.pop(dialogContext, true),
             child: Text(confirmLabel),
@@ -131,7 +132,6 @@ Widget movementTextField({
       decoration: InputDecoration(
         labelText: required ? '$label *' : label,
         hintText: hint,
-        border: const OutlineInputBorder(),
         isDense: true,
       ),
       onChanged: onChanged,
@@ -180,7 +180,6 @@ class MovementDateField extends StatelessWidget {
         child: InputDecorator(
           decoration: InputDecoration(
             labelText: label,
-            border: const OutlineInputBorder(),
             isDense: true,
             suffixIcon: const Icon(Icons.calendar_today_outlined),
           ),
@@ -227,7 +226,7 @@ class EquipmentDropdown extends StatelessWidget {
             label,
             const Text(
               'تعذر تحميل المعدات',
-              style: TextStyle(color: Colors.red),
+              style: const TextStyle(color: AppColors.danger),
             ),
           );
         }
@@ -252,7 +251,6 @@ class EquipmentDropdown extends StatelessWidget {
             isExpanded: true,
             decoration: InputDecoration(
               labelText: '$label *',
-              border: const OutlineInputBorder(),
               isDense: true,
               prefixIcon: const Icon(Icons.precision_manufacturing_outlined),
             ),
@@ -291,7 +289,6 @@ class EquipmentDropdown extends StatelessWidget {
       child: InputDecorator(
         decoration: InputDecoration(
           labelText: label,
-          border: const OutlineInputBorder(),
           isDense: true,
         ),
         child: child,
@@ -333,7 +330,6 @@ class ProjectDropdown extends StatelessWidget {
             child: InputDecorator(
               decoration: InputDecoration(
                 labelText: label,
-                border: const OutlineInputBorder(),
                 isDense: true,
               ),
               child: const Text('جاري تحميل المشاريع...'),
@@ -356,7 +352,6 @@ class ProjectDropdown extends StatelessWidget {
             isExpanded: true,
             decoration: InputDecoration(
               labelText: isRequired ? '$label *' : label,
-              border: const OutlineInputBorder(),
               isDense: true,
               prefixIcon: const Icon(Icons.apartment_outlined),
             ),
@@ -409,19 +404,19 @@ class ConditionChip extends StatelessWidget {
     final Color color;
     switch (condition) {
       case 'معطلة':
-        color = Colors.red;
+        color = AppColors.danger;
         break;
       case 'تحتاج صيانة':
-        color = Colors.orange;
+        color = AppColors.warning;
         break;
       case 'متوسطة':
-        color = Colors.amber.shade800;
+        color = AppColors.secondaryDark;
         break;
       case 'جيدة':
-        color = Colors.green;
+        color = AppColors.success;
         break;
       default:
-        color = Colors.grey;
+        color = AppColors.textSecondary;
     }
     return Chip(
       label: Text(
@@ -468,8 +463,7 @@ class MovementStat extends StatelessWidget {
             Text(
               value,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
+              style: AppTextStyles.statisticNumber.copyWith(
                 fontSize: 15,
                 color: effective,
               ),
@@ -478,7 +472,7 @@ class MovementStat extends StatelessWidget {
             Text(
               label,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, color: Colors.black54),
+              style: AppTextStyles.small,
             ),
           ],
         ),
@@ -495,18 +489,10 @@ class MovementStatGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final double width =
-            constraints.maxWidth > 520 ? (constraints.maxWidth - 24) / 4 : (constraints.maxWidth - 8) / 2;
-        return Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: stats
-              .map((MovementStat s) => SizedBox(width: width, child: s))
-              .toList(),
-        );
-      },
+    return AppResponsiveGrid(
+      minItemWidth: 150,
+      spacing: 8,
+      children: stats,
     );
   }
 }
@@ -524,24 +510,9 @@ class MovementInfoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          SizedBox(
-            width: 150,
-            child: Text(
-              label,
-              style: const TextStyle(
-                color: Colors.black54,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          Expanded(child: Text(value.isEmpty ? '—' : value)),
-        ],
-      ),
+    return AppInfoRow(
+      label: label,
+      value: value.isEmpty ? '—' : value,
     );
   }
 }
@@ -560,12 +531,14 @@ class MovementSectionTitle extends StatelessWidget {
       child: Row(
         children: <Widget>[
           if (icon != null) ...<Widget>[
-            Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
-            const SizedBox(width: 6),
+            Icon(icon, size: 20, color: AppColors.primary),
+            const SizedBox(width: 8),
           ],
-          Text(
-            title,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          Expanded(
+            child: Text(
+              title,
+              style: AppTextStyles.sectionTitle,
+            ),
           ),
         ],
       ),
@@ -594,16 +567,20 @@ class MovementEmpty extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Icon(icon, size: 52, color: Colors.grey),
+            Icon(icon, size: 52, color: AppColors.textLight),
             const SizedBox(height: 12),
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontWeight: FontWeight.bold),
+              style: AppTextStyles.cardTitle,
             ),
             if (hint != null) ...<Widget>[
               const SizedBox(height: 6),
-              Text(hint!, textAlign: TextAlign.center),
+              Text(
+                hint!,
+                textAlign: TextAlign.center,
+                style: AppTextStyles.bodySecondary,
+              ),
             ],
           ],
         ),

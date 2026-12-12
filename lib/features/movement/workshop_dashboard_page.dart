@@ -3,7 +3,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/services/equipment_service.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/utils/equipment_calculations.dart';
+import '../../core/widgets/app_widgets.dart';
 import 'equipment_file_page.dart';
 import 'movement_widgets.dart';
 
@@ -71,13 +73,13 @@ class _WorkshopDashboardPageState extends State<WorkshopDashboardPage> {
   Color _typeColor(String type) {
     switch (type) {
       case MaintenanceTypes.breakdown:
-        return Colors.red;
+        return AppColors.danger;
       case MaintenanceTypes.tire:
-        return Colors.blueGrey;
+        return AppColors.info;
       case MaintenanceTypes.part:
-        return Colors.indigo;
+        return AppColors.primary;
       default:
-        return Colors.teal;
+        return AppColors.accent;
     }
   }
 
@@ -102,129 +104,132 @@ class _WorkshopDashboardPageState extends State<WorkshopDashboardPage> {
           icon: const Icon(Icons.add),
           label: const Text('تسجيل عطل / صيانة'),
         ),
-        body: Column(
-          children: <Widget>[
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: Row(
-                children: <Widget>[
-                  _chip('all', 'الكل'),
-                  _chip('open', 'أعطال مفتوحة'),
-                  _chip(MaintenanceTypes.breakdown, 'الأعطال'),
-                  _chip(MaintenanceTypes.tire, 'بدلات التواير'),
-                  _chip(MaintenanceTypes.part, 'قطع الغيار'),
-                  _chip(MaintenanceTypes.service, 'صيانة دورية'),
-                ],
+        body: AppContentFrame(
+          maxWidth: 1280,
+          child: Column(
+            children: <Widget>[
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Row(
+                  children: <Widget>[
+                    _chip('all', 'الكل'),
+                    _chip('open', 'أعطال مفتوحة'),
+                    _chip(MaintenanceTypes.breakdown, 'الأعطال'),
+                    _chip(MaintenanceTypes.tire, 'بدلات التواير'),
+                    _chip(MaintenanceTypes.part, 'قطع الغيار'),
+                    _chip(MaintenanceTypes.service, 'صيانة دورية'),
+                  ],
+                ),
               ),
-            ),
-            Expanded(
-              child: StreamBuilder<
-                  List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
-                stream: _service.maintenanceLogsStream(),
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(
-                          'تعذر تحميل سجلات الورشة.\n${snapshot.error}',
-                          textAlign: TextAlign.center,
+              Expanded(
+                child: StreamBuilder<
+                    List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+                  stream: _service.maintenanceLogsStream(),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            'تعذر تحميل سجلات الورشة.\n${snapshot.error}',
+                            textAlign: TextAlign.center,
+                          ),
                         ),
-                      ),
-                    );
-                  }
-                  if (snapshot.connectionState == ConnectionState.waiting &&
-                      !snapshot.hasData) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
+                      );
+                    }
+                    if (snapshot.connectionState == ConnectionState.waiting &&
+                        !snapshot.hasData) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
 
-                  final List<QueryDocumentSnapshot<Map<String, dynamic>>>
-                      all = snapshot.data ??
-                          <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+                    final List<QueryDocumentSnapshot<Map<String, dynamic>>>
+                        all = snapshot.data ??
+                            <QueryDocumentSnapshot<Map<String, dynamic>>>[];
 
-                  int openCount = 0;
-                  double breakdownCost = 0;
-                  double totalCost = 0;
-                  for (final doc in all) {
-                    final Map<String, dynamic> d = doc.data();
-                    final double cost = EquipmentCalc.numOf(d['totalCost']);
-                    totalCost += cost;
-                    if ((d['type'] ?? '').toString() ==
-                        MaintenanceTypes.breakdown) {
-                      breakdownCost += cost;
-                      if ((d['status'] ?? '').toString() ==
-                          MaintenanceTypes.statusOpen) {
-                        openCount++;
+                    int openCount = 0;
+                    double breakdownCost = 0;
+                    double totalCost = 0;
+                    for (final doc in all) {
+                      final Map<String, dynamic> d = doc.data();
+                      final double cost = EquipmentCalc.numOf(d['totalCost']);
+                      totalCost += cost;
+                      if ((d['type'] ?? '').toString() ==
+                          MaintenanceTypes.breakdown) {
+                        breakdownCost += cost;
+                        if ((d['status'] ?? '').toString() ==
+                            MaintenanceTypes.statusOpen) {
+                          openCount++;
+                        }
                       }
                     }
-                  }
 
-                  final docs = all.where((doc) {
-                    final Map<String, dynamic> d = doc.data();
-                    if (_filter == 'all') return true;
-                    if (_filter == 'open') {
-                      return (d['type'] ?? '').toString() ==
-                              MaintenanceTypes.breakdown &&
-                          (d['status'] ?? '').toString() ==
-                              MaintenanceTypes.statusOpen;
-                    }
-                    return (d['type'] ?? '').toString() == _filter;
-                  }).toList();
+                    final docs = all.where((doc) {
+                      final Map<String, dynamic> d = doc.data();
+                      if (_filter == 'all') return true;
+                      if (_filter == 'open') {
+                        return (d['type'] ?? '').toString() ==
+                                MaintenanceTypes.breakdown &&
+                            (d['status'] ?? '').toString() ==
+                                MaintenanceTypes.statusOpen;
+                      }
+                      return (d['type'] ?? '').toString() == _filter;
+                    }).toList();
 
-                  return ListView(
-                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 96),
-                    children: <Widget>[
-                      MovementStatGrid(
-                        stats: <MovementStat>[
-                          MovementStat(
-                            label: 'سجلات الورشة',
-                            value: '${all.length}',
-                            icon: Icons.handyman_outlined,
-                          ),
-                          MovementStat(
-                            label: 'أعطال قيد الإصلاح',
-                            value: '$openCount',
-                            icon: Icons.report_problem_outlined,
-                            color: Colors.red,
-                          ),
-                          MovementStat(
-                            label: 'تكلفة الأعطال',
-                            value: fmtMoney(breakdownCost),
-                            icon: Icons.build_circle_outlined,
-                            color: Colors.deepOrange,
-                          ),
-                          MovementStat(
-                            label: 'إجمالي الصيانة',
-                            value: fmtMoney(totalCost),
-                            icon: Icons.payments_outlined,
-                            color: Colors.green,
-                          ),
-                        ],
-                      ),
-                      const MovementSectionTitle(
-                        title: 'الأعطال والتواير والقطع والصيانة',
-                        icon: Icons.list_alt_outlined,
-                      ),
-                      if (docs.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 24),
-                          child: MovementEmpty(
-                            icon: Icons.handyman_outlined,
-                            message: 'لا توجد سجلات ورشة مطابقة',
-                            hint: 'اضغط «تسجيل عطل / صيانة» واختر المعدة '
-                                'بكودها — وسيُضاف العطل أو التاير أو '
-                                'القطعة إلى ملفها مباشرة.',
-                          ),
-                        )
-                      else
-                        ...docs.map(_maintenanceCard),
-                    ],
-                  );
-                },
+                    return ListView(
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 96),
+                      children: <Widget>[
+                        MovementStatGrid(
+                          stats: <MovementStat>[
+                            MovementStat(
+                              label: 'سجلات الورشة',
+                              value: '${all.length}',
+                              icon: Icons.handyman_outlined,
+                            ),
+                            MovementStat(
+                              label: 'أعطال قيد الإصلاح',
+                              value: '$openCount',
+                              icon: Icons.report_problem_outlined,
+                              color: AppColors.danger,
+                            ),
+                            MovementStat(
+                              label: 'تكلفة الأعطال',
+                              value: fmtMoney(breakdownCost),
+                              icon: Icons.build_circle_outlined,
+                              color: AppColors.secondaryDark,
+                            ),
+                            MovementStat(
+                              label: 'إجمالي الصيانة',
+                              value: fmtMoney(totalCost),
+                              icon: Icons.payments_outlined,
+                              color: AppColors.success,
+                            ),
+                          ],
+                        ),
+                        const MovementSectionTitle(
+                          title: 'الأعطال والتواير والقطع والصيانة',
+                          icon: Icons.list_alt_outlined,
+                        ),
+                        if (docs.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 24),
+                            child: MovementEmpty(
+                              icon: Icons.handyman_outlined,
+                              message: 'لا توجد سجلات ورشة مطابقة',
+                              hint: 'اضغط «تسجيل عطل / صيانة» واختر المعدة '
+                                  'بكودها — وسيُضاف العطل أو التاير أو '
+                                  'القطعة إلى ملفها مباشرة.',
+                            ),
+                          )
+                        else
+                          ...docs.map(_maintenanceCard),
+                      ],
+                    );
+                  },
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -300,10 +305,10 @@ class _WorkshopDashboardPageState extends State<WorkshopDashboardPage> {
                       : 'منجز',
                   style: TextStyle(
                     fontSize: 12,
-                    color: isOpen ? Colors.red : Colors.green,
+                    color: isOpen ? AppColors.danger : AppColors.success,
                   ),
                 ),
-                backgroundColor: (isOpen ? Colors.red : Colors.green)
+                backgroundColor: (isOpen ? AppColors.danger : AppColors.success)
                     .withValues(alpha: 0.08),
                 visualDensity: VisualDensity.compact,
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -436,7 +441,6 @@ class _WorkshopDashboardPageState extends State<WorkshopDashboardPage> {
                               isExpanded: true,
                               decoration: const InputDecoration(
                                 labelText: 'نوع التسجيل *',
-                                border: OutlineInputBorder(),
                                 isDense: true,
                               ),
                               items: MaintenanceTypes.all
