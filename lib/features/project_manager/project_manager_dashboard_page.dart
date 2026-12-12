@@ -231,17 +231,25 @@ class ProjectManagerDashboardPage extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 65,
-                height: 65,
+                width: 68,
+                height: 68,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(15),
-                  color: AppColors.primary.withValues(
-                    alpha: 0.10,
+                  borderRadius: BorderRadius.circular(20),
+                  gradient: LinearGradient(
+                    begin: Alignment.topRight,
+                    end: Alignment.bottomLeft,
+                    colors: [
+                      AppColors.primary.withValues(alpha: 0.14),
+                      AppColors.accent.withValues(alpha: 0.08),
+                    ],
+                  ),
+                  border: Border.all(
+                    color: AppColors.primary.withValues(alpha: 0.08),
                   ),
                 ),
                 child: const Icon(
-                  Icons.business,
-                  size: 35,
+                  Icons.business_rounded,
+                  size: 32,
                   color: AppColors.primary,
                 ),
               ),
@@ -642,8 +650,8 @@ class ProjectManagerDashboardPage extends StatelessWidget {
               );
             },
             child: SingleChildScrollView(
-              physics:
-                  const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+              physics: const AlwaysScrollableScrollPhysics(),
               child: Column(
                 crossAxisAlignment:
                     CrossAxisAlignment.stretch,
@@ -692,12 +700,14 @@ class ProjectManagerDashboardPage extends StatelessWidget {
 
                   AppSpacing.verticalMd,
 
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: SizedBox(
-                      width: 300,
-                      child: _buildItemsStatisticCard(
-                        context,
+                  LayoutBuilder(
+                    builder: (context, constraints) => Align(
+                      alignment: Alignment.centerRight,
+                      child: SizedBox(
+                        width: constraints.maxWidth < 300
+                            ? constraints.maxWidth
+                            : 300,
+                        child: _buildItemsStatisticCard(context),
                       ),
                     ),
                   ),

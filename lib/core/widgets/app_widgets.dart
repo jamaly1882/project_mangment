@@ -378,19 +378,26 @@ class AppPageHeader extends StatelessWidget {
           children: [
             if (icon != null) ...[
               Container(
-                width: 50,
-                height: 50,
+                width: 52,
+                height: 52,
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(
-                    alpha: 0.10,
+                  gradient: LinearGradient(
+                    begin: Alignment.topRight,
+                    end: Alignment.bottomLeft,
+                    colors: [
+                      AppColors.primary.withValues(alpha: 0.13),
+                      AppColors.accent.withValues(alpha: 0.08),
+                    ],
                   ),
-                  borderRadius:
-                      BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: AppColors.primary.withValues(alpha: 0.08),
+                  ),
                 ),
                 child: Icon(
                   icon,
                   color: AppColors.primary,
-                  size: 26,
+                  size: 25,
                 ),
               ),
               const SizedBox(width: 14),
@@ -604,12 +611,16 @@ class AppSectionTitle extends StatelessWidget {
         child: Row(
           children: [
             if (icon != null) ...[
-              Icon(
-                icon,
-                color: AppColors.primary,
-                size: 22,
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(icon, color: AppColors.primary, size: 19),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
             ],
 
             Expanded(
@@ -674,13 +685,18 @@ class AppCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final content = Padding(padding: padding, child: child);
     final cardShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(18),
-      side: const BorderSide(color: AppColors.border),
+      borderRadius: BorderRadius.circular(20),
+      side: BorderSide(
+        color: onTap == null
+            ? AppColors.border
+            : AppColors.border.withValues(alpha: 0.8),
+      ),
     );
 
     return Card(
       color: color ?? AppColors.surface,
-      elevation: elevation ?? 0,
+      elevation: elevation ?? (onTap == null ? 0 : 1.5),
+      shadowColor: const Color(0x1A173F7A),
       margin: margin ?? EdgeInsets.zero,
       shape: cardShape,
       clipBehavior: Clip.antiAlias,
@@ -689,7 +705,7 @@ class AppCard extends StatelessWidget {
           : InkWell(
               onTap: AppTapFeedback.withTap(onTap),
               enableFeedback: false,
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(20),
               child: content,
             ),
     );

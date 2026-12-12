@@ -20,13 +20,13 @@ class AppColors {
   static const Color info = Color(0xFF2876A8);
 
   // Surfaces and typography.
-  static const Color background = Color(0xFFF3F6FA);
+  static const Color background = Color(0xFFF5F7FB);
   static const Color surface = Color(0xFFFFFFFF);
-  static const Color surfaceSubtle = Color(0xFFF8FAFC);
-  static const Color border = Color(0xFFE1E7EF);
-  static const Color textPrimary = Color(0xFF1D2A3A);
-  static const Color textSecondary = Color(0xFF657386);
-  static const Color textLight = Color(0xFF8A97A8);
+  static const Color surfaceSubtle = Color(0xFFF8FAFD);
+  static const Color border = Color(0xFFE3E9F1);
+  static const Color textPrimary = Color(0xFF17263A);
+  static const Color textSecondary = Color(0xFF65758B);
+  static const Color textLight = Color(0xFF8B98A9);
 
   // Semantic roles and data visualization.
   static const Color quantity = primary;
