@@ -239,200 +239,296 @@ class _CostTableEditorState extends State<CostTableEditor> {
 
     final shown = searchMode ? picked : analysis;
 
+    final String linesCountLabel = _linesLabel(
+      restricted
+          ? widget.allowedLabels!.length
+          : UnitAnalysisSeed.rowsOf(_schema.kind).length,
+    );
+
+    final String subtitle = <String>[
+      if (_schema.note.isNotEmpty) _schema.note,
+      restricted
+          ? '$linesCountLabel من تكاليف البند'
+          : '$linesCountLabel · المختار: $_selectedCount',
+    ].join(' — ');
+
+    final String chipLabel = restricted
+        ? 'الأسطر: ${analysis.length}'
+        : (searchMode
+            ? 'المضافة: ${picked.length}'
+            : 'المختار: $_selectedCount');
+
+    final bool searching = searchMode && _query.trim().isNotEmpty;
+
+    final Widget tableArea = searchMode && shown.isEmpty
+        ? (searching ? const SizedBox.shrink() : _emptyHint())
+        : LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 620;
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (!compact) _headerRow(accent),
+                  if (!compact) const SizedBox(height: 4),
+
+                  if (!searchMode && analysis.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        restricted ? 'لا توجد تكاليف مختارة لهذا القسم أو لا يوجد سطر مطابق للبحث.' : 'لا يوجد سطر مطابق لبحثك.',
+                        style: AppTextStyles.small,
+                      ),
+                    ),
+
+                  for (var i = 0; i < shown.length; i++)
+                    compact
+                        ? _compactRow(shown[i], lines, accent)
+                        : _tableRow(shown[i], lines, accent, i),
+                ],
+              );
+            },
+          );
+
     return AppCard(
+      padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AppSectionTitle(
-            title: _schema.title,
-            subtitle: <String>[
-              if (_schema.note.isNotEmpty) _schema.note,
-              restricted
-                  ? '${widget.allowedLabels!.length} سطرًا من تكاليف البند'
-                  : '${UnitAnalysisSeed.rowsOf(_schema.kind).length} سطرًا · المختار: $_selectedCount',
-            ].join(' — '),
-            icon: _schema.icon,
+          // شريط لوني أعلى البطاقة يميّز القسم.
+          Container(
+            height: 4,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: AlignmentDirectional.centerStart,
+                end: AlignmentDirectional.centerEnd,
+                colors: <Color>[accent, accent.withValues(alpha: 0.35)],
+              ),
+            ),
           ),
-          AppSpacing.verticalSm,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _cardHeader(accent, subtitle, chipLabel),
+                AppSpacing.verticalMd,
 
-          // ------- البحث وعدد المختار -------
-          Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 42,
-                  child: TextField(
-                    controller: _searchController,
-                    textAlign: TextAlign.right,
-                    style: AppTextStyles.body,
-                    onChanged: (value) => setState(() => _query = value),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: 'ابحث في ${_schema.rowTitle}…',
-                      prefixIcon: const Icon(Icons.search, size: 20),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 10,
+                // ------- البحث -------
+                _searchBar(accent),
+                AppSpacing.verticalSm,
+
+                // ------- نتائج البحث (وضع «ابحث وأضف») -------
+                if (searching) ...[
+                  _searchResults(analysis, accent),
+                  AppSpacing.verticalMd,
+                ],
+
+                tableArea,
+
+                if (widget.searchFirst && !restricted) ...[
+                  AppSpacing.verticalXs,
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: () => setState(() => _showAll = !_showAll),
+                      icon: Icon(
+                        _showAll ? Icons.visibility_off_outlined : Icons.table_rows_outlined,
+                        size: 18,
                       ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
+                      label: Text(
+                        _showAll
+                            ? 'إخفاء جدول التحليل'
+                            : 'عرض كل الأسطر '
+                                '(${UnitAnalysisSeed.rowsOf(_schema.kind).length})',
                       ),
                     ),
                   ),
-                ),
-              ),
-              AppSpacing.horizontalSm,
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  restricted ? 'الأسطر: ${analysis.length}' : (searchMode ? 'المضافة: ${picked.length}' : 'المختار: $_selectedCount'),
-                  style: AppTextStyles.small.copyWith(
-                    color: accent,
-                    fontWeight: FontWeight.bold,
+                ],
+
+                if (custom.isNotEmpty) ...[
+                  AppSpacing.verticalMd,
+                  Text(
+                    'أسطر مخصصة',
+                    style: AppTextStyles.body.copyWith(fontWeight: FontWeight.bold),
                   ),
-                ),
-              ),
-            ],
-          ),
+                  for (final index in custom) _customRow(index, lines, accent),
+                ],
 
-          AppSpacing.verticalSm,
+                if (widget.allowCustom && !restricted) ...[
+                  AppSpacing.verticalSm,
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: () => _controller.addRow(),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('إضافة سطر مخصص'),
+                    ),
+                  ),
+                ],
 
-          // ------- نتائج البحث (وضع «ابحث وأضف») -------
-          if (searchMode && _query.trim().isNotEmpty) ...[
-            _searchResults(analysis, accent),
-            AppSpacing.verticalMd,
-          ],
+                AppSpacing.verticalMd,
+                _totalBand(accent),
 
-          if (searchMode && shown.isEmpty)
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.background,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                'لا توجد أسطر بعد. ابحث بالاسم أعلاه ثم اضغط ＋ '
-                'لإضافة ${_schema.rowTitle} إلى البند.',
-                style: AppTextStyles.bodySecondary,
-              ),
-            )
-          else
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final compact = constraints.maxWidth < 620;
-
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (!compact) _headerRow(),
-                    if (!compact) const Divider(height: 12),
-
-                    if (!searchMode && analysis.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+                if (widget.trailingNote != null) ...[
+                  AppSpacing.verticalSm,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.info_outline,
+                        size: 15,
+                        color: AppColors.textLight,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
                         child: Text(
-                          restricted ? 'لا توجد تكاليف مختارة لهذا القسم أو لا يوجد سطر مطابق للبحث.' : 'لا يوجد سطر مطابق لبحثك.',
+                          widget.trailingNote!,
                           style: AppTextStyles.small,
                         ),
                       ),
-
-                    for (final line in shown)
-                      compact
-                          ? _compactRow(line, lines, accent)
-                          : _tableRow(line, lines, accent),
-                  ],
-                );
-              },
-            ),
-
-          if (widget.searchFirst && !restricted) ...[
-            AppSpacing.verticalXs,
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                onPressed: () => setState(() => _showAll = !_showAll),
-                icon: Icon(
-                  _showAll ? Icons.visibility_off_outlined : Icons.table_rows_outlined,
-                  size: 18,
-                ),
-                label: Text(
-                  _showAll
-                      ? 'إخفاء جدول التحليل'
-                      : 'عرض كل الأسطر '
-                          '(${UnitAnalysisSeed.rowsOf(_schema.kind).length})',
-                ),
-              ),
-            ),
-          ],
-
-          if (custom.isNotEmpty) ...[
-            AppSpacing.verticalMd,
-            Text(
-              'أسطر مخصصة',
-              style: AppTextStyles.body.copyWith(fontWeight: FontWeight.bold),
-            ),
-            for (final index in custom) _customRow(index, lines, accent),
-          ],
-
-          if (widget.allowCustom && !restricted) ...[
-            AppSpacing.verticalSm,
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                onPressed: () => _controller.addRow(),
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('إضافة سطر مخصص'),
-              ),
-            ),
-          ],
-
-          AppSpacing.verticalSm,
-
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: accent.withValues(alpha: 0.25)),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'إجمالي ${_shortName(_schema.kind)}',
-                    style: AppTextStyles.body.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                    ],
                   ),
-                ),
-                Text(
-                  ProjectCosts.formatMoney(_controller.total),
-                  style: AppTextStyles.body.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: accent,
-                  ),
-                ),
+                ],
               ],
             ),
           ),
-
-          if (widget.trailingNote != null) ...[
-            AppSpacing.verticalXs,
-            Text(widget.trailingNote!, style: AppTextStyles.small),
-          ],
         ],
       ),
     );
   }
 
-  Widget _headerRow() {
+  /// عنوان البطاقة: أيقونة القسم والعنوان والشرح وعدد الأسطر.
+  Widget _cardHeader(Color accent, String subtitle, String chipLabel) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(13),
+          ),
+          child: Icon(_schema.icon, color: accent, size: 22),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _schema.title,
+                style: AppTextStyles.sectionTitle,
+              ),
+              if (subtitle.isNotEmpty) ...[
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: AppTextStyles.bodySecondary,
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(width: 10),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: accent.withValues(alpha: 0.22)),
+          ),
+          child: Text(
+            chipLabel,
+            style: AppTextStyles.small.copyWith(
+              color: accent,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _searchBar(Color accent) {
+    return SizedBox(
+      height: 44,
+      child: TextField(
+        controller: _searchController,
+        textAlign: TextAlign.right,
+        style: AppTextStyles.body,
+        onChanged: (value) => setState(() => _query = value),
+        decoration: InputDecoration(
+          isDense: true,
+          filled: true,
+          fillColor: AppColors.surfaceSubtle,
+          hintText: 'ابحث في ${_schema.rowTitle}…',
+          hintStyle: const TextStyle(color: AppColors.textLight, fontSize: 13),
+          prefixIcon: const Icon(Icons.search, size: 20),
+          suffixIcon: _query.trim().isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'مسح البحث',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() => _query = '');
+                  },
+                ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 12,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: AppColors.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: AppColors.border),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: accent, width: 1.6),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyHint() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceSubtle,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.manage_search,
+            size: 20,
+            color: AppColors.textSecondary,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'لا توجد أسطر بعد. ابحث بالاسم أعلاه ثم اضغط ＋ '
+              'لإضافة ${_schema.rowTitle} إلى البند.',
+              style: AppTextStyles.bodySecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _headerRow(Color accent) {
     final cells = <Widget>[
       const SizedBox(width: 40),
       Expanded(flex: 4, child: _header('الاسم')),
@@ -444,12 +540,22 @@ class _CostTableEditorState extends State<CostTableEditor> {
       Expanded(flex: 2, child: _header('التكلفة')),
     ];
 
-    return Row(children: _withSpacing(cells));
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(children: _withSpacing(cells)),
+    );
   }
 
   Widget _header(String text) => Text(
         text,
-        style: AppTextStyles.small.copyWith(fontWeight: FontWeight.bold),
+        style: AppTextStyles.small.copyWith(
+          fontWeight: FontWeight.w700,
+          color: AppColors.textSecondary,
+        ),
         overflow: TextOverflow.ellipsis,
         textAlign: TextAlign.center,
       );
@@ -458,8 +564,10 @@ class _CostTableEditorState extends State<CostTableEditor> {
     _AnalysisLine line,
     List<Map<String, dynamic>> lines,
     Color accent,
+    int rowIndex,
   ) {
     final index = line.index;
+    final highlighted = line.selected;
 
     final cells = <Widget>[
       SizedBox(
@@ -474,7 +582,12 @@ class _CostTableEditorState extends State<CostTableEditor> {
         flex: 4,
         child: Text(
           line.label,
-          style: AppTextStyles.body,
+          style: AppTextStyles.body.copyWith(
+            fontWeight: highlighted ? FontWeight.w700 : FontWeight.w500,
+            color: highlighted
+                ? AppColors.textPrimary
+                : AppColors.textSecondary,
+          ),
           overflow: TextOverflow.ellipsis,
         ),
       ),
@@ -491,30 +604,50 @@ class _CostTableEditorState extends State<CostTableEditor> {
         ),
       Expanded(
         flex: 2,
-        child: _priceCell(line, lines),
+        child: _priceCell(line, lines, accent),
       ),
       for (final cell in _quantityCells)
         Expanded(
           flex: 2,
           child: index >= 0
-              ? _numberField(_controller.numberController(index, cell.key))
-              : _addCell(line),
+              ? _numberField(
+                  _controller.numberController(index, cell.key),
+                  accent,
+                )
+              : _addCell(line, accent),
         ),
       Expanded(
         flex: 2,
-        child: Text(
-          line.cost > 0 ? ProjectCosts.formatNumber(line.cost) : '0',
-          style: AppTextStyles.body.copyWith(
-            fontWeight: FontWeight.bold,
-            color: line.cost > 0 ? accent : AppColors.textSecondary,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.center,
+          child: Text(
+            line.cost > 0 ? ProjectCosts.formatNumber(line.cost) : '0',
+            maxLines: 1,
+            softWrap: false,
+            style: AppTextStyles.body.copyWith(
+              fontWeight: FontWeight.bold,
+              color: line.cost > 0 ? accent : AppColors.textLight,
+            ),
           ),
-          textAlign: TextAlign.center,
         ),
       ),
     ];
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+    return Container(
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: highlighted
+            ? accent.withValues(alpha: 0.05)
+            : (rowIndex.isOdd ? AppColors.surfaceSubtle : Colors.transparent),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: highlighted
+              ? accent.withValues(alpha: 0.22)
+              : Colors.transparent,
+        ),
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: _withSpacing(cells),
@@ -531,15 +664,15 @@ class _CostTableEditorState extends State<CostTableEditor> {
 
     return Container(
       margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.all(8),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: line.selected
             ? accent.withValues(alpha: 0.05)
-            : AppColors.background,
-        borderRadius: BorderRadius.circular(10),
+            : AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: line.selected
-              ? accent.withValues(alpha: 0.35)
+              ? accent.withValues(alpha: 0.30)
               : AppColors.border,
         ),
       ),
@@ -548,10 +681,13 @@ class _CostTableEditorState extends State<CostTableEditor> {
         children: [
           Row(
             children: [
-              Checkbox(
-                value: line.selected,
-                activeColor: accent,
-                onChanged: (value) => _toggle(line, value == true),
+              SizedBox(
+                width: 40,
+                child: Checkbox(
+                  value: line.selected,
+                  activeColor: accent,
+                  onChanged: (value) => _toggle(line, value == true),
+                ),
               ),
               Expanded(
                 child: Column(
@@ -560,10 +696,11 @@ class _CostTableEditorState extends State<CostTableEditor> {
                     Text(
                       line.label,
                       style: AppTextStyles.body.copyWith(
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
+                    const SizedBox(height: 2),
                     Text(
                       '$_priceLabel: ${ProjectCosts.formatMoney(line.price)}'
                       '${_showsUnit ? ' · ${MaterialUnits.forName(line.label).first}' : ''}',
@@ -572,17 +709,10 @@ class _CostTableEditorState extends State<CostTableEditor> {
                   ],
                 ),
               ),
-              Text(
-                ProjectCosts.formatMoney(line.cost),
-                style: AppTextStyles.body.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: line.cost > 0 ? accent : AppColors.textSecondary,
-                ),
-              ),
             ],
           ),
           if (index >= 0) ...[
-            AppSpacing.verticalXs,
+            AppSpacing.verticalSm,
             Row(
               children: [
                 for (final cell in _quantityCells) ...[
@@ -590,42 +720,68 @@ class _CostTableEditorState extends State<CostTableEditor> {
                     child: _labeledField(
                       cell.label,
                       _controller.numberController(index, cell.key),
+                      accent,
                     ),
                   ),
                   AppSpacing.horizontalSm,
                 ],
-                Expanded(
-                  flex: 2,
-                  child: widget.priceEditable
-                      ? _labeledField(
-                          _priceLabel,
-                          _controller.numberController(index, _schema.priceKey),
-                        )
-                      : const SizedBox.shrink(),
-                ),
+                if (widget.priceEditable)
+                  Expanded(
+                    child: _labeledField(
+                      _priceLabel,
+                      _controller.numberController(index, _schema.priceKey),
+                      accent,
+                    ),
+                  ),
               ],
             ),
           ],
+          AppSpacing.verticalSm,
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.07),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text('التكلفة', style: AppTextStyles.small),
+                ),
+                Text(
+                  ProjectCosts.formatMoney(line.cost),
+                  style: AppTextStyles.body.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: line.cost > 0 ? accent : AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
   }
 
   /// خلية سطر غير مُعلَّم: زر إضافة يعلّمه ويُظهر حقول الكمية.
-  Widget _addCell(_AnalysisLine line) {
+  Widget _addCell(_AnalysisLine line, Color accent) {
     return Center(
       child: IconButton(
         tooltip: 'إضافة السطر',
         iconSize: 18,
         visualDensity: VisualDensity.compact,
         padding: EdgeInsets.zero,
-        icon: const Icon(Icons.add_circle_outline),
+        icon: Icon(Icons.add_circle_outline, color: accent),
         onPressed: () => _toggle(line, true),
       ),
     );
   }
 
-  Widget _priceCell(_AnalysisLine line, List<Map<String, dynamic>> lines) {
+  Widget _priceCell(
+    _AnalysisLine line,
+    List<Map<String, dynamic>> lines,
+    Color accent,
+  ) {
     final index = line.index;
     final price = index >= 0
         ? CostLineSchema.number(lines[index], _schema.priceKey)
@@ -634,16 +790,22 @@ class _CostTableEditorState extends State<CostTableEditor> {
     if (widget.priceEditable && index >= 0) {
       return _numberField(
         _controller.numberController(index, _schema.priceKey),
+        accent,
       );
     }
 
-    return Text(
-      ProjectCosts.formatNumber(price),
-      style: AppTextStyles.small.copyWith(
-        fontWeight: FontWeight.w600,
-        color: AppColors.textSecondary,
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.center,
+      child: Text(
+        ProjectCosts.formatNumber(price),
+        maxLines: 1,
+        softWrap: false,
+        style: AppTextStyles.body.copyWith(
+          fontWeight: FontWeight.w600,
+          color: AppColors.textSecondary,
+        ),
       ),
-      textAlign: TextAlign.center,
     );
   }
 
@@ -657,10 +819,10 @@ class _CostTableEditorState extends State<CostTableEditor> {
 
     return Container(
       margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.all(8),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.background,
-        borderRadius: BorderRadius.circular(10),
+        color: AppColors.surfaceSubtle,
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppColors.border),
       ),
       child: Column(
@@ -696,6 +858,7 @@ class _CostTableEditorState extends State<CostTableEditor> {
                 child: widget.priceEditable
                     ? _numberField(
                         _controller.numberController(index, schema.priceKey),
+                        accent,
                       )
                     : Text(
                         ProjectCosts.formatNumber(
@@ -720,6 +883,7 @@ class _CostTableEditorState extends State<CostTableEditor> {
                   child: _labeledField(
                     cell.label,
                     _controller.numberController(index, cell.key),
+                    accent,
                   ),
                 ),
                 AppSpacing.horizontalSm,
@@ -742,35 +906,52 @@ class _CostTableEditorState extends State<CostTableEditor> {
     );
   }
 
-  Widget _numberField(TextEditingController controller) {
+  Widget _numberField(TextEditingController controller, Color accent) {
     return SizedBox(
-      height: 38,
+      height: 40,
       child: TextField(
         controller: controller,
         textAlign: TextAlign.center,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        style: AppTextStyles.body,
+        style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600),
         decoration: InputDecoration(
           isDense: true,
+          filled: true,
+          fillColor: AppColors.surface,
+          hintText: '0',
+          hintStyle: const TextStyle(color: AppColors.textLight, fontSize: 13),
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 6,
-            vertical: 8,
+            vertical: 10,
           ),
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: AppColors.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: AppColors.border),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: accent, width: 1.6),
           ),
         ),
       ),
     );
   }
 
-  Widget _labeledField(String label, TextEditingController controller) {
+  Widget _labeledField(
+    String label,
+    TextEditingController controller,
+    Color accent,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(label, style: AppTextStyles.small, textAlign: TextAlign.center),
         const SizedBox(height: 2),
-        _numberField(controller),
+        _numberField(controller, accent),
       ],
     );
   }
@@ -788,10 +969,10 @@ class _CostTableEditorState extends State<CostTableEditor> {
     }
 
     return Container(
-      padding: const EdgeInsets.all(8),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(10),
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: accent.withValues(alpha: 0.25)),
       ),
       child: Column(
@@ -804,47 +985,109 @@ class _CostTableEditorState extends State<CostTableEditor> {
               color: accent,
             ),
           ),
+          const SizedBox(height: 4),
           for (final line in results)
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    line.label,
-                    style: AppTextStyles.body,
-                    overflow: TextOverflow.ellipsis,
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      line.label,
+                      style: AppTextStyles.body,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                ),
-                Text(
-                  ProjectCosts.formatMoney(line.price),
-                  style: AppTextStyles.small,
-                ),
-                AppSpacing.horizontalSm,
-                IconButton(
-                  tooltip: _controller.isPicked(line.index)
-                      ? 'مضاف'
-                      : 'إضافة إلى البند',
-                  iconSize: 20,
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(
-                    _controller.isPicked(line.index)
-                        ? Icons.check_circle
-                        : Icons.add_circle_outline,
-                    color: accent,
+                  Text(
+                    ProjectCosts.formatMoney(line.price),
+                    style: AppTextStyles.small,
                   ),
-                  onPressed: _controller.isPicked(line.index)
-                      ? null
-                      : () {
-                          _addFromSearch(line);
-                        },
-                ),
-              ],
+                  AppSpacing.horizontalSm,
+                  IconButton(
+                    tooltip: _controller.isPicked(line.index)
+                        ? 'مضاف'
+                        : 'إضافة إلى البند',
+                    iconSize: 20,
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      _controller.isPicked(line.index)
+                          ? Icons.check_circle
+                          : Icons.add_circle_outline,
+                      color: accent,
+                    ),
+                    onPressed: _controller.isPicked(line.index)
+                        ? null
+                        : () {
+                            _addFromSearch(line);
+                          },
+                  ),
+                ],
+              ),
             ),
         ],
       ),
     );
   }
 
-  /// يضيف سطرًا من نتائج البحث ويُعلّمه ظاهرًا.
+  /// شريط الإجمالي: يبرز مجموع القسم بلون القسم نفسه.
+  Widget _totalBand(Color accent) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: AlignmentDirectional.centerStart,
+          end: AlignmentDirectional.centerEnd,
+          colors: <Color>[
+            accent.withValues(alpha: 0.14),
+            accent.withValues(alpha: 0.05),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: accent.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Icon(Icons.receipt_long_outlined, color: accent, size: 19),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'إجمالي ${_shortName(_schema.kind)}',
+              style: AppTextStyles.body.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerEnd,
+              child: Text(
+                ProjectCosts.formatMoney(_controller.total),
+                maxLines: 1,
+                softWrap: false,
+                style: AppTextStyles.body.copyWith(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 18,
+                  color: accent,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Adds a line from the search results and marks it visible.
   void _addFromSearch(_AnalysisLine line) {
     if (widget.autoQuantityOnAdd) {
       _controller.selectLabel(line.label, line.price);
@@ -958,6 +1201,14 @@ class _CostTableEditorState extends State<CostTableEditor> {
     }
 
     return result;
+  }
+
+  /// عدد الأسطر بصياغة عربية سليمة.
+  static String _linesLabel(int count) {
+    if (count == 1) return 'سطر واحد';
+    if (count == 2) return 'سطران';
+    if (count >= 3 && count <= 10) return '$count أسطر';
+    return '$count سطرًا';
   }
 
   static String _shortName(CostLineKind kind) {
