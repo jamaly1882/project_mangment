@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/services/supabase_storage_service.dart';
+import '../../core/services/project_team.dart';
 import '../../core/utils/supervisor_daily_report.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -91,12 +92,24 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
             : (projects.isEmpty ? null : projects.first.id);
         _loadingProjects = false;
       });
-      if (_projectId != null) unawaited(_refreshSitePhotos());
+      if (_projectId != null) {
+        unawaited(_refreshSitePhotos());
+        unawaited(_refreshEngineerName());
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _loadingProjects = false);
       _toast('تعذر تحميل المشاريع: $e', error: true);
     }
+  }
+
+  Future<void> _refreshEngineerName() async {
+    final projectId = _projectId;
+    _engineerController.clear();
+    if (projectId == null) return;
+    final name = await ProjectTeam.reportEngineerName(projectId);
+    if (!mounted || _projectId != projectId) return;
+    setState(() => _engineerController.text = name);
   }
 
   String _projectName(Map<String, dynamic> data) {
@@ -288,7 +301,8 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
         'equipment': _equipment.map(_rowData).where((r) => r['name'].toString().trim().isNotEmpty).toList(),
         'materials': _materials.map(_rowData).where((r) => r['name'].toString().trim().isNotEmpty).toList(),
         'fuel': _fuel.map((row) => row.toMap()).where((r) => r['name'].toString().trim().isNotEmpty).toList(),
-        'engineerName': _engineerController.text.trim(),
+        'engineerName': supervisorSnapshot['engineerName'],
+        'engineerNameSource': 'projectSupervisor',
         'sectorOfficer': _sectorOfficerController.text.trim(),
         'notes': _notesController.text.trim(),
         'photoUrls': reportPhotos,
@@ -416,6 +430,7 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                                     _sitePhotoUrls = const <String>[];
                                   });
                                   unawaited(_refreshSitePhotos());
+                                  unawaited(_refreshEngineerName());
                                 }
                               : null,
                         ),
@@ -432,7 +447,8 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                         LayoutBuilder(builder: (context, constraints) {
                           final engineerField = TextField(
                             controller: _engineerController,
-                            decoration: const InputDecoration(labelText: 'المهندس المنفذ', hintText: 'م/ الاسم', isDense: true, border: OutlineInputBorder()),
+                            readOnly: true,
+                            decoration: const InputDecoration(labelText: 'المهندس المنفذ / مهندس المشروع', hintText: 'يُقرأ من المشرف المرتبط بالمشروع', isDense: true, border: OutlineInputBorder()),
                           );
                           final sectorField = TextField(
                             controller: _sectorOfficerController,

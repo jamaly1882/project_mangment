@@ -613,7 +613,7 @@ class _TemplatePdf {
         // التوقيعات.
         pw.Row(
           children: [
-            pw.Expanded(child: signBox('مهندس المشروع')),
+            pw.Expanded(child: signBox('مهندس المشروع\n${data.engineerName}')),
             pw.SizedBox(width: 14),
             pw.Expanded(child: signBox('مدير المشروع')),
           ],

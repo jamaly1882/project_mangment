@@ -502,7 +502,7 @@ class _TemplatePreview extends StatelessWidget {
         ),
         const SizedBox(height: 30),
         Row(children: [
-          Expanded(child: _coverSignBox('مهندس المشروع')),
+          Expanded(child: _coverSignBox('مهندس المشروع\n${data.engineerName}')),
           const SizedBox(width: 14),
           Expanded(child: _coverSignBox('مدير المشروع')),
         ]),
@@ -515,7 +515,7 @@ class _TemplatePreview extends StatelessWidget {
           border: Border.all(color: _navy, width: 1),
           borderRadius: BorderRadius.circular(3),
         ),
-        child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: _navy)),
+        child: Text(title, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: _navy)),
       );
 
   Widget _logoImage({double width = 58, double height = 42}) => Image.asset(

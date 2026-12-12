@@ -379,7 +379,7 @@ class DailyReportDraft {
       contractDuration: ProjectCosts.nonNegative(project['duration']),
       reportNumber: reportNumber,
       date: dayStart,
-      engineerName: _text(draftRows['engineerName'], fallback: '—'),
+      engineerName: _text(supervisorCostSnapshot['engineerName'], fallback: '—'),
       sectorOfficer: _text(draftRows['sectorOfficer'], fallback: '—'),
       notes: _text(draftRows['notes']),
       workDescription: _text(draftRows['workDescription']),
