@@ -1,0 +1,4 @@
+# Firebase ID tokens are verified by Firestore REST using the caller's rules.
+# Supabase's JWT gateway cannot validate a Firebase token directly.
+[functions.report-photo-url]
+verify_jwt = false

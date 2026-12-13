@@ -37,7 +37,7 @@ Future<Uint8List> buildDailySiteReportPdf(DailyReportTemplateData data) async {
     logo,
     republicanEagle,
   );
-  final photos = await _loadPhotos(data.photoUrls);
+  final photos = await _loadPhotos(data.photoUrls, projectId: data.projectId);
 
   final doc = pw.Document(
     title: 'التقرير الفني اليومي — ${data.projectName}',
@@ -1161,18 +1161,19 @@ Future<pw.MemoryImage?> _loadBrandImage(String assetPath) async {
   }
 }
 
-Future<List<Uint8List>> _loadPhotos(List<String> urls) async {
-  final result = <Uint8List>[];
-  for (final url in urls) {
+Future<List<Uint8List>> _loadPhotos(
+  List<String> urls, {
+  required String projectId,
+}) async {
+  final results = await Future.wait<Uint8List?>(urls.map((url) async {
     try {
-      final bytes = await loadReportPhoto(url);
-      if (bytes.isNotEmpty) {
-        final pdfBytes = await normalizeReportPhotoForPdf(bytes);
-        if (pdfBytes != null) result.add(pdfBytes);
-      }
+      final bytes = await loadReportPhoto(url, projectId: projectId);
+      if (bytes.isEmpty) return null;
+      return normalizeReportPhotoForPdf(bytes);
     } catch (_) {
       // صورة مفقودة لا تمنع إصدار التقرير.
+      return null;
     }
-  }
-  return result;
+  }));
+  return results.whereType<Uint8List>().toList(growable: false);
 }

@@ -8,6 +8,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../../core/services/project_access.dart';
+import '../../core/services/report_photo_loader.dart';
 import '../../core/utils/arabic_pdf.dart';
 import '../../core/utils/cost_lines.dart';
 import '../../core/utils/costs.dart';
@@ -416,17 +417,11 @@ class _DailyCostPdfPageState extends State<DailyCostPdfPage> {
     final photos = <Uint8List>[];
     var failedPhotoCount = 0;
     for (final url in urls) {
-      final uri = Uri.tryParse(url);
-      if (uri == null ||
-          (uri.scheme.toLowerCase() != 'http' &&
-              uri.scheme.toLowerCase() != 'https')) {
-        failedPhotoCount++;
-        continue;
-      }
       try {
-        final data = await NetworkAssetBundle(uri).load(url);
-        final sourceBytes =
-            data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+        final sourceBytes = await loadReportPhoto(
+          url,
+          projectId: widget.projectId,
+        );
         final pdfBytes = await normalizeReportPhotoForPdf(sourceBytes);
         if (pdfBytes == null) {
           failedPhotoCount++;

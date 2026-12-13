@@ -7,10 +7,17 @@ import '../services/report_photo_loader.dart';
 /// Download bytes through Storage rather than an unauthenticated HTML image
 /// request. Keep the future stable across rebuilds without caching failures.
 class ReportPhoto extends StatefulWidget {
-  const ReportPhoto(this.url, {super.key, this.width, this.height,
-    this.fit = BoxFit.cover, this.errorBuilder});
+  const ReportPhoto(this.url, {
+    super.key,
+    this.projectId,
+    this.width,
+    this.height,
+    this.fit = BoxFit.cover,
+    this.errorBuilder,
+  });
 
   final String url;
+  final String? projectId;
   final double? width;
   final double? height;
   final BoxFit fit;
@@ -26,13 +33,16 @@ class _ReportPhotoState extends State<ReportPhoto> {
   @override
   void initState() {
     super.initState();
-    _bytes = loadReportPhoto(widget.url);
+    _bytes = loadReportPhoto(widget.url, projectId: widget.projectId);
   }
 
   @override
   void didUpdateWidget(ReportPhoto oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.url != widget.url) _bytes = loadReportPhoto(widget.url);
+    if (oldWidget.url != widget.url ||
+        oldWidget.projectId != widget.projectId) {
+      _bytes = loadReportPhoto(widget.url, projectId: widget.projectId);
+    }
   }
 
   @override
@@ -44,7 +54,7 @@ class _ReportPhotoState extends State<ReportPhoto> {
         if (snapshot.hasError) {
           return widget.errorBuilder?.call(context, snapshot.error!, StackTrace.empty) ??
               const Center(child: Tooltip(
-                message: 'تعذر تحميل الصورة؛ تحقق من صلاحية القراءة في Storage ثم أعد فتح التقرير',
+                message: 'تعذر تحميل الصورة؛ تحقق من اتصال الإنترنت وصلاحية المشروع ثم أعد فتح التقرير',
                 child: Icon(Icons.broken_image_outlined),
               ));
         }

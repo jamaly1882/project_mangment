@@ -1107,6 +1107,7 @@ class _TemplatePreview extends StatelessWidget {
         decoration: BoxDecoration(border: Border.all(color: _border, width: .8)),
         child: ReportPhoto(
           urls[index],
+          projectId: data.projectId,
           fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined)),
         ),

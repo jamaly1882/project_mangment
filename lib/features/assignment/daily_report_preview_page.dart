@@ -117,6 +117,7 @@ class _DailyReportPreviewPageState extends State<DailyReportPreviewPage> {
     ];
     return DailyReportTemplateData(
       reportId: 'preview_${draft.projectId}_${draft.date.millisecondsSinceEpoch}',
+      projectId: draft.projectId,
       projectName: draft.projectName,
       district: draft.district,
       governorate: draft.governorate,
@@ -1201,6 +1202,7 @@ class _PreviewBody extends StatelessWidget {
             child: Column(children: [
               Expanded(
                 child: ReportPhoto(urls[i],
+                    projectId: draft.projectId,
                     fit: BoxFit.cover,
                     width: double.infinity,
                     errorBuilder: (_, __, ___) => const Center(
