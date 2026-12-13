@@ -1233,17 +1233,18 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
   /// يقرأ السعر السابق من البند، وإن لم يكن محفوظًا يقرأه من نوع البند
   /// في مجموعة item_definitions (الأنواع التي أنشأها استيراد 1447هـ).
   Future<void> _loadPreviousPrice(Map<String, dynamic> itemData) async {
+    final isCustomItem = itemData['customItem'] == true;
     final savedSource = _stringValue(itemData['previousPriceSource']);
     final savedPriceIsSanaa = savedSource.contains('صنعاء');
-    double? price = !_isSanaaProject && savedPriceIsSanaa
+    double? price = isCustomItem || (!_isSanaaProject && savedPriceIsSanaa)
         ? null
         : _toDouble(itemData['previousPrice']);
-    String year = _stringValue(itemData['previousPriceYear']);
-    String? code = _stringValue(itemData['previousPriceCode']);
+    String year = isCustomItem ? '' : _stringValue(itemData['previousPriceYear']);
+    String? code = isCustomItem ? null : _stringValue(itemData['previousPriceCode']);
 
     final definitionId = _stringValue(itemData['itemDefinitionId']);
     final typeId = _stringValue(itemData['typeId']);
-    if (definitionId.isNotEmpty && typeId.isNotEmpty) {
+    if (!isCustomItem && definitionId.isNotEmpty && typeId.isNotEmpty) {
       try {
         final definitionDoc = await _firestore
             .collection('item_definitions')
@@ -1298,7 +1299,7 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
     if (price != null && price <= 0) price = null;
 
     // خلاصة أسعار 1447هـ تخص صنعاء؛ لا تُستخدم كحل احتياطي لمحافظة أخرى.
-    if (price == null && _isSanaaProject) {
+    if (price == null && _isSanaaProject && !isCustomItem) {
       final itemCode = int.tryParse(_stringValue(itemData['code']));
       final fromList = itemCode == null
           ? null
@@ -1314,7 +1315,7 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
     _previousPrice = price;
     _previousPriceYear = year.trim().isNotEmpty
         ? year
-        : (_isSanaaProject ? previousPricesYear : '');
+        : (_isSanaaProject && !isCustomItem ? previousPricesYear : '');
     _previousPriceCode = (code == null || code.trim().isEmpty) ? null : code.trim();
   }
 
@@ -1845,7 +1846,8 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
         // القسم يبدأ فارغًا: ابحث بالاسم ثم أضف السطر.
         searchFirst: true,
         framed: false,
-        trailingNote: 'ابحث بالاسم ثم اضغط ＋ لإضافة السطر. '
+        trailingNote: 'ابحث بالاسم ثم اضغط ＋، أو أضف مادة/تكلفة مخصصة '
+            'مباشرةً دون اختيار تعريف من الكتالوج. '
             'إلغاء ✓ يُخفي السطر من الجدول ويُبقي سعره محفوظًا.',
         onChanged: () {
           if (mounted) setState(() {});

@@ -161,6 +161,28 @@ class _CostTableEditorState extends State<CostTableEditor> {
     ];
   }
 
+  /// الحقول الإضافية التي يحتاجها السطر المخصص (الوحدة أو أساس الأجرة).
+  List<CostLineField> get _customExtraFields => _schema.fields
+      .where((field) => !field.isNumber && field.key != _schema.titleKey)
+      .toList(growable: false);
+
+  String get _customAddLabel {
+    switch (_schema.kind) {
+      case CostLineKind.rawMaterial:
+        return 'إضافة مادة أولية مخصصة';
+      case CostLineKind.nonRawMaterial:
+        return 'إضافة مادة غير أولية مخصصة';
+      case CostLineKind.equipment:
+        return 'إضافة معدة مخصصة';
+      case CostLineKind.labor:
+        return 'إضافة تكلفة عمالة مخصصة';
+      case CostLineKind.driversSupervisors:
+        return 'إضافة تكلفة سائق/مشرف مخصصة';
+      case CostLineKind.otherExpense:
+        return 'إضافة مصروف مخصص';
+    }
+  }
+
   /// فهارس الأسطر غير الموجودة في جدول التحليل (مخصصة أو فارغة).
   List<int> get _customIndexes {
     final labels = _catalogRows
@@ -361,7 +383,7 @@ class _CostTableEditorState extends State<CostTableEditor> {
                 CostLineSchema.pickedKey: true,
               }),
               icon: const Icon(Icons.add, size: 18),
-              label: const Text('إضافة سطر مخصص'),
+              label: Text(_customAddLabel),
             ),
           ),
         ],
@@ -830,6 +852,68 @@ class _CostTableEditorState extends State<CostTableEditor> {
     );
   }
 
+  void _suggestCustomMaterialUnit(int index, String fieldKey, String value) {
+    final isMaterial = _schema.kind == CostLineKind.rawMaterial ||
+        _schema.kind == CostLineKind.nonRawMaterial;
+    if (!isMaterial ||
+        fieldKey != 'materialName' ||
+        value.trim().isEmpty ||
+        _controller.textOf(index, 'unit').isNotEmpty) {
+      return;
+    }
+
+    final suggestions = MaterialUnits.forName(value);
+    // forName returns the complete list when no name-specific match exists;
+    // do not lock in its first option while the user is still typing.
+    if (suggestions.length < MaterialUnits.all.length) {
+      _controller.textController(index, 'unit').text = suggestions.first;
+    }
+  }
+
+  Widget _customExtraField(int index, CostLineField field) {
+    if (field.kind == CostFieldKind.choice) {
+      final current = _controller.textOf(index, field.key);
+      final choices = <String>{
+        ...field.choices,
+        if (current.isNotEmpty) current,
+      }.toList(growable: false);
+
+      return AppDropdown<String>(
+        key: ValueKey<String>('custom-$index-${field.key}-$current'),
+        label: field.label,
+        value: current.isEmpty ? null : current,
+        items: <DropdownMenuItem<String>>[
+          for (final choice in choices)
+            DropdownMenuItem<String>(value: choice, child: Text(choice)),
+        ],
+        onChanged: (value) {
+          if (value != null) _controller.setText(index, field.key, value);
+        },
+      );
+    }
+
+    return SizedBox(
+      height: 42,
+      child: TextField(
+        controller: _controller.textController(index, field.key),
+        style: AppTextStyles.small,
+        decoration: InputDecoration(
+          isDense: true,
+          labelText: field.label,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: 10,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+        onChanged: (value) =>
+            _suggestCustomMaterialUnit(index, field.key, value),
+      ),
+    );
+  }
+
   Widget _customRow(
     int index,
     List<Map<String, dynamic>> lines,
@@ -870,6 +954,11 @@ class _CostTableEditorState extends State<CostTableEditor> {
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
+                    onChanged: (value) => _suggestCustomMaterialUnit(
+                      index,
+                      schema.titleKey,
+                      value,
+                    ),
                   ),
                 ),
               ),
@@ -897,20 +986,27 @@ class _CostTableEditorState extends State<CostTableEditor> {
             ],
           ),
           AppSpacing.verticalXs,
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              for (final cell in _quantityCells) ...[
-                Expanded(
+              for (final field in _customExtraFields)
+                SizedBox(
+                  width: field.kind == CostFieldKind.choice ? 165 : 140,
+                  child: _customExtraField(index, field),
+                ),
+              for (final cell in _quantityCells)
+                SizedBox(
+                  width: 90,
                   child: _labeledField(
                     cell.label,
                     _controller.numberController(index, cell.key),
                     accent,
                   ),
                 ),
-                AppSpacing.horizontalSm,
-              ],
-              Expanded(
-                flex: 2,
+              SizedBox(
+                width: 135,
                 child: Text(
                   'التكلفة: ${ProjectCosts.formatNumber(cost)}',
                   style: AppTextStyles.small.copyWith(
