@@ -203,6 +203,9 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
   double get _plannedItemTotal =>
       ProjectCosts.totalOf(_plannedSource);
 
+  double get _equipmentTaxRate =>
+      ProjectCosts.equipmentTaxRateOf(_plannedSource);
+
   /// الأسطر الفعلية كما هي في المحرّرات الآن.
   CostLines get _actualLines {
     return CostLines(<CostLineKind, List<Map<String, dynamic>>>{
@@ -234,6 +237,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
       title: 'مقارنة أسطر التكلفة',
       plannedLabel: 'المخطط',
       actualLabel: 'المسجَّل',
+      equipmentTaxRate: _equipmentTaxRate,
       accent: AppColors.supervisor,
     );
   }

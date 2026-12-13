@@ -76,6 +76,13 @@ class ProjectCosts {
 
   static const String totalField = 'totalCost';
 
+  /// نسبة ضريبة المعدات الخاصة بالبند، مستقلة عن ضريبة السندات على المشروع.
+  static const String equipmentTaxRateField = 'equipmentTaxRate';
+  static const String equipmentTaxAmountField = 'equipmentTaxAmount';
+  static const String equipmentTaxNoteField = 'equipmentTaxNote';
+  static const String equipmentTaxUpdatedByField = 'equipmentTaxUpdatedBy';
+  static const String equipmentTaxUpdatedAtField = 'equipmentTaxUpdatedAt';
+
   static const String executedCostField = 'executedCost';
 
   /// إجمالي التكاليف الفعلية التي سجلها مشرف البند.
@@ -258,6 +265,46 @@ class ProjectCosts {
     return number < 0 ? 0 : number;
   }
 
+  /// هل تحتوي بيانات البند على نسبة ضريبة معدات (جديدة أو من الحقل القديم).
+  static bool hasEquipmentTaxRate(Map<String, dynamic>? data) {
+    if (data == null) return false;
+    return data.containsKey(equipmentTaxRateField) ||
+        (_looksLikeItem(data) && data.containsKey('taxRate'));
+  }
+
+  /// نسبة ضريبة المعدات الخاصة بالبند. لا تُقرأ taxRate على المشروع حتى
+  /// تبقى ضريبة السندات مستقلة تمامًا عن ضريبة المعدات.
+  static double equipmentTaxRateOf(Map<String, dynamic>? data) {
+    if (data == null) return 0;
+    final dynamic raw = data.containsKey(equipmentTaxRateField)
+        ? data[equipmentTaxRateField]
+        : (_looksLikeItem(data) ? data['taxRate'] : null);
+    final rate = toDouble(raw);
+    if (!rate.isFinite || rate < 0) return 0;
+    return rate.clamp(0.0, 100.0).toDouble();
+  }
+
+  /// ضريبة المعدات على مبلغ السطر، مقربة إلى منزلتين عشريتين.
+  static double equipmentTaxAmount(double baseAmount, double taxRate) {
+    final base = toDouble(baseAmount);
+    final rate = toDouble(taxRate);
+    if (!base.isFinite || base <= 0 || !rate.isFinite || rate <= 0) return 0;
+    final safeRate = rate.clamp(0.0, 100.0).toDouble();
+    return ((base * safeRate / 100) * 100).roundToDouble() / 100;
+  }
+
+  /// إجمالي المعدات المخطط شامل ضريبة البند.
+  static double equipmentCostWithTax(double baseAmount, double taxRate) {
+    final base = toDouble(baseAmount);
+    if (!base.isFinite || base <= 0) return 0;
+    return base + equipmentTaxAmount(base, taxRate);
+  }
+
+  static bool _looksLikeItem(Map<String, dynamic> data) =>
+      data.containsKey('itemId') ||
+      data.containsKey('itemDefinitionId') ||
+      data.containsKey('contractQuantity');
+
   // ==========================================================
   // حساب الإجماليات (مع التوافق مع الحقول القديمة materials/fuel)
   // ==========================================================
@@ -267,7 +314,16 @@ class ProjectCosts {
     CostCategory category,
   ) {
     final direct = data[category.totalField];
-    if (direct != null) return nonNegative(direct);
+    if (direct != null) {
+      final amount = nonNegative(direct);
+      if (category.key == 'equipment' &&
+          data[equipmentTaxAmountField] == null) {
+        // الحقول القديمة تحمل إجمالي المعدات قبل الضريبة. أما القيم الجديدة
+        // فتُحفظ معها equipmentTaxAmount حتى لا تُضاف الضريبة مرتين.
+        return equipmentCostWithTax(amount, equipmentTaxRateOf(data));
+      }
+      return amount;
+    }
 
     if (category.key == 'raw_materials' &&
         data['nonRawMaterialsCost'] == null &&
@@ -289,6 +345,8 @@ class ProjectCosts {
     CostCategory category,
   ) {
     final direct = data[category.unitField];
+    // تكلفة الوحدة تُستخدم أيضًا لحساب تكلفة التنفيذ؛ تبقى قبل الضريبة حتى
+    // لا تنتقل ضريبة المخطط إلى تكلفة التنفيذ أو إلى بيانات المشرف الفعلية.
     if (direct != null) return nonNegative(direct);
 
     if (category.key == 'raw_materials' &&

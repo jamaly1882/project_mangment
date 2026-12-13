@@ -27,6 +27,7 @@ class CostTableEditor extends StatefulWidget {
     required this.schema,
     required this.controller,
     this.accent,
+    this.equipmentTaxRate = 0,
     this.priceEditable = false,
     this.trailingNote,
     this.onChanged,
@@ -42,6 +43,9 @@ class CostTableEditor extends StatefulWidget {
   final CostLineSchema schema;
   final CostLinesEditorController controller;
   final Color? accent;
+
+  /// نسبة ضريبة المعدات للمخطط فقط؛ لا تُمرر إلى محررات الفعلي.
+  final double equipmentTaxRate;
 
   /// هل يمكن تعديل السعر من الجدول (مدير التكلفة والإنتاج)؟
   final bool priceEditable;
@@ -121,6 +125,16 @@ class _CostTableEditorState extends State<CostTableEditor> {
 
   CostLineSchema get _schema => widget.schema;
   CostLinesEditorController get _controller => widget.controller;
+
+  double _displayCost(Map<String, dynamic> line) {
+    final base = _schema.costOf(line);
+    if (_schema.kind != CostLineKind.equipment) return base;
+    return ProjectCosts.equipmentCostWithTax(
+      base,
+      widget.equipmentTaxRate,
+    );
+  }
+
   List<UnitAnalysisRow> get _catalogRows =>
       widget.analysisRows ?? UnitAnalysisSeed.rowsOf(_schema.kind);
 
@@ -155,7 +169,7 @@ class _CostTableEditorState extends State<CostTableEditor> {
             price: price > 0 ? price : row.amount,
             index: index,
             selected: _isSelected(index),
-            cost: index >= 0 ? _schema.costOf(lines[index]) : 0,
+            cost: index >= 0 ? _displayCost(lines[index]) : 0,
           );
         }(),
     ];
@@ -244,7 +258,7 @@ class _CostTableEditorState extends State<CostTableEditor> {
                   price: CostLineSchema.number(lines[i], _schema.priceKey),
                   index: i,
                   selected: _isSelected(i),
-                  cost: _schema.costOf(lines[i]),
+                  cost: _displayCost(lines[i]),
                 ),
           ]
         : _analysisLines.where((line) => _matchesQuery(line.label)).toList();
@@ -266,7 +280,7 @@ class _CostTableEditorState extends State<CostTableEditor> {
             price: CostLineSchema.number(lines[i], _schema.priceKey),
             index: i,
             selected: true,
-            cost: _schema.costOf(lines[i]),
+            cost: _displayCost(lines[i]),
           ),
         );
       }
@@ -920,7 +934,7 @@ class _CostTableEditorState extends State<CostTableEditor> {
     Color accent,
   ) {
     final schema = _schema;
-    final cost = schema.costOf(lines[index]);
+    final cost = _displayCost(lines[index]);
 
     return Container(
       margin: const EdgeInsets.only(top: 8),
@@ -1148,6 +1162,21 @@ class _CostTableEditorState extends State<CostTableEditor> {
 
   /// شريط الإجمالي: يبرز مجموع القسم بلون القسم نفسه.
   Widget _totalBand(Color accent) {
+    final isEquipment = _schema.kind == CostLineKind.equipment;
+    final baseTotal = _controller.total;
+    final taxAmount = isEquipment
+        ? _controller.lines.fold<double>(
+            0,
+            (sum, line) =>
+                sum +
+                ProjectCosts.equipmentTaxAmount(
+                  _schema.costOf(line),
+                  widget.equipmentTaxRate,
+                ),
+          )
+        : 0.0;
+    final total = isEquipment ? baseTotal + taxAmount : baseTotal;
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
@@ -1162,43 +1191,57 @@ class _CostTableEditorState extends State<CostTableEditor> {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: accent.withValues(alpha: 0.25)),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: Icon(Icons.receipt_long_outlined, color: accent, size: 19),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'إجمالي ${_shortName(_schema.kind)}',
-              style: AppTextStyles.body.copyWith(
-                fontWeight: FontWeight.w700,
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(Icons.receipt_long_outlined, color: accent, size: 19),
               ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: AlignmentDirectional.centerEnd,
-              child: Text(
-                ProjectCosts.formatMoney(_controller.total),
-                maxLines: 1,
-                softWrap: false,
-                style: AppTextStyles.body.copyWith(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 18,
-                  color: accent,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'إجمالي ${_shortName(_schema.kind)}',
+                  style: AppTextStyles.body.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-            ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Text(
+                    ProjectCosts.formatMoney(total),
+                    maxLines: 1,
+                    softWrap: false,
+                    style: AppTextStyles.body.copyWith(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 18,
+                      color: accent,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
+          if (isEquipment && widget.equipmentTaxRate > 0) ...[
+            const SizedBox(height: 6),
+            Text(
+              'الأساس ${ProjectCosts.formatMoney(baseTotal)} '
+              '+ ضريبة المعدات ${ProjectCosts.formatNumber(widget.equipmentTaxRate)}% '
+              '(${ProjectCosts.formatMoney(taxAmount)})',
+              style: AppTextStyles.small.copyWith(color: AppColors.textSecondary),
+            ),
+          ],
         ],
       ),
     );

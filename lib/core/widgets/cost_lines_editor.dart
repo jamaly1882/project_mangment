@@ -1043,6 +1043,7 @@ class CostLinesComparison extends StatelessWidget {
     this.title = 'مقارنة الأسطر: المخطط مقابل المسجّل فعليًا',
     this.plannedLabel = 'المخطط',
     this.actualLabel = 'الفعلي',
+    this.equipmentTaxRate = 0,
     this.accent,
     this.hideEmptyRows = false,
     this.framed = true,
@@ -1054,6 +1055,9 @@ class CostLinesComparison extends StatelessWidget {
   final String title;
   final String plannedLabel;
   final String actualLabel;
+
+  /// ضريبة المعدات التي تدخل ضمن المخطط فقط.
+  final double equipmentTaxRate;
 
   final Color? accent;
 
@@ -1067,7 +1071,10 @@ class CostLinesComparison extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final diff = planned.diff(actual);
+    final diff = planned.diff(
+      actual,
+      equipmentTaxRate: equipmentTaxRate,
+    );
 
     if (!diff.hasAny) {
       return const SizedBox.shrink();

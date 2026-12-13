@@ -2,20 +2,22 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/cost_prices.dart';
 import '../../core/services/project_access.dart';
+import '../../core/services/project_cost_sync.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
 
 // =============================================================
-// إعدادات الضريبة (%) حسب البند — مدير التكلفة والإنتاج
+// ضريبة المعدات لكل بند وضريبة السندات لكل مشروع — مدير التكلفة والإنتاج
 // =============================================================
-// يحدد مدير التكلفة والإنتاج نسبة مستقلة لكل بند. تبقى نسبة المشروع
-// الافتراضية كحل احتياطي للبنود التي لم تُحدد لها نسبة خاصة.
+// ضريبة المعدات إعداد مستقل على مستوى البند وتشمل كل أسطر قسم المعدات.
+// أما ضريبة السندات فتبقى على مستوى المشروع ولا تتأثر بنسبة البند.
 // =============================================================
 
-enum _ItemTaxDialogResult { cancel, save, inherit }
+enum _ItemTaxDialogResult { cancel, save, clear }
 
 class ProjectTaxSettingsPage extends StatefulWidget {
   const ProjectTaxSettingsPage({
@@ -78,7 +80,7 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('النسبة الافتراضية — $projectName'),
+        title: Text('ضريبة السندات — $projectName'),
         content: SizedBox(
           width: 420,
           child: Column(
@@ -86,15 +88,14 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'هذه النسبة الافتراضية لبنود المشروع التي لم تُحدد لها نسبة خاصة، '
-                'وتبقى مستخدمة للسندات غير المرتبطة ببند. يمكنك ضبط نسبة مستقلة '
-                'لكل بند من قائمة إعدادات البنود.',
+                'هذه ضريبة المشروع على السندات فقط. لا تُستخدم في حساب تكاليف '
+                'المعدات؛ تُحدد ضريبة المعدات بشكل مستقل لكل بند من إعدادات البنود.',
                 style: AppTextStyles.bodySecondary,
               ),
               AppSpacing.verticalMd,
               AppNumberField(
                 controller: rateCtrl,
-                label: 'نسبة الضريبة (%)',
+                label: 'نسبة ضريبة السندات (%)',
                 hint: 'مثال: 15 أو 5 أو 0',
                 suffixText: '%',
                 prefixIcon: Icons.percent,
@@ -102,7 +103,7 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
               AppSpacing.verticalSm,
               AppTextField(
                 controller: noteCtrl,
-                label: 'ملاحظات النسبة الافتراضية (اختياري)',
+                label: 'ملاحظات ضريبة السندات (اختياري)',
                 maxLines: 2,
               ),
             ],
@@ -172,7 +173,7 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
       if (!mounted) return;
       AppWidgets.showSuccess(
         context,
-        'تم حفظ النسبة الافتراضية (${ProjectCosts.formatNumber(rate)}%) لمشروع $projectName.',
+        'تم حفظ ضريبة السندات (${ProjectCosts.formatNumber(rate)}%) لمشروع $projectName.',
       );
     } catch (e) {
       if (!mounted) return;
@@ -200,11 +201,10 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const AppPageHeader(
-              title: 'إعدادات الضريبة (%) حسب البند',
+              title: 'ضريبة المعدات حسب البند وضريبة السندات',
               subtitle:
-                  'حدّد نسبة مستقلة لكل بند في المشروع. تُستخدم النسبة '
-                  'الافتراضية للمشروع عند غياب نسبة خاصة، وتبقى للسندات غير '
-                  'المرتبطة ببند.',
+                  'حدد ضريبة المعدات لكل بند. ضريبة المشروع على السندات '
+                  'إعداد مستقل ولا تتغير بتغيير نسبة البند.',
               icon: Icons.percent_outlined,
             ),
             AppSpacing.verticalMd,
@@ -304,8 +304,8 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
                                           AppSpacing.verticalXs,
                                           Text(
                                             rate > 0
-                                                ? 'النسبة الافتراضية للبنود غير المحددة: ${ProjectCosts.formatNumber(rate)}%'
-                                                : 'النسبة الافتراضية: 0%',
+                                                ? 'ضريبة السندات على المشروع: ${ProjectCosts.formatNumber(rate)}%'
+                                                : 'ضريبة السندات على المشروع: 0%',
                                             style: AppTextStyles.small.copyWith(
                                               color: rate > 0
                                                   ? AppColors.primary
@@ -334,7 +334,6 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
                                                       _ProjectItemTaxSettingsPage(
                                                     projectId: p.id,
                                                     projectName: name,
-                                                    projectDefaultRate: rate,
                                                     access: widget.access,
                                                     projectIds: widget.projectIds,
                                                   ),
@@ -344,7 +343,7 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
                                         Icons.list_alt_outlined,
                                         size: 16,
                                       ),
-                                      label: const Text('إعدادات البنود'),
+                                      label: const Text('ضريبة المعدات لكل بند'),
                                     ),
                                     OutlinedButton.icon(
                                       onPressed: _saving
@@ -356,7 +355,7 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
                                                 currentNote: note,
                                               ),
                                       icon: const Icon(Icons.edit, size: 16),
-                                      label: const Text('النسبة الافتراضية'),
+                                      label: const Text('ضريبة السندات'),
                                     ),
                                   ],
                                 ),
@@ -381,14 +380,12 @@ class _ProjectItemTaxSettingsPage extends StatefulWidget {
   const _ProjectItemTaxSettingsPage({
     required this.projectId,
     required this.projectName,
-    required this.projectDefaultRate,
     required this.access,
     required this.projectIds,
   });
 
   final String projectId;
   final String projectName;
-  final double projectDefaultRate;
   final ProjectAccess access;
   final List<String> projectIds;
 
@@ -440,7 +437,7 @@ class _ProjectItemTaxSettingsPageState
     final decision = await showDialog<_ItemTaxDialogResult>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('نسبة الضريبة — $itemName'),
+        title: Text('ضريبة المعدات — $itemName'),
         content: SizedBox(
           width: 420,
           child: Column(
@@ -448,14 +445,15 @@ class _ProjectItemTaxSettingsPageState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'حدد نسبة خاصة بهذا البند. إدخال 0% يعفي البند من الضريبة، '
-                'حتى لو كانت للمشروع نسبة افتراضية.',
+                'تطبق هذه النسبة على جميع أسطر قسم تكاليف المعدات في هذا البند '
+                'وتدخل في إجمالي المعدات المخططة فقط. لا تؤثر في ضريبة السندات. '
+                'إدخال 0% يعفي معدات هذا البند.',
                 style: AppTextStyles.bodySecondary,
               ),
               AppSpacing.verticalMd,
               AppNumberField(
                 controller: rateController,
-                label: 'نسبة الضريبة للبند (%)',
+                label: 'نسبة ضريبة المعدات (%)',
                 hint: 'مثال: 15 أو 5 أو 0',
                 suffixText: '%',
                 prefixIcon: Icons.percent,
@@ -481,9 +479,9 @@ class _ProjectItemTaxSettingsPageState
             TextButton(
               onPressed: () => Navigator.pop(
                 dialogContext,
-                _ItemTaxDialogResult.inherit,
+                _ItemTaxDialogResult.clear,
               ),
-              child: const Text('استخدام نسبة المشروع الافتراضية'),
+              child: const Text('إلغاء ضريبة المعدات (0%)'),
             ),
           TextButton(
             onPressed: () {
@@ -509,9 +507,11 @@ class _ProjectItemTaxSettingsPageState
       return;
     }
 
-    final rate = ProjectCosts.parseOptional(rateController.text)!
-        .clamp(0.0, 100.0)
-        .toDouble();
+    final double? rate = decision == _ItemTaxDialogResult.clear
+        ? null
+        : ProjectCosts.parseOptional(rateController.text)!
+            .clamp(0.0, 100.0)
+            .toDouble();
     final note = noteController.text.trim();
     rateController.dispose();
     noteController.dispose();
@@ -519,35 +519,37 @@ class _ProjectItemTaxSettingsPageState
     final uid = _auth.currentUser?.uid ?? '';
     setState(() => _saving = true);
     try {
-      final itemRef = _firestore.collection('items').doc(itemId);
-      if (decision == _ItemTaxDialogResult.inherit) {
-        await itemRef.update(<String, dynamic>{
-          'taxRate': FieldValue.delete(),
-          'taxNote': FieldValue.delete(),
-          'taxUpdatedBy': uid,
-          'taxUpdatedAt': FieldValue.serverTimestamp(),
-        });
-      } else {
-        await itemRef.set(
-          <String, dynamic>{
-            'taxRate': rate,
-            'taxNote': note,
-            'taxUpdatedBy': uid,
-            'taxUpdatedAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
+      await CostPrices.saveEquipmentTaxRate(
+        itemId: itemId,
+        projectId: widget.projectId,
+        userId: uid,
+        equipmentTaxRate: rate,
+        note: note,
+      );
+
+      ProjectCostTotals? totals;
+      try {
+        totals = await ProjectCostSync.applyTotals(widget.projectId);
+      } catch (error) {
+        debugPrint('تعذرت مزامنة إجمالي المشروع بعد تحديث ضريبة المعدات: $error');
       }
+
       if (!mounted) return;
       AppWidgets.showSuccess(
         context,
-        decision == _ItemTaxDialogResult.inherit
-            ? 'تمت إعادة ضريبة «$itemName» إلى النسبة الافتراضية للمشروع.'
-            : 'تم حفظ ضريبة «$itemName» بنسبة ${ProjectCosts.formatNumber(rate)}%.',
+        <String>[
+          rate == null
+              ? 'تم إلغاء ضريبة المعدات للبند «$itemName» (0%).'
+              : 'تم حفظ ضريبة معدات «$itemName» بنسبة '
+                  '${ProjectCosts.formatNumber(rate)}%.',
+          if (totals != null)
+            'إجمالي تكلفة المشروع المخطط: '
+                '${ProjectCosts.formatMoney(totals.total)}',
+        ].join('\n'),
       );
     } catch (error) {
       if (!mounted) return;
-      AppWidgets.showError(context, 'تعذر حفظ نسبة ضريبة البند:\n$error');
+      AppWidgets.showError(context, 'تعذر حفظ ضريبة المعدات للبند:\n$error');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -557,13 +559,13 @@ class _ProjectItemTaxSettingsPageState
   Widget build(BuildContext context) {
     if (!_canAccessProject) {
       return const AppScaffold(
-        title: 'ضريبة بنود المشروع',
+        title: 'ضريبة المعدات حسب البند',
         child: AppError(message: 'المشروع خارج نطاق المحافظة أو الإسناد.'),
       );
     }
 
     return AppScaffold(
-      title: 'ضريبة بنود المشروع',
+      title: 'ضريبة المعدات حسب البند',
       showBackButton: true,
       child: AppPage(
         scrollable: false,
@@ -571,15 +573,15 @@ class _ProjectItemTaxSettingsPageState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             AppPageHeader(
-              title: 'نسبة الضريبة حسب البند',
+              title: 'ضريبة المعدات حسب البند',
               subtitle: widget.projectName,
               icon: Icons.percent_outlined,
             ),
             AppSpacing.verticalSm,
             const Text(
-              'تُطبق النسبة الخاصة على سندات الصرف المرتبطة بالبند. '
-              'إذا لم تُحدد نسبة خاصة، تُستخدم نسبة المشروع الافتراضية. '
-              'احفظ 0% لإعفاء بند بعينه.',
+              'نسبة واحدة لكل بند تُطبق على جميع أسطر قسم تكاليف المعدات، '
+              'وتدخل في إجمالي المعدات المخططة. لا تُستخدم هذه النسبة في '
+              'السندات؛ ضريبة السندات تُحدد من إعداد المشروع المستقل.',
               style: AppTextStyles.bodySecondary,
             ),
             AppSpacing.verticalMd,
@@ -627,11 +629,13 @@ class _ProjectItemTaxSettingsPageState
                     itemBuilder: (context, index) {
                       final item = items[index];
                       final data = item.data();
-                      final hasItemRate = data.containsKey('taxRate');
-                      final rate = hasItemRate
-                          ? ProjectCosts.nonNegative(data['taxRate'])
-                          : widget.projectDefaultRate;
-                      final note = _text(data['taxNote']);
+                      final hasItemRate =
+                          ProjectCosts.hasEquipmentTaxRate(data);
+                      final rate = ProjectCosts.equipmentTaxRateOf(data);
+                      final note = _text(
+                        data[ProjectCosts.equipmentTaxNoteField] ??
+                            data['taxNote'],
+                      );
                       final name = _text(
                         data['name'],
                         fallback: _text(
@@ -641,10 +645,8 @@ class _ProjectItemTaxSettingsPageState
                       );
                       final code = _text(data['code']);
                       final rateLabel = hasItemRate
-                          ? 'نسبة خاصة بالبند: ${ProjectCosts.formatNumber(rate)}%'
-                          : widget.projectDefaultRate > 0
-                              ? 'موروثة من النسبة الافتراضية: ${ProjectCosts.formatNumber(rate)}%'
-                              : 'غير مفعّلة (0%)';
+                          ? 'ضريبة المعدات للبند: ${ProjectCosts.formatNumber(rate)}%'
+                          : 'لا توجد ضريبة معدات لهذا البند (0%)';
 
                       return AppCard(
                         child: Row(
@@ -681,19 +683,13 @@ class _ProjectItemTaxSettingsPageState
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
-                                  if (!hasItemRate &&
-                                      widget.projectDefaultRate <= 0)
-                                    const Text(
-                                      'لم تُحدد نسبة خاصة أو افتراضية.',
-                                      style: AppTextStyles.small,
-                                    ),
                                   if (note.isNotEmpty)
                                     Text(note, style: AppTextStyles.small),
                                 ],
                               ),
                             ),
                             IconButton(
-                              tooltip: 'تحديد نسبة البند',
+                              tooltip: 'تحديد ضريبة المعدات للبند',
                               onPressed: _saving
                                   ? null
                                   : () => _editItemTax(

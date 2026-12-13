@@ -188,6 +188,10 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
   double get _itemActualTotal =>
       ProjectCosts.actualTotalOf(_itemData);
 
+  /// ضريبة المعدات المخططة لهذا البند فقط (لا تمس ضريبة السندات).
+  double get _equipmentTaxRate =>
+      ProjectCosts.equipmentTaxRateOf(_itemData);
+
   /// الأسطر الفعلية التي سجلها مشرف البند (للعرض والمقارنة هنا).
   CostLines get _actualLines => CostLines.fromData(
         _itemData,
@@ -619,11 +623,34 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
           .where('projectId', isEqualTo: widget.projectId)
           .get();
 
-      // تكاليف البند: أسطر مفصّلة + مجاميع الأقسام،
-      // وتُحفظ في التفاصيل وفي وثيقة البند.
+      // أعد قراءة نسبة ضريبة المعدات حتى لا يحفظ نموذج قديم نسبة تغيّرت
+      // من صفحة إعدادات الضريبة بعد فتح هذه الشاشة.
+      final latestItemDoc =
+          await _firestore.collection('items').doc(widget.itemId).get();
+      final latestItem = latestItemDoc.data() ?? _itemData!;
+      if (!latestItemDoc.exists ||
+          _stringValue(latestItem['projectId']) != widget.projectId) {
+        throw Exception('تعذر التحقق من البند أو المشروع.');
+      }
+      final equipmentTaxRate = ProjectCosts.equipmentTaxRateOf(latestItem);
+
+      // تكاليف البند: أسطر مفصّلة + مجاميع الأقسام، وتُحفظ في التفاصيل
+      // وفي وثيقة البند. الضريبة تُضاف إلى المعدات المخططة فقط.
       final costData = _plannedLines.toSaveData(
         contractQuantity: _contractQuantity,
-      );
+        equipmentTaxRate: equipmentTaxRate,
+      )
+        ..addAll(<String, dynamic>{
+          ProjectCosts.equipmentTaxRateField: equipmentTaxRate,
+          ProjectCosts.equipmentTaxNoteField:
+              latestItem[ProjectCosts.equipmentTaxNoteField] ??
+                  latestItem['taxNote'] ??
+                  '',
+          'taxRate': FieldValue.delete(),
+          'taxNote': FieldValue.delete(),
+          'taxUpdatedBy': FieldValue.delete(),
+          'taxUpdatedAt': FieldValue.delete(),
+        });
 
       final itemTotalCost =
           ProjectCosts.toDouble(costData[ProjectCosts.totalField]);
@@ -1546,7 +1573,7 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
   Widget _buildCostsSection() {
     final lines = _plannedLines;
     final actualLines = _actualLines;
-    final plannedTotal = lines.grandTotal;
+    final plannedTotal = lines.grandTotalWithEquipmentTax(_equipmentTaxRate);
     final actualTotal = _itemActualTotal;
     final contract = _contractQuantity;
     final unit =
@@ -1567,12 +1594,14 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const AppSectionTitle(
+        AppSectionTitle(
           title: 'تكاليف البند (المخطط)',
           subtitle:
               'سطر لكل مادة أو مهنة أو معدة أو نوع وقود. '
               'التكلفة تُحسب من المعادلة ويمكن تثبيتها يدويًا، '
-              'ومجاميع الأقسام تنتقل تلقائيًا إلى تكلفة المشروع.',
+              'ومجاميع الأقسام تنتقل تلقائيًا إلى تكلفة المشروع. '
+              'المعدات تشمل ضريبة هذا البند بنسبة '
+              '${ProjectCosts.formatNumber(_equipmentTaxRate)}%.',
           icon: Icons.payments_outlined,
         ),
         AppSpacing.verticalSm,
@@ -1816,7 +1845,10 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
     final color = _accentFor(kind);
     final picked = _pickedLinesOf(kind);
     final missing = _missingPriceIn(picked, kind);
-    final plannedTotal = planned.totalOf(kind);
+    final plannedTotal = planned.totalOf(
+      kind,
+      equipmentTaxRate: _equipmentTaxRate,
+    );
     final actualTotal = actualLines.totalOf(kind);
 
     final details = <String>[
@@ -1839,6 +1871,7 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
         schema: schema,
         controller: _costEditors[kind]!,
         accent: color,
+        equipmentTaxRate: _equipmentTaxRate,
         priceEditable: true,
         analysisRows: _isSanaaProject ? null : const [],
         // إلغاء ✓ هنا يُزيل السطر من مخطط البند وتكليف المشرف.
@@ -1858,7 +1891,10 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
 
   /// لوحة المقارنة بين ما سجّله مشرف البند والمخطط.
   Widget _buildComparisonPanel(CostLines planned, CostLines actualLines) {
-    final diff = planned.diff(actualLines);
+    final diff = planned.diff(
+      actualLines,
+      equipmentTaxRate: _equipmentTaxRate,
+    );
 
     var valuedRows = 0;
 
@@ -1887,6 +1923,7 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
               title: 'ما سجله مشرف البند مقابل المخطط',
               plannedLabel: 'مخطط',
               actualLabel: 'فعلي',
+              equipmentTaxRate: _equipmentTaxRate,
               accent: AppColors.supervisor,
               hideEmptyRows: true,
               framed: false,
@@ -1900,7 +1937,10 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
   Widget _buildProjectCostsPanel(CostLines planned) {
     final current = <String, double>{
       for (final category in ProjectCosts.categories)
-        category.key: planned.totalOf(_kindOf(category.key)),
+        category.key: planned.totalOf(
+          _kindOf(category.key),
+          equipmentTaxRate: _equipmentTaxRate,
+        ),
     };
 
     final projected = <String, double>{

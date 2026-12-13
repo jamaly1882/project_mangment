@@ -76,6 +76,7 @@ class SupervisorItemCostRecord {
     required this.contractQuantity,
     required this.executedQuantity,
     required this.plannedLines,
+    required this.equipmentTaxRate,
     required this.recordedLines,
     required this.unitemizedByCategory,
     required this.storedActualTotal,
@@ -99,6 +100,9 @@ class SupervisorItemCostRecord {
 
   /// مخطط المدير للمقارنة فقط؛ لا يدخل ضمن الفعلي المسجَّل.
   final CostLines plannedLines;
+
+  /// ضريبة المعدات الخاصة بهذا البند (للمخطط فقط).
+  final double equipmentTaxRate;
 
   /// الأسطر الفعلية التي أُدخلت لها كميات أو تكلفة موجبة فقط.
   final CostLines recordedLines;
@@ -126,7 +130,8 @@ class SupervisorItemCostRecord {
   /// `'items'` أو `'item_details'` — المصدر الذي أُخذت منه التكاليف الفعلية.
   final String actualSourceName;
 
-  double get plannedTotal => plannedLines.grandTotal;
+  double get plannedTotal =>
+      plannedLines.grandTotalWithEquipmentTax(equipmentTaxRate);
 
   double get actualTotal =>
       recordedLines.grandTotal +
@@ -214,8 +219,11 @@ class SupervisorRecordedCosts {
     };
     for (final record in items) {
       for (final schema in CostLineSchema.ordered) {
-        totals[schema.categoryKey] =
-            totals[schema.categoryKey]! + record.plannedLines.totalOf(schema.kind);
+        totals[schema.categoryKey] = totals[schema.categoryKey]! +
+            record.plannedLines.totalOf(
+              schema.kind,
+              equipmentTaxRate: record.equipmentTaxRate,
+            );
       }
     }
     return totals;
@@ -411,6 +419,7 @@ class SupervisorRecordedCosts {
       contractQuantity: contractQuantity,
       executedQuantity: executedQuantity,
       plannedLines: plannedLines,
+      equipmentTaxRate: ProjectCosts.equipmentTaxRateOf(plannedSource),
       recordedLines: recordedLines,
       unitemizedByCategory: unitemized,
       storedActualTotal: ProjectCosts.actualTotalOf(actualSource),

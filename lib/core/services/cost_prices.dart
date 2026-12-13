@@ -382,8 +382,19 @@ class CostPrices {
       final updatedActual = mirrorPlannedPrices(
         planned: planned, actual: currentActual,
       );
+      final equipmentTaxRate = ProjectCosts.equipmentTaxRateOf(item);
       final data = <String, dynamic>{
-        ...planned.toSaveData(contractQuantity: quantity),
+        ...planned.toSaveData(
+          contractQuantity: quantity,
+          equipmentTaxRate: equipmentTaxRate,
+        ),
+        ProjectCosts.equipmentTaxRateField: equipmentTaxRate,
+        ProjectCosts.equipmentTaxNoteField:
+            item[ProjectCosts.equipmentTaxNoteField] ?? item['taxNote'] ?? '',
+        'taxRate': FieldValue.delete(),
+        'taxNote': FieldValue.delete(),
+        'taxUpdatedBy': FieldValue.delete(),
+        'taxUpdatedAt': FieldValue.delete(),
         ...updatedActual.toSaveData(actual: true, contractQuantity: quantity),
         'priceUpdatedBy': userId,
         'priceUpdatedAt': FieldValue.serverTimestamp(),
@@ -410,6 +421,97 @@ class CostPrices {
           'updatedBy': userId, 'createdAt': FieldValue.serverTimestamp(),
         });
       }
+    });
+  }
+
+  /// يحفظ نسبة ضريبة المعدات للبند ويعيد حساب إجمالي المعدات المخطط
+  /// دون تعديل أي كمية أو تكلفة فعلية سجّلها المشرف.
+  static Future<void> saveEquipmentTaxRate({
+    required String itemId,
+    required String projectId,
+    required String userId,
+    required double? equipmentTaxRate,
+    String note = '',
+  }) async {
+    final firestore = FirebaseFirestore.instance;
+    final itemRef = firestore.collection('items').doc(itemId);
+    final detailsRef = firestore.collection('item_details').doc(itemId);
+    final safeRate = equipmentTaxRate == null
+        ? 0.0
+        : ProjectCosts.equipmentTaxRateOf(<String, dynamic>{
+            ProjectCosts.equipmentTaxRateField: equipmentTaxRate,
+          });
+    final rateUpdate = equipmentTaxRate == null
+        ? FieldValue.delete()
+        : safeRate;
+    final noteUpdate = equipmentTaxRate == null
+        ? FieldValue.delete()
+        : note.trim();
+
+    await firestore.runTransaction((transaction) async {
+      final itemDoc = await transaction.get(itemRef);
+      if (!itemDoc.exists) throw Exception('البند غير موجود.');
+      final item = itemDoc.data() ?? <String, dynamic>{};
+      if ((item['projectId'] ?? '').toString().trim() != projectId.trim()) {
+        throw Exception('البند لا يتبع المشروع المحدد.');
+      }
+      final detailsDoc = await transaction.get(detailsRef);
+      final details = detailsDoc.data() ?? <String, dynamic>{};
+      final contractQuantity = ProjectCosts.nonNegative(
+        item['contractQuantity'],
+      );
+      final quantity = contractQuantity > 0
+          ? contractQuantity
+          : ProjectCosts.nonNegative(item['executedQuantity']);
+      final unit = (item['unit'] ?? '').toString();
+      final plannedSource =
+          CostLines.fromData(details, contractQuantity: quantity, unit: unit)
+                  .isNotEmpty
+              ? details
+              : item;
+      final planned = CostLines.fromData(
+        plannedSource,
+        contractQuantity: quantity,
+        unit: unit,
+      );
+      final plannedData = planned.toSaveData(
+        contractQuantity: quantity,
+        equipmentTaxRate: safeRate,
+      );
+      final stamp = FieldValue.serverTimestamp();
+      final commonUpdate = <String, dynamic>{
+        ...plannedData,
+        ProjectCosts.equipmentTaxRateField: rateUpdate,
+        ProjectCosts.equipmentTaxNoteField: noteUpdate,
+        ProjectCosts.equipmentTaxUpdatedByField: userId,
+        ProjectCosts.equipmentTaxUpdatedAtField: stamp,
+        'updatedAt': stamp,
+      };
+      final legacyTaxCleanup = <String, dynamic>{
+        'taxRate': FieldValue.delete(),
+        'taxNote': FieldValue.delete(),
+        'taxUpdatedBy': FieldValue.delete(),
+        'taxUpdatedAt': FieldValue.delete(),
+      };
+      // لا نكتب executedCost هنا؛ تغيير ضريبة المخطط لا يعيد تسعير
+      // التنفيذ السابق ولا يغيّر سجلات المشرف أو الكميات المنفذة.
+      final itemUpdate = <String, dynamic>{
+        ...commonUpdate,
+        ...legacyTaxCleanup,
+      };
+      transaction.set(itemRef, itemUpdate, SetOptions(merge: true));
+      transaction.set(
+        detailsRef,
+        <String, dynamic>{
+          ...commonUpdate,
+          ...legacyTaxCleanup,
+          'projectId': projectId,
+          'itemId': itemId,
+          'contractQuantity': item['contractQuantity'],
+          'unit': item['unit'],
+        },
+        SetOptions(merge: true),
+      );
     });
   }
 
@@ -588,7 +690,20 @@ class CostPrices {
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
-      final plannedData = planned.toSaveData(contractQuantity: quantity);
+      final equipmentTaxRate = ProjectCosts.equipmentTaxRateOf(item);
+      final plannedData = <String, dynamic>{
+        ...planned.toSaveData(
+          contractQuantity: quantity,
+          equipmentTaxRate: equipmentTaxRate,
+        ),
+        ProjectCosts.equipmentTaxRateField: equipmentTaxRate,
+        ProjectCosts.equipmentTaxNoteField:
+            item[ProjectCosts.equipmentTaxNoteField] ?? item['taxNote'] ?? '',
+        'taxRate': FieldValue.delete(),
+        'taxNote': FieldValue.delete(),
+        'taxUpdatedBy': FieldValue.delete(),
+        'taxUpdatedAt': FieldValue.delete(),
+      };
       final actualData = actual.toSaveData(
         actual: true,
         contractQuantity: quantity,
