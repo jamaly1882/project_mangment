@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/previous_prices.dart';
+import '../../core/services/governorate_scope.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/costs.dart';
 import '../../core/theme/app_text_styles.dart';
@@ -41,6 +42,30 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
 
   String _searchText = '';
 
+  bool _scopeLoading = true;
+  String _governorateName = '';
+  String? _scopeError;
+
+  bool get _isSanaaScope => GovernorateNames.isSanaa(_governorateName);
+
+  static const List<String> _localTypeUnits = <String>[
+    'م3',
+    'م2',
+    'م',
+    'م.ط',
+    'طن',
+    'كجم',
+    'قطعة',
+    'عدد',
+    'كم',
+    'م3*كم',
+    'طن*كم',
+    'لتر',
+    'يوم',
+    'ساعة',
+    'أخرى',
+  ];
+
   // ============================================================
   // مرجع أنواع البند
   // ============================================================
@@ -50,6 +75,51 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
         .collection('item_definitions')
         .doc(widget.itemDefinitionId)
         .collection('types');
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadGovernorateScope();
+  }
+
+  Future<void> _loadGovernorateScope() async {
+    if (mounted && !_scopeLoading) {
+      setState(() {
+        _scopeLoading = true;
+        _scopeError = null;
+      });
+    }
+
+    try {
+      final definition = await firestore
+          .collection('item_definitions')
+          .doc(widget.itemDefinitionId)
+          .get();
+      final governorateId =
+          (definition.data()?['governorateId'] ?? '').toString().trim();
+      if (!definition.exists || governorateId.isEmpty) {
+        throw StateError('تعذر تحديد محافظة البند.');
+      }
+
+      final governorateName =
+          await GovernorateNames.resolveById(governorateId);
+      if (governorateName.isEmpty) {
+        throw StateError('تعذر قراءة المحافظة المرتبطة بالبند.');
+      }
+      if (!mounted) return;
+
+      setState(() {
+        _governorateName = governorateName;
+        _scopeLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _scopeError = e.toString().replaceFirst('Bad state: ', '');
+        _scopeLoading = false;
+      });
+    }
   }
 
   // ============================================================
@@ -69,6 +139,11 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
   Future<void> showTypeDialog({
     DocumentSnapshot<Map<String, dynamic>>? doc,
   }) async {
+    if (_scopeLoading || _scopeError != null || _governorateName.isEmpty) {
+      AppWidgets.showError(context, 'تعذر التحقق من محافظة البند.');
+      return;
+    }
+
     final data = doc?.data();
 
     final controller = TextEditingController(
@@ -76,18 +151,33 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
     );
 
     // كود البند في خلاصة أسعار 1447هـ (اختياري للأنواع القديمة).
+    final existingPriceSource =
+        (data?['previousPriceSource'] ?? '').toString().trim();
+    final bool existingPriceIsSanaa =
+        existingPriceSource.contains(GovernorateNames.sanaa);
     final codeController = TextEditingController(
-      text: (data?['code'] ?? data?['previousPriceCode'])
-              ?.toString() ??
-          '',
+      text: !_isSanaaScope && existingPriceIsSanaa
+          ? ''
+          : (data?['code'] ?? data?['previousPriceCode'])?.toString() ?? '',
     );
 
-    // سعر الوحدة السابق (1447هـ) — «سعر سابق».
-    final dynamic existingPrice = data?['previousPrice'];
+    // أسعار 1447هـ المعلّمة كمصدر صنعاء لا تُعرض خارج كتالوج صنعاء.
+    final dynamic rawExistingPrice = data?['previousPrice'];
+    final dynamic existingPrice =
+        !_isSanaaScope && existingPriceIsSanaa ? null : rawExistingPrice;
     final previousPriceController = TextEditingController(
       text: existingPrice is num
           ? ProjectCosts.toEditText(existingPrice.toDouble())
           : '',
+    );
+    final storedPriceYear =
+        (data?['previousPriceYear'] ?? '').toString().trim();
+    final existingPriceYear =
+        !_isSanaaScope && existingPriceIsSanaa ? '' : storedPriceYear;
+    final previousPriceYearController = TextEditingController(
+      text: existingPriceYear.isNotEmpty
+          ? existingPriceYear
+          : (_isSanaaScope ? previousPricesYear : ''),
     );
 
     String? selectedUnit = (data?['unit'] ?? '').toString().trim().isEmpty
@@ -95,7 +185,7 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
         : data!['unit'].toString().trim();
 
     final units = <String>{
-      ...previousTypeUnits,
+      ...(_isSanaaScope ? previousTypeUnits : _localTypeUnits),
       if (selectedUnit != null) selectedUnit,
     }.toList();
 
@@ -193,12 +283,18 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
-                        decoration: const InputDecoration(
-                          labelText: 'سعر سابق (${previousPricesYear})',
-                          hintText: 'سعر الوحدة من خلاصة الأسعار',
-                          prefixIcon: Icon(Icons.price_change_outlined),
+                        decoration: InputDecoration(
+                          labelText: _isSanaaScope
+                              ? 'سعر سابق ($previousPricesYear)'
+                              : 'سعر مرجعي خاص بـ$_governorateName',
+                          hintText: _isSanaaScope
+                              ? 'سعر الوحدة من خلاصة الأسعار'
+                              : 'أدخل سعر المحافظة لهذا النوع',
+                          prefixIcon: const Icon(Icons.price_change_outlined),
                           suffixText: 'ريال',
-                          helperText: 'يُقترح تلقائيًا عند تسعير البند',
+                          helperText: _isSanaaScope
+                              ? 'يُقترح تلقائيًا عند تسعير البند'
+                              : 'يُستخدم لهذا النوع داخل المحافظة فقط',
                         ),
                         validator: (value) {
                           final text = (value ?? '').trim();
@@ -212,6 +308,17 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
                           return null;
                         },
                       ),
+                      if (!_isSanaaScope) ...[
+                        AppSpacing.verticalSm,
+                        TextFormField(
+                          controller: previousPriceYearController,
+                          decoration: const InputDecoration(
+                            labelText: 'سنة أو مرجع السعر',
+                            hintText: 'مثال: 2026 أو أسعار 1448هـ',
+                            prefixIcon: Icon(Icons.event_note_outlined),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -242,6 +349,17 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
                       .replaceAll(',', '.');
                   final double? previousPrice =
                       priceText.isEmpty ? null : double.tryParse(priceText);
+                  final double? oldPreviousPrice = existingPrice is num
+                      ? existingPrice.toDouble()
+                      : null;
+                  final bool priceUnchanged =
+                      previousPrice == null && oldPreviousPrice == null ||
+                          previousPrice != null &&
+                              oldPreviousPrice != null &&
+                              (previousPrice - oldPreviousPrice).abs() < 0.000001;
+                  final String priceYear = _isSanaaScope
+                      ? previousPricesYear
+                      : previousPriceYearController.text.trim();
 
                   try {
                     // ==================================================
@@ -304,9 +422,14 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
                       'code': code,
                       'unit': selectedUnit,
                       'previousPrice': previousPrice,
-                      'previousPriceYear': previousPricesYear,
-                      if (code != null && previousPrice != null)
-                        'previousPriceSource': previousPricesSource,
+                      'previousPriceYear': previousPrice == null || priceYear.isEmpty
+                          ? null
+                          : priceYear,
+                      'previousPriceSource': _isSanaaScope &&
+                              priceUnchanged &&
+                              existingPriceSource.isNotEmpty
+                          ? existingPriceSource
+                          : null,
                     };
 
                     if (!isEditing) {
@@ -366,6 +489,7 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
     controller.dispose();
     codeController.dispose();
     previousPriceController.dispose();
+    previousPriceYearController.dispose();
 
     // ==========================================================
     // رسالة النجاح
@@ -574,8 +698,24 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_scopeLoading) {
+      return const AppScaffold(
+        title: 'أنواع البند',
+        child: AppLoading(message: 'جاري التحقق من محافظة البند...'),
+      );
+    }
+    if (_scopeError != null || _governorateName.isEmpty) {
+      return AppScaffold(
+        title: 'أنواع البند',
+        child: AppError(
+          message: _scopeError ?? 'تعذر تحديد محافظة البند.',
+          onRetry: _loadGovernorateScope,
+        ),
+      );
+    }
+
     return AppScaffold(
-      title: 'أنواع البند',
+      title: 'أنواع البند — $_governorateName',
       showBackButton: true,
       actions: [
         // ========================================================
@@ -698,7 +838,8 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
 
                   AppPageHeader(
                     title: 'أنواع البند',
-                    subtitle: 'إدارة الأنواع التابعة للبند الرئيسي.',
+                    subtitle:
+                        'إدارة الأنواع التابعة للبند في $_governorateName.',
                     icon: Icons.list_alt_outlined,
                     trailing: AppButton(
                       text: 'إضافة نوع',
@@ -896,8 +1037,20 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
                             (data['unit'] ?? '').toString().trim();
 
                         final rawPrice = data['previousPrice'];
-                        final double? previousPrice =
-                            rawPrice is num ? rawPrice.toDouble() : null;
+                        final priceSource =
+                            (data['previousPriceSource'] ?? '').toString();
+                        final isSanaaReference =
+                            priceSource.contains(GovernorateNames.sanaa);
+                        final double? previousPrice = rawPrice is num &&
+                                (_isSanaaScope || !isSanaaReference)
+                            ? rawPrice.toDouble()
+                            : null;
+                        final priceYear =
+                            (data['previousPriceYear'] ?? '').toString().trim();
+                        final priceLabel = _isSanaaScope
+                            ? 'سعر سابق (${priceYear.isEmpty ? previousPricesYear : priceYear})'
+                            : 'سعر مرجعي للمحافظة'
+                                '${priceYear.isEmpty ? '' : ' ($priceYear)'}';
 
                         return _TypeCard(
                           name: name,
@@ -905,6 +1058,7 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
                           code: code.isEmpty ? null : code,
                           unit: unit,
                           previousPrice: previousPrice,
+                          previousPriceLabel: priceLabel,
                           onEdit: () {
                             showTypeDialog(
                               doc: doc,
@@ -945,8 +1099,9 @@ class _TypeCard extends StatelessWidget {
   /// وحدة البند (م3، م2، م.ط …).
   final String unit;
 
-  /// سعر الوحدة السابق لعام 1447هـ.
+  /// سعر المرجع الخاص بالنطاق الذي ينتمي إليه البند.
   final double? previousPrice;
+  final String previousPriceLabel;
 
   final VoidCallback onEdit;
   final VoidCallback onToggle;
@@ -958,6 +1113,7 @@ class _TypeCard extends StatelessWidget {
     this.code,
     this.unit = '',
     this.previousPrice,
+    required this.previousPriceLabel,
     required this.onEdit,
     required this.onToggle,
     required this.onDelete,
@@ -1049,7 +1205,7 @@ class _TypeCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: AppInfoRow(
-                  label: 'سعر سابق (${previousPricesYear})',
+                  label: previousPriceLabel,
                   value: '${ProjectCosts.formatMoney(previousPrice!)}',
                   icon: Icons.price_change_outlined,
                 ),

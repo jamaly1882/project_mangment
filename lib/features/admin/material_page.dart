@@ -2,6 +2,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/governorate_scope.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -31,6 +32,34 @@ class _MaterialPageState extends State<MaterialPage> {
 
   final CollectionReference<Map<String, dynamic>> materials =
       FirebaseFirestore.instance.collection('materials');
+
+  GovernorateScope _scope = GovernorateScope.unresolved;
+  bool _scopeLoading = true;
+  String _scopeGovernorateName = '';
+
+  Query<Map<String, dynamic>> get _scopedMaterialsQuery => materials.where(
+        'governorateId',
+        isEqualTo: _scope.governorateId,
+      );
+
+  @override
+  void initState() {
+    super.initState();
+    _loadGovernorateScope();
+  }
+
+  Future<void> _loadGovernorateScope() async {
+    final scope = await GovernorateScope.current();
+    final governorateName = scope.isScoped
+        ? await GovernorateNames.resolveById(scope.governorateId)
+        : '';
+    if (!mounted) return;
+    setState(() {
+      _scope = scope;
+      _scopeGovernorateName = governorateName;
+      _scopeLoading = false;
+    });
+  }
 
   // ============================================================
   // البحث
@@ -77,6 +106,11 @@ class _MaterialPageState extends State<MaterialPage> {
   Future<void> showMaterialDialog({
     DocumentSnapshot<Map<String, dynamic>>? doc,
   }) async {
+    if (!_scope.isValid || !_scope.isScoped || _scopeGovernorateName.isEmpty) {
+      AppWidgets.showError(context, 'تعذر التحقق من محافظة الحساب.');
+      return;
+    }
+
     final controller = TextEditingController(
       text: doc?.data()?['name']?.toString() ?? '',
     );
@@ -169,17 +203,11 @@ class _MaterialPageState extends State<MaterialPage> {
                     // منع التكرار
                     // ==================================================
 
-                    final duplicateSnapshot =
-                        await materials
-                            .where(
-                              'name',
-                              isEqualTo: name,
-                            )
-                            .get();
-
-                    final bool duplicate =
-                        duplicateSnapshot.docs.any(
-                      (item) => item.id != doc?.id,
+                    final scopedSnapshot = await _scopedMaterialsQuery.get();
+                    final bool duplicate = scopedSnapshot.docs.any(
+                      (item) =>
+                          item.id != doc?.id &&
+                          (item.data()['name'] ?? '').toString().trim() == name,
                     );
 
                     if (duplicate) {
@@ -204,6 +232,8 @@ class _MaterialPageState extends State<MaterialPage> {
                           Map<String, dynamic>> newDoc =
                           await materials.add({
                         'name': name,
+                        'governorateId': _scope.governorateId,
+                        'governorateName': _scopeGovernorateName,
                         'active': true,
                         'createdAt':
                             FieldValue.serverTimestamp(),
@@ -521,8 +551,24 @@ class _MaterialPageState extends State<MaterialPage> {
   Widget build(
     BuildContext context,
   ) {
+    if (_scopeLoading) {
+      return const AppScaffold(
+        title: 'المواد',
+        child: AppLoading(message: 'جاري التحقق من محافظة الحساب...'),
+      );
+    }
+    if (!_scope.isValid || !_scope.isScoped || _scopeGovernorateName.isEmpty) {
+      return AppScaffold(
+        title: 'المواد',
+        child: AppError(
+          message: 'تعذر التحقق من محافظة الحساب. راجع المسؤول.',
+          onRetry: _loadGovernorateScope,
+        ),
+      );
+    }
+
     return AppScaffold(
-      title: 'المواد',
+      title: 'مواد $_scopeGovernorateName',
 
       // ========================================================
       // أزرار أعلى الصفحة
@@ -588,7 +634,7 @@ class _MaterialPageState extends State<MaterialPage> {
 
         child: StreamBuilder<
             QuerySnapshot<Map<String, dynamic>>>(
-          stream: materials.snapshots(),
+          stream: _scopedMaterialsQuery.snapshots(),
 
           builder: (
             context,

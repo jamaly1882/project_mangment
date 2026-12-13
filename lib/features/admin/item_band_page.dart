@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/constants/previous_prices.dart';
 import '../../core/utils/costs.dart';
+import '../../core/services/governorate_scope.dart';
 import '../../core/services/previous_prices_import.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
@@ -36,6 +37,36 @@ class _ItemBandPageState extends State<ItemBandPage> {
       FirebaseFirestore.instance.collection(
         'item_definitions',
       );
+
+  GovernorateScope _scope = GovernorateScope.unresolved;
+  bool _scopeLoading = true;
+  bool _isSanaaScope = false;
+  String _scopeGovernorateName = '';
+
+  Query<Map<String, dynamic>> get _scopedItemsQuery => items.where(
+        'governorateId',
+        isEqualTo: _scope.governorateId,
+      );
+
+  @override
+  void initState() {
+    super.initState();
+    _loadGovernorateScope();
+  }
+
+  Future<void> _loadGovernorateScope() async {
+    final scope = await GovernorateScope.current();
+    final governorateName = scope.isScoped
+        ? await GovernorateNames.resolveById(scope.governorateId)
+        : '';
+    if (!mounted) return;
+    setState(() {
+      _scope = scope;
+      _scopeGovernorateName = governorateName;
+      _isSanaaScope = GovernorateNames.isSanaa(governorateName);
+      _scopeLoading = false;
+    });
+  }
 
   // ============================================================
   // البحث
@@ -82,6 +113,11 @@ class _ItemBandPageState extends State<ItemBandPage> {
   Future<void> showItemDialog({
     DocumentSnapshot<Map<String, dynamic>>? doc,
   }) async {
+    if (!_scope.isValid || !_scope.isScoped || _scopeGovernorateName.isEmpty) {
+      AppWidgets.showError(context, 'تعذر التحقق من محافظة الحساب.');
+      return;
+    }
+
     final controller = TextEditingController(
       text: doc?.data()?['name']?.toString() ?? '',
     );
@@ -209,20 +245,14 @@ class _ItemBandPageState extends State<ItemBandPage> {
                     // التأكد من عدم التكرار
                     // ==================================================
 
-                    final duplicateSnapshot =
-                        await items
-                            .where(
-                              'name',
-                              isEqualTo: name,
-                            )
-                            .get();
-
-                    final bool duplicate =
-                        duplicateSnapshot.docs.any(
-                      (item) => item.id != doc?.id,
+                    final scopedSnapshot = await _scopedItemsQuery.get();
+                    final duplicateName = scopedSnapshot.docs.any(
+                      (item) =>
+                          item.id != doc?.id &&
+                          (item.data()['name'] ?? '').toString().trim() == name,
                     );
 
-                    if (duplicate) {
+                    if (duplicateName) {
                       if (!dialogContext.mounted) {
                         return;
                       }
@@ -237,11 +267,10 @@ class _ItemBandPageState extends State<ItemBandPage> {
 
                     // منع تكرار كود البند.
                     if (code.isNotEmpty) {
-                      final codeSnapshot =
-                          await items.where('code', isEqualTo: code).get();
-
-                      final bool codeTaken = codeSnapshot.docs.any(
-                        (item) => item.id != doc?.id,
+                      final codeTaken = scopedSnapshot.docs.any(
+                        (item) =>
+                            item.id != doc?.id &&
+                            (item.data()['code'] ?? '').toString().trim() == code,
                       );
 
                       if (codeTaken) {
@@ -268,6 +297,8 @@ class _ItemBandPageState extends State<ItemBandPage> {
                           await items.add({
                         'name': name,
                         'code': code.isEmpty ? null : code,
+                        'governorateId': _scope.governorateId,
+                        'governorateName': _scopeGovernorateName,
                         'active': true,
                         'createdAt':
                             FieldValue.serverTimestamp(),
@@ -589,6 +620,14 @@ class _ItemBandPageState extends State<ItemBandPage> {
   /// يضيف أقسام الأعمال الثلاثة (ترابية / إسفلتية / إنشائية) وأنواعها
   /// المسعّرة من خلاصة أسعار 1447هـ، دون تكرار أو تعديل لما هو موجود.
   Future<void> importPreviousPrices() async {
+    if (!_scope.isValid || !_scope.isScoped || !_isSanaaScope) {
+      AppWidgets.showWarning(
+        context,
+        'قائمة أسعار 1447هـ المرجعية مخصصة لمحافظة صنعاء فقط.',
+      );
+      return;
+    }
+
     final bool confirmed = await AppWidgets.showConfirmDialog(
       context: context,
       title: 'استيراد أسعار 1447هـ',
@@ -646,6 +685,7 @@ class _ItemBandPageState extends State<ItemBandPage> {
 
     try {
       result = await PreviousPricesImporter.import(
+        scope: _scope,
         onProgress: (processed, count) {
           total = count == 0 ? 1 : count;
           progress.value = (processed / total).clamp(0.0, 1.0);
@@ -763,8 +803,24 @@ class _ItemBandPageState extends State<ItemBandPage> {
   Widget build(
     BuildContext context,
   ) {
+    if (_scopeLoading) {
+      return const AppScaffold(
+        title: 'البنود',
+        child: AppLoading(message: 'جاري التحقق من محافظة الحساب...'),
+      );
+    }
+    if (!_scope.isValid || !_scope.isScoped || _scopeGovernorateName.isEmpty) {
+      return AppScaffold(
+        title: 'البنود',
+        child: AppError(
+          message: 'تعذر التحقق من محافظة الحساب. راجع المسؤول.',
+          onRetry: _loadGovernorateScope,
+        ),
+      );
+    }
+
     return AppScaffold(
-      title: 'البنود',
+      title: 'بنود $_scopeGovernorateName',
 
       // ========================================================
       // أزرار أعلى الصفحة
@@ -789,13 +845,12 @@ class _ItemBandPageState extends State<ItemBandPage> {
         // استيراد أسعار 1447هـ
         // ======================================================
 
-        IconButton(
-          tooltip: 'استيراد أسعار 1447هـ',
-          onPressed: importPreviousPrices,
-          icon: const Icon(
-            Icons.cloud_download_outlined,
+        if (_isSanaaScope)
+          IconButton(
+            tooltip: 'استيراد أسعار 1447هـ لصنعاء',
+            onPressed: importPreviousPrices,
+            icon: const Icon(Icons.cloud_download_outlined),
           ),
-        ),
 
         // ======================================================
         // إضافة
@@ -842,7 +897,7 @@ class _ItemBandPageState extends State<ItemBandPage> {
 
         child: StreamBuilder<
             QuerySnapshot<Map<String, dynamic>>>(
-          stream: items.snapshots(),
+          stream: _scopedItemsQuery.snapshots(),
 
           builder: (
             context,
@@ -934,11 +989,12 @@ class _ItemBandPageState extends State<ItemBandPage> {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        AppOutlinedButton(
-                          text: 'استيراد أسعار 1447هـ',
-                          icon: Icons.cloud_download_outlined,
-                          onPressed: importPreviousPrices,
-                        ),
+                        if (_isSanaaScope)
+                          AppOutlinedButton(
+                            text: 'استيراد أسعار 1447هـ لصنعاء',
+                            icon: Icons.cloud_download_outlined,
+                            onPressed: importPreviousPrices,
+                          ),
                         AppButton(
                           text: 'إضافة بند',
                           icon: Icons.add,
@@ -1042,7 +1098,7 @@ class _ItemBandPageState extends State<ItemBandPage> {
                         title:
                             'أنواع بسعر 1447هـ',
                         value:
-                            '${PreviousPrices.pricedTypesCount}',
+                            '${_isSanaaScope ? PreviousPrices.pricedTypesCount : 0}',
                         icon:
                             Icons.price_change_outlined,
                         color:
@@ -1115,7 +1171,7 @@ class _ItemBandPageState extends State<ItemBandPage> {
                             (data['previousPriceBandKey'] ??
                                     '')
                                 .toString();
-                        final importedBand = bandKey.isEmpty
+                        final importedBand = !_isSanaaScope || bandKey.isEmpty
                             ? null
                             : PreviousPrices.bandByKey(bandKey);
                         String? detailText;

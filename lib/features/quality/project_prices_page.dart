@@ -7,6 +7,7 @@ import '../../core/services/cost_prices.dart';
 import '../../core/services/unit_analysis_import.dart';
 import '../../core/services/project_cost_sync.dart';
 import '../../core/services/project_access.dart';
+import '../../core/services/governorate_scope.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/cost_lines.dart';
@@ -60,6 +61,20 @@ class _ProjectPricesPageState extends State<ProjectPricesPage> {
   /// تقدّم الاستيراد: «٣ / ١٢».
   String? _progress;
 
+  /// Cache the authoritative governorate lookup for project cards. The
+  /// governorateId on each project, not its legacy display name, determines
+  /// whether the Sanaa-only reference import is offered.
+  final Map<String, Future<bool>> _sanaaByGovernorateId = <String, Future<bool>>{};
+
+  Future<bool> _isSanaaProjectData(Map<String, dynamic> project) {
+    final governorateId = _text(project['governorateId']);
+    if (governorateId.isEmpty) return Future<bool>.value(false);
+    return _sanaaByGovernorateId.putIfAbsent(governorateId, () async {
+      final name = await GovernorateNames.resolveById(governorateId);
+      return GovernorateNames.isSanaa(name);
+    });
+  }
+
   @override
   void dispose() {
     _searchController.dispose();
@@ -85,6 +100,23 @@ class _ProjectPricesPageState extends State<ProjectPricesPage> {
     String projectId,
   ) async {
     if (_applying || _importingProjectId != null) return;
+    try {
+      final projectDoc =
+          await _firestore.collection('projects').doc(projectId).get();
+      final actualGovernorateName = await GovernorateNames.resolveById(
+        _text(projectDoc.data()?['governorateId']),
+      );
+      if (!GovernorateNames.isSanaa(actualGovernorateName)) {
+        AppWidgets.showWarning(
+          context,
+          'جدول تحليل التكاليف المرجعي الحالي مخصص لمشاريع صنعاء فقط.',
+        );
+        return;
+      }
+    } catch (e) {
+      AppWidgets.showError(context, 'تعذر التحقق من محافظة المشروع: $e');
+      return;
+    }
 
     final user = _auth.currentUser;
     if (user == null) {
@@ -458,36 +490,54 @@ class _ProjectPricesPageState extends State<ProjectPricesPage> {
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   AppSpacing.verticalXs,
-                                  const Text(
-                                    'اضغط لاختيار بند، أو ⬇ لاستيراد '
-                                    'التكاليف لكل بنوده',
-                                    style: AppTextStyles.bodySecondary,
+                                  FutureBuilder<bool>(
+                                    future: _isSanaaProjectData(data),
+                                    builder: (context, scopeSnapshot) => Text(
+                                      scopeSnapshot.data == true
+                                          ? 'اضغط لاختيار بند، أو ⬇ لاستيراد '
+                                              'التكاليف المرجعية لصنعاء'
+                                          : scopeSnapshot.connectionState ==
+                                                  ConnectionState.waiting
+                                              ? 'جاري التحقق من محافظة المشروع...'
+                                              : 'اضغط لاختيار بند وإدخال تكاليف '
+                                                  'المحافظة الخاصة',
+                                      style: AppTextStyles.bodySecondary,
+                                    ),
                                   ),
                                 ],
                               ),
                             ),
-                            if (_importingProjectId == doc.id)
-                              const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            else
-                              IconButton(
-                                tooltip: 'استيراد التكاليف لكل بنود المشروع '
-                                    '(133 سطرًا) بلا لصق',
-                                onPressed: _applying
-                                    ? null
-                                    : () => _importAnalysisForProject(
-                                          data,
-                                          doc.id,
-                                        ),
-                                icon: const Icon(
-                                  Icons.download_for_offline_outlined,
-                                  color: AppColors.qualityCostManager,
-                                ),
-                              ),
+                            FutureBuilder<bool>(
+                              future: _isSanaaProjectData(data),
+                              builder: (context, scopeSnapshot) {
+                                if (_importingProjectId == doc.id) {
+                                  return const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  );
+                                }
+                                if (scopeSnapshot.data != true) {
+                                  return const SizedBox.shrink();
+                                }
+                                return IconButton(
+                                  tooltip: 'استيراد التكاليف المرجعية لصنعاء '
+                                      'لكل بنود المشروع',
+                                  onPressed: _applying
+                                      ? null
+                                      : () => _importAnalysisForProject(
+                                            data,
+                                            doc.id,
+                                          ),
+                                  icon: const Icon(
+                                    Icons.download_for_offline_outlined,
+                                    color: AppColors.qualityCostManager,
+                                  ),
+                                );
+                              },
+                            ),
                             IconButton(
                               tooltip: 'لصق جدول مختلف لكل بنود المشروع',
                               onPressed: _applying

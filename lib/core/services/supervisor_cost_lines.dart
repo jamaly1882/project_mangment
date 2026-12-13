@@ -6,27 +6,36 @@ import 'unit_analysis_seed.dart';
 class SupervisorCostLines {
   SupervisorCostLines._();
 
-  static Map<CostLineKind, List<String>> selectedNames(CostLines planned) {
+  static Map<CostLineKind, List<String>> selectedNames(
+    CostLines planned, {
+    bool isSanaaScope = false,
+  }) {
     return {
       for (final schema in CostLineSchema.ordered)
         schema.kind: [
           for (final line in planned[schema.kind])
-            if (_isSelected(schema, line))
+            if (_isSelected(schema, line, isSanaaScope: isSanaaScope))
               CostLineSchema.text(line, schema.titleKey),
         ],
     };
   }
 
-  static bool _isSelected(CostLineSchema schema, Map<String, dynamic> line) {
+  static bool _isSelected(
+    CostLineSchema schema,
+    Map<String, dynamic> line, {
+    required bool isSanaaScope,
+  }) {
     final name = CostLineSchema.text(line, schema.titleKey).trim();
     if (name.isEmpty || line[CostLineSchema.excludedKey] == true ||
         line[CostLineSchema.pickedKey] == false) return false;
     if (line[CostLineSchema.pickedKey] == true) return true;
 
-    // التوافق مع الأسطر القديمة التي لم تحمل علامة الاختيار: السطر المخصص
-    // أو سطر له كميات فعلية في المخطط كان مدخلاً للبند، لا بذرة فارغة.
-    final isCatalogLine = UnitAnalysisSeed.rowsOf(schema.kind)
-        .any((row) => sameLineName(row.name, name));
+    // التوافق مع أسطر جدول صنعاء القديمة التي لم تحمل علامة الاختيار:
+    // السطر المخصص أو ذو الكميات الفعلية كان مدخلاً، لا بذرة فارغة.
+    // لا نستخدم قائمة صنعاء لتصنيف بنود المحافظات الأخرى.
+    final isCatalogLine = isSanaaScope &&
+        UnitAnalysisSeed.rowsOf(schema.kind)
+            .any((row) => sameLineName(row.name, name));
     if (!isCatalogLine) return true;
     return schema.quantityKeys.isNotEmpty && schema.quantityKeys.every(
       (key) => CostLineSchema.number(line, key) > 0,

@@ -9,6 +9,18 @@ import 'package:azal/core/services/project_access.dart';
 // ============================================================
 
 void main() {
+  group('GovernorateNames — مصدر الأسعار القديمة', () {
+    test('يتعرف على صنعاء مع بادئة محافظة ومسافات', () {
+      expect(GovernorateNames.isSanaa('صنعاء'), isTrue);
+      expect(GovernorateNames.isSanaa('محافظة صنعاء'), isTrue);
+      expect(GovernorateNames.isSanaa(' محافظة   صنعاء '), isTrue);
+    });
+
+    test('لا يخلط أمانة العاصمة بصنعاء', () {
+      expect(GovernorateNames.isSanaa('أمانة العاصمة'), isFalse);
+    });
+  });
+
   group('AppRoles — مشرف المحافظة', () {
     test('الدور معرّف وتسميته عربية', () {
       expect(AppRoles.governorateManager, 'governorate_manager');

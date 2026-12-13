@@ -19,6 +19,26 @@ service cloud.firestore {
       return /databases/$(database)/documents/projects/$(projectId);
     }
 
+    function governoratePath(governorateId) {
+      return /databases/$(database)/documents/governorates/$(governorateId);
+    }
+
+    function itemPath(itemId) {
+      return /databases/$(database)/documents/items/$(itemId);
+    }
+
+    function itemDefinitionPath(definitionId) {
+      return /databases/$(database)/documents/item_definitions/$(definitionId);
+    }
+
+    function materialPath(materialId) {
+      return /databases/$(database)/documents/materials/$(materialId);
+    }
+
+    function itemTypePath(definitionId, typeId) {
+      return /databases/$(database)/documents/item_definitions/$(definitionId)/types/$(typeId);
+    }
+
     function hasUserProfile() {
       return signedIn() && exists(userPath(request.auth.uid));
     }
@@ -112,6 +132,10 @@ service cloud.firestore {
       return hasLocalScope() && currentRole() == 'quality_cost_manager';
     }
 
+    function isCatalogManager() {
+      return isProjectsDepartmentManager() || isQualityCostManager();
+    }
+
     function isMovementDepartmentManager() {
       return hasLocalScope() && currentRole() == 'movement_dept_manager';
     }
@@ -147,6 +171,95 @@ service cloud.firestore {
 
     function canReadSharedData() {
       return isGeneralManager() || hasLocalScope();
+    }
+
+    function hasCatalogGovernorate(governorateId) {
+      return nonEmptyString(governorateId) && exists(governoratePath(governorateId));
+    }
+
+    function canManageCatalogInGovernorate(governorateId) {
+      return isGeneralManager() ||
+        (isCatalogManager() && governorateId == currentGovernorateId());
+    }
+
+    function canUpdateCatalogScope() {
+      let oldGovernorateId = resource.data.get('governorateId', '');
+      let newGovernorateId = request.resource.data.get('governorateId', '');
+      return hasCatalogGovernorate(newGovernorateId) && (
+        (isGeneralManager() &&
+          (oldGovernorateId == '' || oldGovernorateId == null ||
+            oldGovernorateId == newGovernorateId)) ||
+        (isCatalogManager() &&
+          oldGovernorateId == currentGovernorateId() &&
+          newGovernorateId == oldGovernorateId)
+      );
+    }
+
+    function canReadCatalog(data) {
+      return isGeneralManager() ||
+        (hasLocalScope() && data.get('governorateId', '') == currentGovernorateId());
+    }
+
+    function canReadItemTypes(definitionId) {
+      let path = itemDefinitionPath(definitionId);
+      return exists(path) && (
+        isGeneralManager() ||
+        (hasLocalScope() && get(path).data.get('governorateId', '') == currentGovernorateId())
+      );
+    }
+
+    function canManageItemTypes(definitionId) {
+      let path = itemDefinitionPath(definitionId);
+      return exists(path) && (
+        isGeneralManager() ||
+        (isCatalogManager() && get(path).data.get('governorateId', '') == currentGovernorateId())
+      );
+    }
+
+    function canReadMaterialTypes(materialId) {
+      let path = materialPath(materialId);
+      return exists(path) && (
+        isGeneralManager() ||
+        (hasLocalScope() && get(path).data.get('governorateId', '') == currentGovernorateId())
+      );
+    }
+
+    function canManageMaterialTypes(materialId) {
+      let path = materialPath(materialId);
+      return exists(path) && (
+        isGeneralManager() ||
+        (isCatalogManager() && get(path).data.get('governorateId', '') == currentGovernorateId())
+      );
+    }
+
+    function itemCatalogMatchesProject(data) {
+      let projectId = data.get('projectId', '');
+      let definitionId = data.get('itemDefinitionId', '');
+      let typeId = data.get('typeId', '');
+      return nonEmptyString(projectId) && nonEmptyString(definitionId) &&
+        nonEmptyString(typeId) && exists(projectPath(projectId)) &&
+        exists(itemDefinitionPath(definitionId)) &&
+        exists(itemTypePath(definitionId, typeId)) &&
+        get(projectPath(projectId)).data.get('governorateId', '') ==
+          get(itemDefinitionPath(definitionId)).data.get('governorateId', '');
+    }
+
+    function itemCatalogReferenceUnchanged() {
+      return request.resource.data.get('itemDefinitionId', '') ==
+          resource.data.get('itemDefinitionId', '') &&
+        request.resource.data.get('typeId', '') == resource.data.get('typeId', '');
+    }
+
+    /// Cost details and cost-change logs stay bound to the project on their item.
+    function itemRecordMatchesProject(itemId, data) {
+      let path = itemPath(itemId);
+      return nonEmptyString(itemId) && exists(path) &&
+        data.get('projectId', get(path).data.get('projectId', '')) ==
+          get(path).data.get('projectId', '');
+    }
+
+    function costChangeMatchesItem(data) {
+      return itemRecordMatchesProject(data.get('itemId', ''), data);
     }
 
     function hasProjectAssignment(projectId) {
@@ -528,36 +641,39 @@ service cloud.firestore {
           canReadProject(projectId, resource.data));
     }
 
-    // Shared catalog/master data. These collections are not project records,
-    // but an absent/disabled profile still cannot use them.
+    // Provincial catalogs. The governorateId is mandatory on each parent;
+    // type subcollections inherit their parent's scope.
     match /item_definitions/{definitionId} {
-      allow read: if canReadSharedData();
-      allow create, update, delete: if isGeneralManager() ||
-        isProjectsDepartmentManager() || isQualityCostManager();
+      allow read: if canReadCatalog(resource.data);
+      allow create: if hasCatalogGovernorate(request.resource.data.get('governorateId', '')) &&
+        canManageCatalogInGovernorate(request.resource.data.get('governorateId', ''));
+      allow update: if canUpdateCatalogScope();
+      allow delete: if canManageCatalogInGovernorate(resource.data.get('governorateId', ''));
 
       match /types/{typeId} {
-        allow read: if canReadSharedData();
-        allow create, update, delete: if isGeneralManager() ||
-          isProjectsDepartmentManager() || isQualityCostManager();
+        allow read: if canReadItemTypes(definitionId);
+        allow create, update, delete: if canManageItemTypes(definitionId);
       }
     }
 
     match /materials/{materialId} {
-      allow read: if canReadSharedData();
-      allow create, update, delete: if isGeneralManager() ||
-        isProjectsDepartmentManager() || isQualityCostManager();
+      allow read: if canReadCatalog(resource.data);
+      allow create: if hasCatalogGovernorate(request.resource.data.get('governorateId', '')) &&
+        canManageCatalogInGovernorate(request.resource.data.get('governorateId', ''));
+      allow update: if canUpdateCatalogScope();
+      allow delete: if canManageCatalogInGovernorate(resource.data.get('governorateId', ''));
 
       match /types/{typeId} {
-        allow read: if canReadSharedData();
-        allow create, update, delete: if isGeneralManager() ||
-          isProjectsDepartmentManager() || isQualityCostManager();
+        allow read: if canReadMaterialTypes(materialId);
+        allow create, update, delete: if canManageMaterialTypes(materialId);
       }
     }
 
     // A legacy top-level types collection is not used by the current UI.
     match /types/{typeId} {
-      allow read: if canReadSharedData();
-      allow write: if false;
+      // Legacy unscoped type records are not used by the current UI. Deny
+      // access instead of exposing a possible single-province price catalog.
+      allow read, write: if false;
     }
 
     match /governorates/{governorateId} {
@@ -585,17 +701,21 @@ service cloud.firestore {
     match /items/{itemId} {
       allow read: if isGeneralManager() || canAccessProject(resource.data.get('projectId', ''));
       allow create: if canCreateScopedRecord(request.resource.data) &&
+        itemCatalogMatchesProject(request.resource.data) &&
         (isGeneralManager() || isProjectsDepartmentManager() ||
           isQualityCostManager() || isProjectEngineer());
-      allow update: if isGeneralManager() || (
-        canAccessProject(resource.data.get('projectId', '')) &&
-        request.resource.data.get('projectId', '') == resource.data.get('projectId', '') &&
-        (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer() ||
-          (isProjectSupervisor() && request.resource.data.diff(resource.data)
-            .affectedKeys().hasOnly(supervisorActualFields())) ||
-          (isProjectEngineer() && request.resource.data.diff(resource.data)
-            .affectedKeys().hasOnly(engineerExecutionFields())))
-      );
+      allow update: if request.resource.data.get('projectId', '') ==
+          resource.data.get('projectId', '') &&
+        (isGeneralManager() || (
+          canAccessProject(resource.data.get('projectId', '')) &&
+          request.resource.data.get('projectId', '') == resource.data.get('projectId', '') &&
+          (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer() ||
+            (isProjectSupervisor() && request.resource.data.diff(resource.data)
+              .affectedKeys().hasOnly(supervisorActualFields())) ||
+            (isProjectEngineer() && request.resource.data.diff(resource.data)
+              .affectedKeys().hasOnly(engineerExecutionFields())))
+        )) &&
+        (itemCatalogReferenceUnchanged() || itemCatalogMatchesProject(request.resource.data));
       allow delete: if isGeneralManager() ||
         (canAccessProject(resource.data.get('projectId', '')) &&
           (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer()));
@@ -603,25 +723,21 @@ service cloud.firestore {
 
     match /item_details/{itemId} {
       allow read: if isGeneralManager() || (
-        exists(/databases/$(database)/documents/items/$(itemId)) &&
-        canAccessProject(get(/databases/$(database)/documents/items/$(itemId)).data.get('projectId', ''))
+        exists(itemPath(itemId)) &&
+        canAccessProject(get(itemPath(itemId)).data.get('projectId', ''))
       );
-      allow create: if isGeneralManager() || (
-        exists(/databases/$(database)/documents/items/$(itemId)) &&
-        canAccessProject(get(/databases/$(database)/documents/items/$(itemId)).data.get('projectId', '')) &&
-        request.resource.data.get(
-          'projectId',
-          get(/databases/$(database)/documents/items/$(itemId)).data.get('projectId', '')
-        ) == get(/databases/$(database)/documents/items/$(itemId)).data.get('projectId', '') &&
-        (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer())
-      );
-      allow update: if isGeneralManager() || (
-        exists(/databases/$(database)/documents/items/$(itemId)) &&
-        canAccessProject(get(/databases/$(database)/documents/items/$(itemId)).data.get('projectId', '')) &&
-        (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer() ||
-          (isProjectSupervisor() && request.resource.data.diff(resource.data)
-            .affectedKeys().hasOnly(supervisorActualFields())))
-      );
+      allow create: if itemRecordMatchesProject(itemId, request.resource.data) &&
+        (isGeneralManager() || (
+          canAccessProject(get(itemPath(itemId)).data.get('projectId', '')) &&
+          (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer())
+        ));
+      allow update: if itemRecordMatchesProject(itemId, request.resource.data) &&
+        (isGeneralManager() || (
+          canAccessProject(get(itemPath(itemId)).data.get('projectId', '')) &&
+          (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer() ||
+            (isProjectSupervisor() && request.resource.data.diff(resource.data)
+              .affectedKeys().hasOnly(supervisorActualFields())))
+        ));
       allow delete: if isGeneralManager() || (
         exists(/databases/$(database)/documents/items/$(itemId)) &&
         canAccessProject(get(/databases/$(database)/documents/items/$(itemId)).data.get('projectId', '')) &&
@@ -752,7 +868,8 @@ service cloud.firestore {
 
     match /item_cost_changes/{changeId} {
       allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
-      allow create: if canCreateScopedRecord(request.resource.data) &&
+      allow create: if costChangeMatchesItem(request.resource.data) &&
+        canCreateScopedRecord(request.resource.data) &&
         (isGeneralManager() || isQualityCostManager() || isProjectSupervisor()) &&
         request.resource.data.get('createdBy', '') == request.auth.uid;
       allow update, delete: if isGeneralManager();
@@ -760,7 +877,8 @@ service cloud.firestore {
 
     match /quality_price_updates/{changeId} {
       allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
-      allow create: if canCreateScopedRecord(request.resource.data) &&
+      allow create: if costChangeMatchesItem(request.resource.data) &&
+        canCreateScopedRecord(request.resource.data) &&
         (isGeneralManager() || isQualityCostManager()) &&
         request.resource.data.get('updatedBy', '') == request.auth.uid;
       allow update, delete: if isGeneralManager();
