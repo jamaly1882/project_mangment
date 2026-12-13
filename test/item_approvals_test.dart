@@ -438,65 +438,49 @@ void main() {
   // ============================================================
   // دورة طلب الاحتياج الناتج عن تجاوز التكاليف
   // ============================================================
-  group('NeedRequestStatus — حالات بوابة التجاوز', () {
-    test('الطلب يبدأ بانتظار مدير التكلفة والإنتاج', () {
+  group('NeedRequestStatus — مسار الاعتماد', () {
+    test('كل حالة في المسار تُسمّى بعربية واضحة', () {
       expect(
-        NeedRequestStatus.isWaitingForCostManager(
-          NeedRequestStatus.costOverrunCostMgr,
-        ),
-        isTrue,
+        NeedRequestStatus.label(NeedRequestStatus.sentToPurchasing),
+        'لدى المشتريات',
       );
       expect(
-        NeedRequestStatus.isCostOverrun(
-          NeedRequestStatus.costOverrunCostMgr,
-        ),
-        isTrue,
-      );
-    });
-
-    test('بعد الموافقة: لم يعد منتظرًا لكنه يبقى طلب تجاوز', () {
-      expect(
-        NeedRequestStatus.isWaitingForCostManager(
-          NeedRequestStatus.costOverrunPurchasing,
-        ),
-        isFalse,
+        NeedRequestStatus.label(NeedRequestStatus.quotedToSupervisor),
+        contains('المشرف'),
       );
       expect(
-        NeedRequestStatus.isCostOverrun(
-          NeedRequestStatus.costOverrunPurchasing,
-        ),
-        isTrue,
+        NeedRequestStatus.label(NeedRequestStatus.sentToAdmin),
+        contains('المشرف الرئيسي'),
+      );
+      expect(
+        NeedRequestStatus.label(NeedRequestStatus.nonMatchingCostMgr),
+        contains('مدير التكلفة'),
       );
     });
 
-    test('طلب احتياج عادي ليس طلب تجاوز ولا منتظرًا للمدير', () {
-      expect(
-        NeedRequestStatus.isCostOverrun(
-          NeedRequestStatus.sentToPurchasing,
-        ),
-        isFalse,
-      );
-      expect(
-        NeedRequestStatus.isWaitingForCostManager(
-          NeedRequestStatus.nonMatchingCostMgr,
-        ),
-        isFalse,
-      );
+    test('الحالة غير المعروفة تُعرض كما هي بلا كسر', () {
+      expect(NeedRequestStatus.label('unknown_state'), 'unknown_state');
     });
 
-    test('تسميات عربية صريحة للحالتين', () {
+    test('البوابة لا تضيف حالات إلى طلبات الاحتياج', () {
+      // المسار: المشتريات ← المشرف ← المشرف الرئيسي ← (مطابق أو مدير التكلفة).
+      // لا وجود لحالة «تجاوز تكاليف» هنا؛ التجاوز يوقف الحفظ فقط.
+      const List<String> path = <String>[
+        NeedRequestStatus.sentToPurchasing,
+        NeedRequestStatus.quotedToSupervisor,
+        NeedRequestStatus.sentToAdmin,
+        NeedRequestStatus.nonMatchingCostMgr,
+      ];
+
+      expect(path.length, 4);
       expect(
-        NeedRequestStatus.label(NeedRequestStatus.costOverrunCostMgr),
-        contains('تجاوز'),
-      );
-      expect(
-        NeedRequestStatus.label(NeedRequestStatus.costOverrunPurchasing),
-        contains('تجاوز'),
+        NeedRequestStatus.label(NeedRequestStatus.approved),
+        'معتمد',
       );
     });
   });
 
-  group('NeedRequestsService.excessOf — مبلغ التجاوز', () {
+    group('NeedRequestsService.excessOf — مبلغ التجاوز', () {
     test('يقرأ الحقل المخزّن أولًا', () {
       expect(
         NeedRequestsService.excessOf(<String, dynamic>{

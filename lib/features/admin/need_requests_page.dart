@@ -39,10 +39,6 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
     NeedRequestStatus.quotedToSupervisor: 'مسعّر لدى المشرف',
     NeedRequestStatus.sentToAdmin: 'بانتظار قرار المشرف الرئيسي',
     NeedRequestStatus.nonMatchingCostMgr: 'محال لمدير التكلفة والإنتاج',
-    // حالتا بوابة تجاوز التكاليف: الأولى تنتظر قرار مدير التكلفة،
-    // والثانية تظهر هنا بعد الموافقة كطلب احتياج عادي لدى المشتريات.
-    NeedRequestStatus.costOverrunCostMgr: 'تجاوز تكاليف — بانتظار المدير',
-    NeedRequestStatus.costOverrunPurchasing: 'تجاوز معتمد — لدى المشتريات',
     NeedRequestStatus.pending: 'قيد الانتظار',
     NeedRequestStatus.approved: 'معتمد',
     NeedRequestStatus.fulfilled: 'تم الصرف / التوريد',
@@ -62,10 +58,6 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
         return AppColors.success;
       case 'rejected':
       case 'non_matching_cost_mgr':
-      case 'cost_overrun_mgr':
-        return AppColors.danger;
-      case 'cost_overrun_purchasing':
-        return AppColors.success;
       case 'sent_to_admin':
       case 'quoted_to_supervisor':
         return AppColors.primary;
