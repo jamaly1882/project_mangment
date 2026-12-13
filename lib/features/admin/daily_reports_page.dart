@@ -18,7 +18,8 @@ import 'management_report_preview_page.dart';
 // تحتوي هذه الصفحة على تقارير المشرف الرئيسي:
 //   1) كم صرف المشروع
 //   2) كم أنجز المشروع
-//   3) تقرير «كم صرف وكم أنجز» بنموذج التقرير اليومي (كل المشاريع)
+//   3) تقرير «كم صرف» المستقل بنموذج التقرير اليومي
+//   4) تقرير «كم أنجز» المستقل بنموذج التقرير اليومي
 // =============================================================
 
 class DailyReportsPage extends StatelessWidget {
@@ -54,20 +55,48 @@ class DailyReportsPage extends StatelessWidget {
               _SupervisorLiveCosts(projectIds: projectIds),
             ],
             AppSpacing.verticalLg,
-            _ReportChoiceCard(
-              title: 'تقرير كم صرف وكم أنجز',
-              subtitle:
-                  'بنموذج التقرير اليومي نفسه لكل المشاريع: حركة الصرف '
-                  'والرصيد التراكمي والمقارنة بالمخطط، والكميات المنفذة '
-                  'ونسب الإنجاز والعمالة والمعدات، مع طباعة PDF',
-              icon: Icons.summarize_outlined,
-              color: AppColors.secondary,
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => AdminTotalsReportPage(projectIds: projectIds),
+            // تقريران مستقلان: لكل واحد صفحته وPDF الخاص به.
+            AppResponsiveGrid(
+              minItemWidth: 260,
+              spacing: 12,
+              children: <Widget>[
+                _ReportChoiceCard(
+                  title: 'تقرير كم صرف',
+                  subtitle:
+                      'بنموذج التقرير اليومي: حركة الصرف اليومي والرصيد '
+                      'التراكمي والمقارنة بالمخطط، والأقسام الستة ومصادر '
+                      'الصرف، مع معاينة وطباعة PDF',
+                  icon: Icons.payments_outlined,
+                  color: AppColors.danger,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => AdminTotalsReportPage(
+                        projectIds: projectIds,
+                        kind: AdminTotalsReportKind.spend,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+                _ReportChoiceCard(
+                  title: 'تقرير كم أنجز',
+                  subtitle:
+                      'بنموذج التقرير اليومي: الكميات المنفذة ونسب الإنجاز '
+                      'لكل بند ومشروع، والأعمال المنفذة والعمالة والمعدات '
+                      'والمواد، مع معاينة وطباعة PDF',
+                  icon: Icons.trending_up_outlined,
+                  color: AppColors.success,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => AdminTotalsReportPage(
+                        projectIds: projectIds,
+                        kind: AdminTotalsReportKind.progress,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
             AppSpacing.verticalLg,
             if (!cumulative) ...[

@@ -172,19 +172,23 @@ def sign_boxes(prepared):
 
 
 # ------------------------------------------------------------------ البناء
-def build(date):
+def build(date, kind="both"):
     date_text = date.strftime("%Y/%m/%d")
     weekday = kit.WEEKDAYS[date.weekday()]
     hijri = kit.hijri(date)
     prepared = "%s  %s" % (date_text, datetime.datetime.now().strftime("%H:%M"))
     report_no = 7
 
+    footer_title = {"both": "تقرير كم صرف وكم أنجز",
+                    "spend": "تقرير كم صرف",
+                    "progress": "تقرير كم أنجز"}[kind]
+
     def footer(canv, doc):
         canv.saveState()
         canv.setFont("Amiri", 7)
         canv.setFillColor(colors.HexColor("#596579"))
         canv.drawCentredString(A4[0] / 2, 8 * mm,
-                               kit.ar("تقرير كم صرف وكم أنجز — صفحة %d" % doc.page))
+                               kit.ar(footer_title + " — صفحة %d" % doc.page))
         canv.restoreState()
 
     class Doc(BaseDocTemplate):
@@ -235,7 +239,7 @@ def build(date):
                 Spacer(1, 2 * mm)]
 
     # ---------------- الغلاف ----------------
-    def cover():
+    def cover(kind="both"):
         flow = [masthead(), Spacer(1, 10 * mm)]
         scope = Table([[p("نطاق التقرير", 8, True, TA_CENTER, NAVY),
                         p("كل المشاريع (2) — عدد البنود 7", 8)]],
@@ -245,7 +249,10 @@ def build(date):
                                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                                    ("TOPPADDING", (0, 0), (-1, -1), 4),
                                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
-        pill = Table([[p("تقرير كم صرف وكم أنجز", 14, True, TA_CENTER, "#FFFFFF")]],
+        pill_text = {"both": "تقرير كم صرف وكم أنجز",
+                     "spend": "تقرير كم صرف",
+                     "progress": "تقرير كم أنجز"}[kind]
+        pill = Table([[p(pill_text, 14, True, TA_CENTER, "#FFFFFF")]],
                      colWidths=[78 * mm], hAlign="CENTER")
         pill.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), NAVY),
                                   ("TOPPADDING", (0, 0), (-1, -1), 7),
@@ -330,76 +337,111 @@ def build(date):
     banner_progress = ("بيان كميات الأعمال المنفذة ونسب الإنجاز لبنود المشاريع")
     banner_daily = "بيان العمالة والمعدات والمواد الموردة والمحروقات من التقارير اليومية"
 
-    story = cover() + [PageBreak()]
+    show_spend = kind in ("both", "spend")
+    show_progress = kind in ("both", "progress")
+    both = kind == "both"
 
-    story += page_header(banner_spend)
-    story.append(bar("أولاً : كم صرف المشروع — حركة الصرف اليومي والرصيد التراكمي", YELLOW))
-    story.append(Spacer(1, 2 * mm))
-    story.append(tbl(["البيان", "القيمة (ريال)"], spend_rows, [68, 32], head_bg=LABEL,
-                     head_color="#000000"))
-    story.append(Spacer(1, 4 * mm))
-    story.append(bar("تفصيل التكاليف الفعلية على أقسام التكلفة الستة", BEIGE))
-    story.append(Spacer(1, 2 * mm))
-    story.append(tbl(["قسم التكلفة", "الفعلي (ريال)", "المخطط (ريال)", "النسبة"],
-                     cat_rows, [46, 20, 20, 14], bold_last=True))
-    story.append(Spacer(1, 4 * mm))
-    story.append(bar("مصادر الصرف المستقلة (للمقارنة — لا تُجمع مع تكاليف البنود)", GREEN))
-    story.append(Spacer(1, 2 * mm))
-    story.append(tbl(["مصدر الصرف المستقل", "اليوم (ريال)", "التراكمي (ريال)", "ملاحظة"],
-                     src_rows, [26, 15, 16, 43], align_right_cols=(3,)))
-    story.append(Spacer(1, 3 * mm))
-    story.append(note("الصرف التراكمي = التكاليف الفعلية المسجلة على البنود + التكاليف "
-                      "المحملة. حركة اليوم من تسجيلات المشرف على البنود، وأثر تعديل "
-                      "الأسعار ليس صرفًا جديدًا. سندات الصرف والديزل والصيانة مصادر "
-                      "مستقلة تُعرض للمقارنة ولا تُجمع مع تكاليف البنود لتفادي الازدواج."))
-    story.append(PageBreak())
+    story = cover(kind) + [PageBreak()]
 
-    story += page_header(banner_progress)
-    story.append(bar("ثانياً : كم أنجز المشروع — كمية الأعمال المنفذة ونسب الإنجاز", YELLOW))
-    story.append(Spacer(1, 2 * mm))
-    story.append(tbl(["البيان", "القيمة"], progress_rows, [72, 28], head_bg=LABEL,
-                     head_color="#000000"))
-    story.append(Spacer(1, 4 * mm))
-    story.append(tbl(["م", "المشروع", "تفاصيل وبيانات البند", "الوحدة",
-                      "سعر الوحدة", "الكمية التعاقدية", "المنفذ سابقًا",
-                      "المنفذ حاليًا", "الإجمالي الكلي", "صافي التكلفة اليوم",
-                      "إجمالي التكلفة الفعلية", "نسبة الإنجاز"],
-                     item_rows,
-                     [3, 8, 30, 6, 9, 10, 9, 9, 9, 12, 13, 8],
-                     size=6.2, align_right_cols=(2,)))
-    story.append(PageBreak())
+    # ---------------- أولاً: كم صرف ----------------
+    if show_spend:
+        story += page_header(banner_spend)
+        story.append(bar(("أولاً : " if both else "")
+                         + "كم صرف المشروع — حركة الصرف اليومي والرصيد التراكمي",
+                         YELLOW))
+        story.append(Spacer(1, 2 * mm))
+        story.append(tbl(["البيان", "القيمة (ريال)"], spend_rows, [68, 32],
+                         head_bg=LABEL, head_color="#000000"))
+        story.append(Spacer(1, 4 * mm))
+        story.append(bar("تفصيل التكاليف الفعلية على أقسام التكلفة الستة", BEIGE))
+        story.append(Spacer(1, 2 * mm))
+        story.append(tbl(["قسم التكلفة", "الفعلي (ريال)", "المخطط (ريال)", "النسبة"],
+                         cat_rows, [46, 20, 20, 14], bold_last=True))
+        story.append(Spacer(1, 4 * mm))
+        story.append(bar("مصادر الصرف المستقلة (للمقارنة — لا تُجمع مع تكاليف البنود)",
+                         GREEN))
+        story.append(Spacer(1, 2 * mm))
+        story.append(tbl(["مصدر الصرف المستقل", "اليوم (ريال)", "التراكمي (ريال)",
+                          "ملاحظة"],
+                         src_rows, [26, 15, 16, 43], align_right_cols=(3,)))
+        story.append(Spacer(1, 3 * mm))
+        story.append(note("الصرف التراكمي = التكاليف الفعلية المسجلة على البنود + "
+                          "التكاليف المحملة. حركة اليوم من تسجيلات المشرف على البنود، "
+                          "وأثر تعديل الأسعار ليس صرفًا جديدًا. سندات الصرف والديزل "
+                          "والصيانة مصادر مستقلة تُعرض للمقارنة ولا تُجمع مع تكاليف "
+                          "البنود لتفادي الازدواج."))
+        story.append(PageBreak())
 
-    story += page_header(banner_daily)
-    story.append(bar("ملخص بالأعمال التفصيلية المنفذة اليوم", YELLOW))
-    story.append(Spacer(1, 2 * mm))
-    story.append(tbl(["م", "وصف العمل", "رقم البند"] * 2, work_rows,
-                     [4, 40, 9, 4, 40, 9], size=6.8, align_right_cols=(1, 4)))
-    story.append(Spacer(1, 4 * mm))
-    story.append(bar("أعداد العمالة والمعدات وتقارير اليوم", BEIGE))
-    story.append(Spacer(1, 2 * mm))
-    story.append(tbl(["البيان", "العدد", "البيان", "العدد"], labor_rows,
-                     [38, 12, 38, 12], head_bg=LABEL, head_color="#000000"))
-    story.append(Spacer(1, 4 * mm))
-    story.append(bar("بيان كميات المحروقات (الديزل — لتر)", YELLOW))
-    story.append(Spacer(1, 2 * mm))
-    story.append(tbl(["المعدة", "السابقة (لتر)", "الحالية (لتر)", "التراكمية (لتر)"],
-                     fuel_rows, [40, 20, 20, 20], head_bg=LABEL, head_color="#000000"))
-    story.append(Spacer(1, 4 * mm))
-    story.append(tbl(["م", "اسم العامل", "المهنة", "ساعات العمل"], worker_rows,
-                     [6, 46, 30, 18], head_bg=LABEL, head_color="#000000"))
-    story.append(Spacer(1, 4 * mm))
-    story.append(tbl(["المادة", "الوحدة", "المورد", "المستهلك", "المتبقي"],
-                     material_rows, [36, 12, 17, 17, 18], head_bg=LABEL,
-                     head_color="#000000"))
-    story.append(PageBreak())
+    # ---------------- ثانياً: كم أنجز ----------------
+    if show_progress:
+        story += page_header(banner_progress)
+        story.append(bar(("ثانياً : " if both else "")
+                         + "كم أنجز المشروع — كمية الأعمال المنفذة ونسب الإنجاز",
+                         YELLOW))
+        story.append(Spacer(1, 2 * mm))
+        story.append(tbl(["البيان", "القيمة"], progress_rows, [72, 28],
+                         head_bg=LABEL, head_color="#000000"))
+        story.append(Spacer(1, 4 * mm))
+        story.append(tbl(["م", "المشروع", "تفاصيل وبيانات البند", "الوحدة",
+                          "سعر الوحدة", "الكمية التعاقدية", "المنفذ سابقًا",
+                          "المنفذ حاليًا", "الإجمالي الكلي", "صافي التكلفة اليوم",
+                          "إجمالي التكلفة الفعلية", "نسبة الإنجاز"],
+                         item_rows,
+                         [3, 8, 30, 6, 9, 10, 9, 9, 9, 12, 13, 8],
+                         size=6.2, align_right_cols=(2,)))
+        story.append(PageBreak())
 
-    story += page_header("ملخص الصرف والإنجاز لكل مشروع والملاحظات العامة")
-    story.append(bar("ملخص الصرف والإنجاز لكل مشروع", GREEN))
+        story += page_header(banner_daily)
+        story.append(bar("ملخص بالأعمال التفصيلية المنفذة اليوم", YELLOW))
+        story.append(Spacer(1, 2 * mm))
+        story.append(tbl(["م", "وصف العمل", "رقم البند"] * 2, work_rows,
+                         [4, 40, 9, 4, 40, 9], size=6.8,
+                         align_right_cols=(1, 4)))
+        story.append(Spacer(1, 4 * mm))
+        story.append(bar("أعداد العمالة والمعدات وتقارير اليوم", BEIGE))
+        story.append(Spacer(1, 2 * mm))
+        story.append(tbl(["البيان", "العدد", "البيان", "العدد"], labor_rows,
+                         [38, 12, 38, 12], head_bg=LABEL, head_color="#000000"))
+        story.append(Spacer(1, 4 * mm))
+        story.append(bar("بيان كميات المحروقات (الديزل — لتر)", YELLOW))
+        story.append(Spacer(1, 2 * mm))
+        story.append(tbl(["المعدة", "السابقة (لتر)", "الحالية (لتر)",
+                          "التراكمية (لتر)"],
+                         fuel_rows, [40, 20, 20, 20], head_bg=LABEL,
+                         head_color="#000000"))
+        story.append(Spacer(1, 4 * mm))
+        story.append(tbl(["م", "اسم العامل", "المهنة", "ساعات العمل"], worker_rows,
+                         [6, 46, 30, 18], head_bg=LABEL, head_color="#000000"))
+        story.append(Spacer(1, 4 * mm))
+        story.append(tbl(["المادة", "الوحدة", "المورد", "المستهلك", "المتبقي"],
+                         material_rows, [36, 12, 17, 17, 18], head_bg=LABEL,
+                         head_color="#000000"))
+        story.append(PageBreak())
+
+    # ---------------- ملخص المشاريع + الملاحظات ----------------
+    story += page_header(
+        ("ملخص الصرف والإنجاز لكل مشروع والملاحظات العامة" if both
+         else "ملخص الصرف لكل مشروع والملاحظات العامة" if show_spend
+         else "ملخص الإنجاز لكل مشروع والملاحظات العامة"))
+    story.append(bar(("ملخص الصرف والإنجاز لكل مشروع" if both
+                      else "ملخص الصرف لكل مشروع" if show_spend
+                      else "ملخص الإنجاز لكل مشروع"), GREEN))
     story.append(Spacer(1, 2 * mm))
-    story.append(tbl(["المشروع", "قيمة العقد", "التكلفة الفعلية التراكمية",
-                      "حركة الصرف اليوم", "قيمة المنفذ اليوم", "نسبة الإنجاز"],
-                     project_rows, [30, 16, 16, 14, 12, 12],
-                     size=6.8, align_right_cols=(0,)))
+    if both:
+        story.append(tbl(["المشروع", "قيمة العقد", "التكلفة الفعلية التراكمية",
+                          "حركة الصرف اليوم", "قيمة المنفذ اليوم", "نسبة الإنجاز"],
+                         project_rows, [30, 16, 16, 14, 12, 12],
+                         size=6.8, align_right_cols=(0,)))
+    elif show_spend:
+        story.append(tbl(["المشروع", "قيمة العقد", "التكلفة الفعلية التراكمية",
+                          "حركة الصرف اليوم"],
+                         [[r[0], r[1], r[2], r[3]] for r in project_rows],
+                         [34, 20, 24, 22], size=6.8, align_right_cols=(0,)))
+    else:
+        story.append(tbl(["المشروع", "قيمة العقد", "قيمة المنفذ اليوم",
+                          "نسبة الإنجاز"],
+                         [[r[0], r[1], r[4], r[5]] for r in project_rows],
+                         [34, 20, 22, 24], size=6.8, align_right_cols=(0,)))
     story.append(Spacer(1, 5 * mm))
     story.append(bar("ملاحظات التقرير", BEIGE))
     story.append(Spacer(1, 2 * mm))
@@ -407,12 +449,23 @@ def build(date):
     story.append(Spacer(1, 14 * mm))
     story.append(sign_boxes(prepared))
 
-    out = os.path.join(OUT_DIR, "تقرير-كم-صرف-وكم-انجز-نموذج.pdf")
-    doc = Doc(out, title="تقرير كم صرف وكم أنجز — %s" % date_text)
+    names = {
+        "both": "تقرير-كم-صرف-وكم-انجز-نموذج.pdf",
+        "spend": "تقرير-كم-صرف-نموذج.pdf",
+        "progress": "تقرير-كم-انجز-نموذج.pdf",
+    }
+    titles = {
+        "both": "تقرير كم صرف وكم أنجز",
+        "spend": "تقرير كم صرف",
+        "progress": "تقرير كم أنجز",
+    }
+    out = os.path.join(OUT_DIR, names[kind])
+    doc = Doc(out, title="%s — %s" % (titles[kind], date_text))
     doc.build(story)
     return out
 
 
 if __name__ == "__main__":
     arg = sys.argv[1] if len(sys.argv) > 1 else datetime.date.today().isoformat()
-    print("OK", build(datetime.date.fromisoformat(arg)))
+    choice = sys.argv[2] if len(sys.argv) > 2 else "both"
+    print("OK", build(datetime.date.fromisoformat(arg), choice))

@@ -297,6 +297,62 @@ void main() {
     expect(summary.reportNumber, 9);
   });
 
+  test('تقرير «كم صرف» المستقل يُصفّر بيانات الإنجاز', () {
+    final spend = buildSummary().spendOnly();
+    // يبقى الصرف…
+    expect(spend.dailySpend, 75);
+    expect(spend.priceChange, 999);
+    expect(spend.categories, isNotEmpty);
+    expect(spend.sources.length, 2);
+    expect(spend.projects.length, 2);
+    // …ويخلو من الإنجاز والكوادر والأعمال.
+    expect(spend.laborCount, 0);
+    expect(spend.driversCount, 0);
+    expect(spend.activeEquipmentCount, 0);
+    expect(spend.reportCount, 0);
+    expect(spend.workers, isEmpty);
+    expect(spend.equipment, isEmpty);
+    expect(spend.fuel, isEmpty);
+    expect(spend.materials, isEmpty);
+    expect(spend.dailyWorkRows, isEmpty);
+    expect(spend.notes, isEmpty);
+    // البنود تبقى لأن جداول الصرف تُبنى منها.
+    expect(spend.totalItems, 2);
+  });
+
+  test('تقرير «كم أنجز» المستقل يُصفّر بيانات الصرف', () {
+    final progress = buildSummary().progressOnly();
+    // يبقى الإنجاز…
+    expect(progress.totalItems, 2);
+    expect(progress.laborCount, 2);
+    expect(progress.reportCount, 1);
+    expect(progress.fuel, isNotEmpty);
+    expect(progress.dailyWorkRows, isNotEmpty);
+    expect(progress.notes, contains('صب الخرسانة'));
+    // …ويخلو من جداول الصرف.
+    expect(progress.categories, isEmpty);
+    expect(progress.sources, isEmpty);
+    expect(progress.priceChange, 0);
+    // الكميات تبقى للتقرير لأن نسب الإنجاز منها.
+    expect(progress.achievementByQuantity, closeTo(85 / 150, 1e-9));
+  });
+
+  test('كل تقرير مستقل له PDF صالح بعنوانه', () async {
+    final base = buildSummary();
+    final spendPdf = await buildAdminTotalsReportPdf(
+      base.spendOnly(),
+      kind: AdminTotalsReportKind.spend,
+    );
+    final progressPdf = await buildAdminTotalsReportPdf(
+      base.progressOnly(),
+      kind: AdminTotalsReportKind.progress,
+    );
+    expect(ascii.decode(spendPdf.take(5).toList()), '%PDF-');
+    expect(ascii.decode(progressPdf.take(5).toList()), '%PDF-');
+    expect(spendPdf.length, greaterThan(1000));
+    expect(progressPdf.length, greaterThan(1000));
+  });
+
   test('ينشئ PDF التقرير بنص عربي مضمّن', () async {
     final bytes = await buildAdminTotalsReportPdf(buildSummary());
     final pdf = String.fromCharCodes(bytes);
