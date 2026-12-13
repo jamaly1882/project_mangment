@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../core/services/project_access.dart';
 import '../../core/services/supabase_storage_service.dart';
+import '../../core/utils/report_photo_paths.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_widgets.dart';
 
@@ -120,7 +121,8 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
   }
 
   Future<void> _uploadPhotos() async {
-    if (_projectId == null || !_access.allows(_projectId)) {
+    final projectId = _projectId;
+    if (projectId == null || !_access.allows(projectId)) {
       _message('المشروع خارج نطاق المحافظة أو الإسناد.', isError: true);
       return;
     }
@@ -169,7 +171,7 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
       }
       if (picked.isEmpty) return;
       setState(() => _uploading = true);
-      final project = _projects.firstWhere((p) => p.id == _projectId);
+      final project = _projects.firstWhere((p) => p.id == projectId);
       final dateOnly = DateTime(_today.year, _today.month, _today.day);
       final collection = _firestore.collection('daily_project_photos');
       for (var i = 0; i < picked.length; i++) {
@@ -178,14 +180,17 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
         final extension = _imageExtension(image.name);
         final url = await SupabaseStorageService.instance.uploadImage(
           bytes: bytes,
-          fileName: 'project_photo_${_projectId}_${DateTime.now().millisecondsSinceEpoch}_$i.$extension',
+          fileName: reportPhotoUploadFileName(
+            projectId: projectId,
+            suffix: 'site_${DateTime.now().millisecondsSinceEpoch}_$i.$extension',
+          ),
           // SupabaseConfig.mediaRootFolder already points to admin/assets.
           // Keep objects directly under that allowed root instead of creating
           // nested folders that some bucket policies reject as InvalidKey.
           folder: 'admin/assets',
         );
         await collection.add({
-          'projectId': _projectId,
+          'projectId': projectId,
           'projectName': _projectName(project.data()),
           'photoUrl': url,
           'caption': _captionController.text.trim(),
@@ -348,6 +353,7 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
                         child: InteractiveViewer(
                           child: ReportPhoto(
                             (data['photoUrl'] ?? '').toString(),
+                            projectId: (data['projectId'] ?? _projectId ?? '').toString(),
                             fit: BoxFit.contain,
                             errorBuilder: (_, __, ___) => const Padding(
                               padding: EdgeInsets.all(32),
@@ -359,6 +365,7 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
                     ),
                     child: ReportPhoto(
                       (data['photoUrl'] ?? '').toString(),
+                      projectId: (data['projectId'] ?? _projectId ?? '').toString(),
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => const Center(
                         child: Icon(Icons.broken_image_outlined, size: 40),

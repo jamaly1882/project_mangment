@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../core/services/supabase_storage_service.dart';
 import '../../core/services/project_access.dart';
 import '../../core/services/project_team.dart';
+import '../../core/utils/report_photo_paths.dart';
 import '../../core/utils/supervisor_daily_report.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
@@ -184,6 +185,11 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
   }
 
   Future<void> _addPhotos() async {
+    final projectId = _projectId;
+    if (projectId == null || !_access.allows(projectId)) {
+      _toast('اختر مشروعاً مسموحاً أولاً.', error: true);
+      return;
+    }
     try {
       final picked = await _imagePicker.pickMultiImage(
         maxWidth: 2048,
@@ -192,7 +198,7 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
       );
       if (picked.isEmpty) return;
       setState(() => _uploadingPhotos = true);
-      final reportId = '${_projectId ?? 'project'}_${DateTime.now().millisecondsSinceEpoch}';
+      final reportId = '${projectId}_${DateTime.now().millisecondsSinceEpoch}';
       final urls = <String>[];
       for (var i = 0; i < picked.length; i++) {
         final image = picked[i];
@@ -200,7 +206,10 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
         final extension = _imageExtension(image.name);
         final url = await SupabaseStorageService.instance.uploadImage(
           bytes: bytes,
-          fileName: 'daily_report_${reportId}_${i + 1}.$extension',
+          fileName: reportPhotoUploadFileName(
+            projectId: projectId,
+            suffix: 'report_${reportId}_${i + 1}.$extension',
+          ),
           // Upload directly under the configured storage root.
           folder: 'admin/assets',
         );
@@ -549,6 +558,7 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                                 borderRadius: BorderRadius.circular(10),
                                 child: ReportPhoto(
                                   url,
+                                  projectId: _projectId,
                                   width: 92,
                                   height: 82,
                                   fit: BoxFit.cover,
@@ -557,7 +567,17 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                               )),
                           ..._photoUrls.asMap().entries.map((entry) => Stack(
                                 children: [
-                                  ClipRRect(borderRadius: BorderRadius.circular(10), child: ReportPhoto(entry.value, width: 92, height: 82, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _photoPlaceholder())),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: ReportPhoto(
+                                      entry.value,
+                                      projectId: _projectId,
+                                      width: 92,
+                                      height: 82,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => _photoPlaceholder(),
+                                    ),
+                                  ),
                                   Positioned(top: 2, left: 2, child: InkWell(onTap: () => setState(() => _photoUrls.removeAt(entry.key)), child: const CircleAvatar(radius: 12, backgroundColor: Colors.black54, child: Icon(Icons.close, size: 15, color: Colors.white)))),
                                 ],
                               )),

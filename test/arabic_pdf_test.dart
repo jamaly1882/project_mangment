@@ -88,6 +88,7 @@ void main() {
       final base = _sampleData();
       final empty = DailyReportTemplateData(
         reportId: base.reportId,
+        projectId: base.projectId,
         projectName: base.projectName,
         district: base.district,
         governorate: base.governorate,
@@ -161,6 +162,7 @@ void main() {
 /// بيانات نموذج تقرير جاهزة لاختبارات البناء (بنود وتنفيذ وعمالة ومواد).
 DailyReportTemplateData _sampleData() => DailyReportTemplateData(
       reportId: 'report-123456789',
+      projectId: 'project-123',
       projectName: 'تاهيل وترميم وصيانة الجزيرة الوسطية — المرحلة الأولى',
       district: 'سنحان وبني بهلول',
       governorate: 'صنعاء',

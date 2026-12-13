@@ -251,6 +251,7 @@ class TemplateSupervisorCostSummary {
 class DailyReportTemplateData {
   const DailyReportTemplateData({
     required this.reportId,
+    required this.projectId,
     required this.projectName,
     required this.district,
     required this.governorate,
@@ -286,6 +287,7 @@ class DailyReportTemplateData {
   });
 
   final String reportId;
+  final String projectId;
   final String projectName;
 
   /// المديرية.
@@ -745,6 +747,7 @@ class DailyReportTemplateData {
 
     return DailyReportTemplateData(
       reportId: reportId,
+      projectId: projectId,
       projectName: _text(
         report['projectName'] ?? projectData['name'],
         fallback: 'مشروع بدون اسم',
