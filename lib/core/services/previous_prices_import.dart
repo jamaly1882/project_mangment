@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../constants/previous_prices.dart';
+import 'governorate_scope.dart';
 
 // ============================================================
 // استيراد أسعار 1447هـ إلى البنود والأنواع (مع الترميز الهرمي)
@@ -86,8 +87,35 @@ class PreviousPricesImporter {
   ///
   /// [onProgress] يُستدعى بعد كل قسم: (المنجز، الإجمالي).
   static Future<PreviousPricesImportResult> import({
+    required GovernorateScope scope,
     void Function(int done, int total)? onProgress,
   }) async {
+    if (!scope.isValid || !scope.isScoped) {
+      throw StateError('تعذر تحديد محافظة الحساب لاستيراد الأسعار.');
+    }
+
+    final governorateId = scope.governorateId;
+    final governorateName =
+        await GovernorateNames.resolveById(governorateId);
+    if (!GovernorateNames.isSanaa(governorateName)) {
+      throw StateError('أسعار 1447هـ المرجعية مخصصة لمحافظة صنعاء فقط.');
+    }
+    final existingBands = await _bands
+        .where('governorateId', isEqualTo: governorateId)
+        .get();
+    final byBandKey = <String, QueryDocumentSnapshot<Map<String, dynamic>>>{};
+    final byBandName = <String, QueryDocumentSnapshot<Map<String, dynamic>>>{};
+    final byBandCode = <String, QueryDocumentSnapshot<Map<String, dynamic>>>{};
+    for (final doc in existingBands.docs) {
+      final data = doc.data();
+      final key = (data['previousPriceBandKey'] ?? '').toString().trim();
+      final name = (data['name'] ?? '').toString().trim();
+      final code = (data['code'] ?? '').toString().trim();
+      if (key.isNotEmpty) byBandKey[key] = doc;
+      if (name.isNotEmpty) byBandName[name] = doc;
+      if (code.isNotEmpty) byBandCode[code] = doc;
+    }
+
     var bandsCreated = 0;
     var bandsExisting = 0;
     var typesCreated = 0;
@@ -101,27 +129,8 @@ class PreviousPricesImporter {
 
     for (final band in previousPriceBands) {
       try {
-        DocumentSnapshot<Map<String, dynamic>>? existingDoc;
-
-        final byKey = await _bands
-            .where('previousPriceBandKey', isEqualTo: band.key)
-            .limit(1)
-            .get();
-        if (byKey.docs.isNotEmpty) {
-          existingDoc = byKey.docs.first;
-        } else {
-          final byName =
-              await _bands.where('name', isEqualTo: band.name).limit(1).get();
-          if (byName.docs.isNotEmpty) {
-            existingDoc = byName.docs.first;
-          } else {
-            final byCode =
-                await _bands.where('code', isEqualTo: band.code).limit(1).get();
-            if (byCode.docs.isNotEmpty) {
-              existingDoc = byCode.docs.first;
-            }
-          }
-        }
+        final DocumentSnapshot<Map<String, dynamic>>? existingDoc =
+            byBandKey[band.key] ?? byBandName[band.name] ?? byBandCode[band.code];
 
         DocumentReference<Map<String, dynamic>> bandRef;
 
@@ -130,6 +139,8 @@ class PreviousPricesImporter {
             'name': band.name,
             'code': band.code,
             'description': band.description,
+            'governorateId': governorateId,
+            'governorateName': governorateName,
             'active': true,
             'previousPriceBandKey': band.key,
             'previousPriceYear': previousPricesYear,
@@ -148,6 +159,8 @@ class PreviousPricesImporter {
             <String, dynamic>{
               'code': band.code,
               'previousPriceBandKey': band.key,
+              'governorateId': governorateId,
+              'governorateName': governorateName,
               'previousPriceYear': previousPricesYear,
               'previousPriceSource': previousPricesSource,
               'previousPriceTypesCount': band.typesCount,

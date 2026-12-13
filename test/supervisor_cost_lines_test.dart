@@ -11,9 +11,29 @@ void main() {
     final second = planned[CostLineKind.rawMaterial][1];
     first[CostLineSchema.pickedKey] = true;
     second[CostLineSchema.pickedKey] = false;
-    final names = SupervisorCostLines.selectedNames(planned);
+    final names = SupervisorCostLines.selectedNames(
+      planned,
+      isSanaaScope: true,
+    );
     expect(names[CostLineKind.rawMaterial], [first[schema.titleKey]]);
     expect(names[CostLineKind.labor], isEmpty);
+  });
+
+  test('أسماء مرجع صنعاء لا تصنف تلقائيًا تكاليف أمانة العاصمة', () {
+    final kind = CostLineKind.rawMaterial;
+    final row = UnitAnalysisSeed.rowsOf(kind).first;
+    final planned = CostLines({
+      kind: [buildCostLine(kind: kind, label: row.name, price: row.amount)],
+    });
+
+    expect(
+      SupervisorCostLines.selectedNames(planned)[kind],
+      [row.name],
+    );
+    expect(
+      SupervisorCostLines.selectedNames(planned, isSanaaScope: true)[kind],
+      isEmpty,
+    );
   });
 
   test('الأسطر المخصصة والقديمة تبقى متاحة والأسطر الملغاة لا تظهر', () {

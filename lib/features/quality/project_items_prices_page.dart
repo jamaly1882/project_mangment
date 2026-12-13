@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/constants/unit_analysis_prices.dart';
 import '../../core/services/project_cost_sync.dart';
+import '../../core/services/governorate_scope.dart';
 import '../../core/services/unit_analysis_import.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
@@ -45,12 +46,44 @@ class _ProjectItemsPricesPageState extends State<ProjectItemsPricesPage> {
 
   String _search = '';
   String? _importingItemId;
+  String _projectGovernorateName = '';
+  bool _projectScopeLoading = true;
+
+  bool get _isSanaaProject =>
+      GovernorateNames.isSanaa(_projectGovernorateName);
 
   /// استيراد جارٍ لكل بنود المشروع.
   bool _importingProject = false;
 
   /// تقدّم الاستيراد: «٣ / ١٢».
   String? _progress;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProjectScope();
+  }
+
+  Future<void> _loadProjectScope() async {
+    try {
+      final project = await _firestore
+          .collection('projects')
+          .doc(widget.projectId)
+          .get();
+      final data = project.data() ?? <String, dynamic>{};
+      final name = await GovernorateNames.resolveById(
+        _text(data['governorateId']),
+      );
+      if (!mounted) return;
+      setState(() {
+        _projectGovernorateName = name;
+        _projectScopeLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _projectScopeLoading = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -78,6 +111,13 @@ class _ProjectItemsPricesPageState extends State<ProjectItemsPricesPage> {
   /// استيراد أسعار التحليل إلى هذا البند بضغطة واحدة (بلا فتحه).
   Future<void> _importAnalysis(DocumentSnapshot<Map<String, dynamic>> doc) async {
     if (_importingItemId != null) return;
+    if (!_isSanaaProject) {
+      AppWidgets.showWarning(
+        context,
+        'أسعار جدول التحليل المرجعي الحالي مخصصة لمشاريع صنعاء فقط.',
+      );
+      return;
+    }
 
     final user = _auth.currentUser;
     if (user == null) {
@@ -136,6 +176,13 @@ class _ProjectItemsPricesPageState extends State<ProjectItemsPricesPage> {
   /// استيراد أسعار التحليل لكل بنود المشروع بضغطة واحدة.
   Future<void> _importProjectAnalysis() async {
     if (_importingProject || _importingItemId != null) return;
+    if (!_isSanaaProject) {
+      AppWidgets.showWarning(
+        context,
+        'جدول تحليل التكاليف الحالي مخصص لمشاريع صنعاء فقط.',
+      );
+      return;
+    }
 
     final user = _auth.currentUser;
     if (user == null) {
@@ -270,19 +317,31 @@ class _ProjectItemsPricesPageState extends State<ProjectItemsPricesPage> {
             ),
             AppSpacing.verticalSm,
 
-            // استيراد التكاليف لكل بنود المشروع بضغطة واحدة.
-            AppButton(
-              label: _importingProject
-                  ? 'جارٍ استيراد التكاليف لكل البنود...'
-                  : 'استيراد التكاليف لكل بنود المشروع '
-                      '($unitAnalysisRowCount سطرًا)',
-              icon: Icons.download_for_offline_outlined,
-              expanded: true,
-              loading: _importingProject,
-              onPressed: _importingProject || _importingItemId != null
-                  ? null
-                  : _importProjectAnalysis,
-            ),
+            // أسعار التحليل الثابتة خاصة بصنعاء؛ المحافظات الأخرى تدخل أسعارها الخاصة.
+            if (_projectScopeLoading)
+              const AppCard(child: Text('جاري التحقق من محافظة المشروع...'))
+            else if (_isSanaaProject)
+              AppButton(
+                label: _importingProject
+                    ? 'جارٍ استيراد التكاليف لكل البنود...'
+                    : 'استيراد التكاليف لكل بنود المشروع '
+                        '($unitAnalysisRowCount سطرًا)',
+                icon: Icons.download_for_offline_outlined,
+                expanded: true,
+                loading: _importingProject,
+                onPressed: _importingProject || _importingItemId != null
+                    ? null
+                    : _importProjectAnalysis,
+              )
+            else
+              const AppCard(
+                color: AppColors.warning,
+                child: Text(
+                  'لا يُطبَّق جدول تحليل صنعاء على هذا المشروع. أضف أسعار '
+                  'أمانة العاصمة من بياناتها الخاصة.',
+                  style: AppTextStyles.bodySecondary,
+                ),
+              ),
 
             if (_importingProject) ...[
               AppSpacing.verticalXs,
@@ -396,9 +455,9 @@ class _ProjectItemsPricesPageState extends State<ProjectItemsPricesPage> {
                                 height: 20,
                                 child: CircularProgressIndicator(strokeWidth: 2),
                               )
-                            else
+                            else if (_isSanaaProject)
                               IconButton(
-                                tooltip: 'استيراد أسعار التحليل إلى هذا البند',
+                                tooltip: 'استيراد أسعار التحليل المرجعية لصنعاء',
                                 onPressed: _importingProject
                                     ? null
                                     : () => _importAnalysis(doc),

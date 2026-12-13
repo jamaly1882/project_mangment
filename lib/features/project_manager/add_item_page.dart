@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/previous_prices.dart';
+import '../../core/services/governorate_scope.dart';
 import '../../core/services/project_cost_sync.dart';
 import '../../core/services/unit_analysis_seed.dart';
 import '../../core/services/project_team.dart';
@@ -34,6 +35,12 @@ class _AddItemPageState extends State<AddItemPage> {
   final TextEditingController _durationController = TextEditingController();
 
   String? _projectName;
+  String? _projectGovernorateId;
+  String _projectGovernorateName = '';
+  bool _projectLoaded = false;
+
+  bool get _isSanaaProject =>
+      GovernorateNames.isSanaa(_projectGovernorateName);
 
   /// التكاليف التي حددها مسؤول النظام للمشروع (للمقارنة فقط).
   Map<String, double> _projectPlannedCosts = <String, double>{};
@@ -66,13 +73,14 @@ class _AddItemPageState extends State<AddItemPage> {
   /// السعر السابق (1447هـ) للنوع المختار — يُقترح تلقائيًا.
   double? _selectedPreviousPrice;
   String? _selectedPreviousPriceCode;
+  String? _selectedPreviousPriceSource;
   String _selectedPreviousPriceYear = '';
 
   bool _saving = false;
 
   /// تعبئة أسعار التحليل (133 سطرًا) في البند الجديد فور إنشائه،
   /// فتظهر للمشرف في تكليفه بلا انتظار استيراد يدوي.
-  bool _seedAnalysisPrices = true;
+  bool _seedAnalysisPrices = false;
 
   static const List<String> _units = [
     'م3',
@@ -148,7 +156,7 @@ class _AddItemPageState extends State<AddItemPage> {
   /// الوحدة المقترحة للنوع بناءً على كوده في خلاصة أسعار 1447هـ
   /// أو على كلمات وصف النوع (كيلومتر، متر طولي، طن …).
   String? _unitFromPreviousType(String typeName, String? code) {
-    if (code != null && code.isNotEmpty) {
+    if (_isSanaaProject && code != null && code.isNotEmpty) {
       final previousType = PreviousPrices.findByAnyCode(code);
       if (previousType != null) return previousType.appUnit;
     }
@@ -176,10 +184,8 @@ class _AddItemPageState extends State<AddItemPage> {
           .doc(widget.projectId)
           .get();
 
-      if (!doc.exists) return;
-
-      final data = doc.data();
-      if (data == null) return;
+      if (!doc.exists) throw StateError('المشروع غير موجود.');
+      final data = doc.data() ?? <String, dynamic>{};
 
       final name = _text(
         data['name'],
@@ -188,19 +194,31 @@ class _AddItemPageState extends State<AddItemPage> {
           fallback: _text(data['title']),
         ),
       );
-
+      final governorateId = _text(data['governorateId']);
+      final governorateName =
+          await GovernorateNames.resolveById(governorateId);
       final planned = ProjectCosts.breakdownOf(data);
       final plannedTotal = ProjectCosts.totalOf(data);
 
       if (!mounted) return;
-
       setState(() {
         _projectName = name.isEmpty ? null : name;
+        _projectGovernorateId = governorateId.isEmpty ? null : governorateId;
+        _projectGovernorateName = governorateName;
         _projectPlannedCosts = planned;
         _projectPlannedTotal = plannedTotal;
+        _projectLoaded = true;
+        _seedAnalysisPrices = GovernorateNames.isSanaa(governorateName);
       });
     } catch (e) {
-      debugPrint('خطأ في جلب اسم المشروع: $e');
+      debugPrint('خطأ في جلب بيانات المشروع: $e');
+      if (!mounted) return;
+      setState(() {
+        _projectLoaded = true;
+        _projectGovernorateId = null;
+        _projectGovernorateName = '';
+        _seedAnalysisPrices = false;
+      });
     }
   }
 
@@ -239,10 +257,19 @@ class _AddItemPageState extends State<AddItemPage> {
   }
 
   Widget _buildDefinitionDropdown() {
+    if (!_projectLoaded) {
+      return const AppLoading(message: 'جاري التحقق من محافظة المشروع...');
+    }
+    if ((_projectGovernorateId ?? '').isEmpty) {
+      return const AppError(
+        message: 'لا يمكن عرض البنود؛ بيانات محافظة المشروع غير مكتملة.',
+      );
+    }
+
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _firestore
           .collection('item_definitions')
-          .where('active', isEqualTo: true)
+          .where('governorateId', isEqualTo: _projectGovernorateId)
           .snapshots(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
@@ -256,7 +283,9 @@ class _AddItemPageState extends State<AddItemPage> {
         }
 
         final List<QueryDocumentSnapshot<Map<String, dynamic>>> definitionDocs =
-            _typedDocs(snapshot.data);
+            _typedDocs(snapshot.data)
+                .where((doc) => doc.data()['active'] != false)
+                .toList(growable: false);
 
         if (definitionDocs.isEmpty) {
           return const AppEmpty(
@@ -303,6 +332,7 @@ class _AddItemPageState extends State<AddItemPage> {
               _selectedTypeName = null;
               _selectedPreviousPrice = null;
               _selectedPreviousPriceCode = null;
+              _selectedPreviousPriceSource = null;
               _selectedPreviousPriceYear = '';
               _selectedEngineerId = null;
               _selectedEngineerName = null;
@@ -415,6 +445,7 @@ class _AddItemPageState extends State<AddItemPage> {
             String typeName = '';
             double? previousPrice;
             String? previousCode;
+            String? previousSource;
             String previousYear = '';
 
             if (subcollectionDocs.isNotEmpty) {
@@ -424,17 +455,23 @@ class _AddItemPageState extends State<AddItemPage> {
               final data = doc.data();
               typeName = _text(data['name']);
 
-              // السعر السابق (1447هـ) المحفوظ على نوع البند.
-              final rawPrice = data['previousPrice'];
-              if (rawPrice is num && rawPrice > 0) {
-                previousPrice = rawPrice.toDouble();
+              // سعر النوع السابق يخص كتالوج المحافظة. لا نمرر مرجع صنعاء
+              // إلى مشروع أمانة العاصمة حتى لو وُجدت بيانات قديمة خاطئة.
+              final sourceText =
+                  (data['previousPriceSource'] ?? '').toString().trim();
+              final isSanaaReference = sourceText.contains(GovernorateNames.sanaa);
+              if (_isSanaaProject || !isSanaaReference) {
+                final rawPrice = data['previousPrice'];
+                if (rawPrice is num && rawPrice > 0) {
+                  previousPrice = rawPrice.toDouble();
+                }
+
+                final rawCode = data['code'] ?? data['previousPriceCode'];
+                final codeText = rawCode?.toString().trim() ?? '';
+                previousCode = codeText.isEmpty ? null : codeText;
+                previousSource = sourceText.isEmpty ? null : sourceText;
+                previousYear = _text(data['previousPriceYear']);
               }
-
-              final rawCode = data['code'] ?? data['previousPriceCode'];
-              final codeText = rawCode?.toString().trim() ?? '';
-              previousCode = codeText.isEmpty ? null : codeText;
-
-              previousYear = _text(data['previousPriceYear']);
             } else {
               return;
             }
@@ -446,6 +483,7 @@ class _AddItemPageState extends State<AddItemPage> {
               _selectedTypeName = typeName;
               _selectedPreviousPrice = previousPrice;
               _selectedPreviousPriceCode = previousCode;
+              _selectedPreviousPriceSource = previousSource;
               _selectedPreviousPriceYear = previousYear;
 
               // اقتراح الوحدة من النوع تلقائيًا (م3، م2، م.ط …).
@@ -906,8 +944,14 @@ class _AddItemPageState extends State<AddItemPage> {
       return;
     }
 
-    if (_projectName == null || _projectName!.trim().isEmpty) {
-      await _loadProjectName();
+    if (!_projectLoaded) await _loadProjectName();
+    if (!mounted) return;
+    if ((_projectGovernorateId ?? '').isEmpty) {
+      AppWidgets.showError(
+        context,
+        'لا يمكن حفظ البند؛ تعذر التحقق من محافظة المشروع.',
+      );
+      return;
     }
 
     if (_projectEngineer == null && _projectSupervisor == null) {
@@ -944,8 +988,9 @@ class _AddItemPageState extends State<AddItemPage> {
         'previousPriceYear':
             _selectedPreviousPriceYear.isEmpty ? null : _selectedPreviousPriceYear,
         if (_selectedPreviousPrice != null &&
-            _selectedPreviousPrice! > 0)
-          'previousPriceSource': previousPricesSource,
+            _selectedPreviousPrice! > 0 &&
+            (_selectedPreviousPriceSource ?? '').trim().isNotEmpty)
+          'previousPriceSource': _selectedPreviousPriceSource,
 
         // المهندس والمشرف يُقرآن من ربط المشروع، فلا يُطلبان يدويًا.
         'engineerId': _selectedEngineerId ?? _projectEngineer?.id,
@@ -1284,26 +1329,33 @@ class _AddItemPageState extends State<AddItemPage> {
 
               AppCard(
                 color: AppColors.background,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'تعبئة أسعار التحليل في البند الجديد',
-                      ),
-                      subtitle: Text(
-                        '${UnitAnalysisSeed.lineCount} سطرًا بأسعارها وبلا كميات '
-                        '(${UnitAnalysisSeed.summary}). '
-                        'تظهر للمشرف في تكليف البند ويُدخل الكميات فقط.',
-                        style: AppTextStyles.bodySecondary,
-                      ),
-                      value: _seedAnalysisPrices,
-                      onChanged: (value) =>
-                          setState(() => _seedAnalysisPrices = value),
-                    ),
-                  ],
-                ),
+                child: !_projectLoaded
+                    ? const Text('جاري التحقق من نطاق المشروع...')
+                    : _isSanaaProject
+                        ? SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text(
+                              'تعبئة أسعار التحليل في البند الجديد',
+                            ),
+                            subtitle: Text(
+                              '${UnitAnalysisSeed.lineCount} سطرًا بأسعارها وبلا كميات '
+                              '(${UnitAnalysisSeed.summary}). '
+                              'تظهر للمشرف في تكليف البند ويُدخل الكميات فقط.',
+                              style: AppTextStyles.bodySecondary,
+                            ),
+                            value: _seedAnalysisPrices,
+                            onChanged: (value) =>
+                                setState(() => _seedAnalysisPrices = value),
+                          )
+                        : const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: Text(
+                              'لن تُستخدم أسعار التحليل المرجعية الخاصة بصنعاء '
+                              'في هذا المشروع. أضف أسطر التكاليف وأسعارها الخاصة '
+                              'بمحافظتك من تفاصيل البند.',
+                              style: AppTextStyles.bodySecondary,
+                            ),
+                          ),
               ),
 
               AppSpacing.verticalLg,

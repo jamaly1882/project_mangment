@@ -7,6 +7,7 @@ import '../../core/services/cost_prices.dart';
 import '../../core/services/item_approvals.dart';
 import '../../core/services/need_requests_service.dart';
 import '../../core/services/project_cost_sync.dart';
+import '../../core/services/governorate_scope.dart';
 import '../../core/services/supervisor_cost_lines.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
@@ -98,6 +99,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
 
   /// مجاميع تكاليف المشروع (محسوبة من بنوده).
   ProjectCostTotals? _projectTotals;
+  bool _isSanaaProject = false;
 
   @override
   void initState() {
@@ -368,6 +370,22 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
         throw Exception('هذا البند لا يتبع المشروع المحدد.');
       }
 
+      final projectDoc = await _firestore
+          .collection('projects')
+          .doc(widget.projectId)
+          .get();
+      final projectGovernorateId =
+          _stringValue(projectDoc.data()?['governorateId']);
+      if (!projectDoc.exists || projectGovernorateId.isEmpty) {
+        throw Exception('تعذر التحقق من محافظة المشروع.');
+      }
+      final projectGovernorateName =
+          await GovernorateNames.resolveById(projectGovernorateId);
+      if (projectGovernorateName.isEmpty) {
+        throw Exception('تعذر قراءة محافظة المشروع المرتبطة بالمعرّف.');
+      }
+      final isSanaaScope = GovernorateNames.isSanaa(projectGovernorateName);
+
       final detailsDoc = await _firestore
           .collection('item_details')
           .doc(widget.itemId)
@@ -409,7 +427,10 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
         unit: _stringValue(item['unit']),
       );
       final prepared = SupervisorCostLines.prepare(planned: planned, actual: saved);
-      _allowedCostLabels = SupervisorCostLines.selectedNames(planned);
+      _allowedCostLabels = SupervisorCostLines.selectedNames(
+        planned,
+        isSanaaScope: isSanaaScope,
+      );
       for (final schema in CostLineSchema.ordered) {
         _costEditors[schema.kind]?.applyLines(prepared[schema.kind]);
       }
@@ -454,6 +475,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
             : null;
         _assignmentData = assignment;
         _projectTotals = totals;
+        _isSanaaProject = isSanaaScope;
         _allowance = ItemAllowance.fromData(item);
         _loading = false;
       });
@@ -648,7 +670,11 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
             unit: _stringValue(latest['unit']),
           );
           if (!SupervisorCostLines.sameSelection(
-              _allowedCostLabels, SupervisorCostLines.selectedNames(planned))) {
+              _allowedCostLabels,
+              SupervisorCostLines.selectedNames(
+                planned,
+                isSanaaScope: _isSanaaProject,
+              ))) {
             throw Exception('غيّر المدير أسطر تكاليف البند منذ فتح الصفحة. '
                 'احتفظ بملاحظات كمياتك ثم حدّث الصفحة قبل الحفظ.');
           }

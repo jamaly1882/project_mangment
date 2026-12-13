@@ -5,13 +5,14 @@ import '../constants/unit_analysis_prices.dart';
 import '../utils/cost_lines.dart';
 import '../utils/costs.dart';
 import 'cost_prices.dart';
+import 'governorate_scope.dart';
 
 /// ============================================================
 /// استيراد أسعار التحليل بضغطة واحدة
 /// ============================================================
 ///
-/// نفس فكرة «استيراد البنود والأنواع»: لا ملف ولا لصق. يقرأ الجدول
-/// المضمّن في [unitAnalysisPrices] ويُملأ به تكاليف البند:
+/// يقرأ جدول صنعاء المضمّن في [unitAnalysisPrices] ويُملأ به تكاليف البند.
+/// الخدمة تتحقق من محافظة المشروع قبل أي استيراد.
 ///   • العمالة: المهنة + المصاريف
 ///   • المعدات: نوع المعدة + الإهلاك
 ///   • المحروقات: ديزل/بترول/غاز/قاز/زيت + سعر اللتر
@@ -28,6 +29,22 @@ class UnitAnalysisImporter {
 
   static FirebaseFirestore get _firestore => FirebaseFirestore.instance;
 
+  static Future<void> _requireSanaaProject(String projectId) async {
+    final projectDoc = await _firestore.collection('projects').doc(projectId).get();
+    if (!projectDoc.exists) throw Exception('المشروع غير موجود.');
+
+    final project = projectDoc.data() ?? <String, dynamic>{};
+    final governorateId = (project['governorateId'] ?? '').toString().trim();
+    final governorateName = await GovernorateNames.resolveById(governorateId);
+
+    if (!GovernorateNames.isSanaa(governorateName)) {
+      throw StateError(
+        'جدول تحليل التكاليف المرجعي الحالي مخصص لمشاريع محافظة صنعاء فقط. '
+        'أدخل أسعار أمانة العاصمة من تكاليفها الخاصة.',
+      );
+    }
+  }
+
   /// يطبّق جدول التحليل على بند واحد.
   static Future<UnitAnalysisImportResult> importToItem({
     required String itemId,
@@ -35,6 +52,8 @@ class UnitAnalysisImporter {
     required String userId,
     bool actualToo = true,
   }) async {
+    await _requireSanaaProject(projectId);
+
     final itemRef = _firestore.collection('items').doc(itemId);
     final itemDoc = await itemRef.get();
 
@@ -43,6 +62,9 @@ class UnitAnalysisImporter {
     }
 
     final item = itemDoc.data() ?? <String, dynamic>{};
+    if ((item['projectId'] ?? '').toString().trim() != projectId) {
+      throw Exception('البند لا يتبع المشروع المحدد.');
+    }
     if (ProjectCosts.nonNegative(item['contractQuantity']) < 0) {
       throw Exception('بيانات الكمية التعاقدية غير صالحة.');
     }
@@ -193,6 +215,8 @@ class UnitAnalysisImporter {
     required String userId,
     void Function(int done, int total)? onProgress,
   }) async {
+    await _requireSanaaProject(projectId);
+
     final snapshot = await _firestore
         .collection('items')
         .where('projectId', isEqualTo: projectId)

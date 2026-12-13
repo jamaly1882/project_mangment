@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../constants/unit_analysis_prices.dart' show UnitAnalysisRow;
 import '../services/unit_analysis_seed.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
@@ -34,6 +35,7 @@ class CostTableEditor extends StatefulWidget {
     this.searchFirst = false,
     this.autoQuantityOnAdd = false,
     this.allowedLabels,
+    this.analysisRows,
     this.framed = true,
   });
 
@@ -50,6 +52,10 @@ class CostTableEditor extends StatefulWidget {
 
   /// عند تحديدها يُعرض المخطط المختار فقط، بلا كتالوج أو أسطر مخصصة.
   final List<String>? allowedLabels;
+
+  /// قائمة الأسعار المرجعية للقسم. null تعني جدول صنعاء المرجعي؛
+  /// والقائمة الفارغة تعني عرض أسطر البند/المخصصة دون مرجع خارجي.
+  final List<UnitAnalysisRow>? analysisRows;
 
   /// يعرض البطاقة بهيكلها الكامل (شريط لوني وعنوان). عند false يُعرض
   /// المحتوى فقط ليُدمج داخل لوحة قابلة للطي عنوانها خارج المحرر.
@@ -115,6 +121,8 @@ class _CostTableEditorState extends State<CostTableEditor> {
 
   CostLineSchema get _schema => widget.schema;
   CostLinesEditorController get _controller => widget.controller;
+  List<UnitAnalysisRow> get _catalogRows =>
+      widget.analysisRows ?? UnitAnalysisSeed.rowsOf(_schema.kind);
 
   String _normalize(String value) => value
       .trim()
@@ -135,7 +143,7 @@ class _CostTableEditorState extends State<CostTableEditor> {
     final lines = _controller.lines;
 
     return <_AnalysisLine>[
-      for (final row in UnitAnalysisSeed.rowsOf(_schema.kind))
+      for (final row in _catalogRows)
         () {
           final index = _controller.indexOfLabel(row.name);
           final price = index >= 0
@@ -155,7 +163,7 @@ class _CostTableEditorState extends State<CostTableEditor> {
 
   /// فهارس الأسطر غير الموجودة في جدول التحليل (مخصصة أو فارغة).
   List<int> get _customIndexes {
-    final labels = UnitAnalysisSeed.rowsOf(_schema.kind)
+    final labels = _catalogRows
         .map((row) => row.name)
         .toList();
 
@@ -179,7 +187,7 @@ class _CostTableEditorState extends State<CostTableEditor> {
 
   int get _selectedCount {
     var count = 0;
-    final labels = UnitAnalysisSeed.rowsOf(_schema.kind)
+    final labels = _catalogRows
         .where((row) => _matchesQuery(row.name));
 
     for (final row in labels) {
@@ -247,7 +255,7 @@ class _CostTableEditorState extends State<CostTableEditor> {
     final String linesCountLabel = _linesLabel(
       restricted
           ? widget.allowedLabels!.length
-          : UnitAnalysisSeed.rowsOf(_schema.kind).length,
+          : _catalogRows.length,
     );
 
     final String subtitle = <String>[
@@ -329,7 +337,7 @@ class _CostTableEditorState extends State<CostTableEditor> {
                 _showAll
                     ? 'إخفاء جدول التحليل'
                     : 'عرض كل الأسطر '
-                        '(${UnitAnalysisSeed.rowsOf(_schema.kind).length})',
+                        '(${_catalogRows.length})',
               ),
             ),
           ),
@@ -349,7 +357,9 @@ class _CostTableEditorState extends State<CostTableEditor> {
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: TextButton.icon(
-              onPressed: () => _controller.addRow(),
+              onPressed: () => _controller.addRow(<String, dynamic>{
+                CostLineSchema.pickedKey: true,
+              }),
               icon: const Icon(Icons.add, size: 18),
               label: const Text('إضافة سطر مخصص'),
             ),

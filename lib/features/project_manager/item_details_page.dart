@@ -14,6 +14,7 @@ import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../../core/constants/previous_prices.dart';
 import '../../core/constants/roles.dart';
+import '../../core/services/governorate_scope.dart';
 import '../../core/widgets/cost_lines_editor.dart';
 import '../../core/widgets/cost_table_editor.dart';
 
@@ -89,6 +90,10 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
 
   Map<String, dynamic>? _itemData;
   String? _projectName;
+  String? _projectGovernorateId;
+  String _projectGovernorateName = '';
+  bool get _isSanaaProject =>
+      GovernorateNames.isSanaa(_projectGovernorateName);
   bool _loadingItem = true;
   bool _savingAll = false;
 
@@ -229,6 +234,17 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
         return;
       }
 
+      final projectDoc = await _firestore
+          .collection('projects')
+          .doc(widget.projectId)
+          .get();
+      final projectData = projectDoc.data() ?? <String, dynamic>{};
+      final projectGovernorateId = _stringValue(projectData['governorateId']);
+      _projectGovernorateId =
+          projectGovernorateId.isEmpty ? null : projectGovernorateId;
+      _projectGovernorateName =
+          await GovernorateNames.resolveById(projectGovernorateId);
+
       final detailsDoc = await _firestore.collection('item_details').doc(widget.itemId).get();
       final details = detailsDoc.data() ?? <String, dynamic>{};
 
@@ -323,17 +339,10 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
 
       _selectedEquipmentIds = savedEquipmentIds;
 
-      String? projectName;
-
-      final projectDoc = await _firestore.collection('projects').doc(widget.projectId).get();
-      if (projectDoc.exists) {
-        final project = projectDoc.data() ?? <String, dynamic>{};
-        projectName = _stringValue(
-          project['name'] ?? project['projectName'] ?? project['title'],
-        );
-        if (projectName.isEmpty) projectName = null;
-
-      }
+      final projectTitle = _stringValue(
+        projectData['name'] ?? projectData['projectName'] ?? projectData['title'],
+      );
+      final String? projectName = projectTitle.isEmpty ? null : projectTitle;
 
       // مجموع تكاليف بقية بنود المشروع لنفس أقسام التكلفة.
       var otherCosts = <String, double>{
@@ -1224,40 +1233,72 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
   /// يقرأ السعر السابق من البند، وإن لم يكن محفوظًا يقرأه من نوع البند
   /// في مجموعة item_definitions (الأنواع التي أنشأها استيراد 1447هـ).
   Future<void> _loadPreviousPrice(Map<String, dynamic> itemData) async {
-    double? price = _toDouble(itemData['previousPrice']);
+    final savedSource = _stringValue(itemData['previousPriceSource']);
+    final savedPriceIsSanaa = savedSource.contains('صنعاء');
+    double? price = !_isSanaaProject && savedPriceIsSanaa
+        ? null
+        : _toDouble(itemData['previousPrice']);
     String year = _stringValue(itemData['previousPriceYear']);
     String? code = _stringValue(itemData['previousPriceCode']);
 
-    if (price == null || price <= 0) {
-      final definitionId = _stringValue(itemData['itemDefinitionId']);
-      final typeId = _stringValue(itemData['typeId']);
+    final definitionId = _stringValue(itemData['itemDefinitionId']);
+    final typeId = _stringValue(itemData['typeId']);
+    if (definitionId.isNotEmpty && typeId.isNotEmpty) {
+      try {
+        final definitionDoc = await _firestore
+            .collection('item_definitions')
+            .doc(definitionId)
+            .get();
+        final definitionData = definitionDoc.data();
+        final definitionGovernorateId =
+            _stringValue(definitionData?['governorateId']);
+        final definitionMatchesProject = definitionDoc.exists &&
+            (_projectGovernorateId ?? '').isNotEmpty &&
+            definitionGovernorateId == _projectGovernorateId;
 
-      if (definitionId.isNotEmpty && typeId.isNotEmpty) {
-        try {
-          final typeDoc = await _firestore
-              .collection('item_definitions')
-              .doc(definitionId)
+        if (!definitionMatchesProject) {
+          if (!_isSanaaProject) {
+            price = null;
+            year = '';
+            code = null;
+          }
+        } else {
+          final typeDoc = await definitionDoc.reference
               .collection('types')
               .doc(typeId)
               .get();
+          final typeData = typeDoc.data();
+          final typeSource = _stringValue(typeData?['previousPriceSource']);
+          final typePriceIsSanaa = typeSource.contains('صنعاء');
 
-          final data = typeDoc.data();
-
-          if (data != null) {
-            price = _toDouble(data['previousPrice']);
-            year = _stringValue(data['previousPriceYear']);
-            code = _stringValue(data['code'] ?? data['previousPriceCode']);
+          if (typeData != null && (_isSanaaProject || !typePriceIsSanaa)) {
+            if (price == null || price <= 0 || savedPriceIsSanaa) {
+              price = _toDouble(typeData['previousPrice']);
+              year = _stringValue(typeData['previousPriceYear']);
+              code = _stringValue(
+                typeData['code'] ?? typeData['previousPriceCode'],
+              );
+            }
+          } else if (!_isSanaaProject && typePriceIsSanaa) {
+            price = null;
+            year = '';
+            code = null;
           }
-        } catch (e) {
-          debugPrint('تعذر قراءة سعر 1447هـ لنوع البند: $e');
+        }
+      } catch (e) {
+        debugPrint('تعذر قراءة سعر النوع ضمن محافظة المشروع: $e');
+        if (!_isSanaaProject) {
+          price = null;
+          year = '';
+          code = null;
         }
       }
     }
 
     if (price != null && price <= 0) price = null;
 
-    // آخر محاولة: كود البند نفسه في خلاصة الأسعار.
-    if (price == null) {
+    // خلاصة أسعار 1447هـ تخص صنعاء؛ لا تُستخدم كحل احتياطي لمحافظة أخرى.
+    if (price == null && _isSanaaProject) {
       final itemCode = int.tryParse(_stringValue(itemData['code']));
       final fromList = itemCode == null
           ? null
@@ -1271,7 +1312,9 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
     }
 
     _previousPrice = price;
-    _previousPriceYear = year.trim().isEmpty ? previousPricesYear : year;
+    _previousPriceYear = year.trim().isNotEmpty
+        ? year
+        : (_isSanaaProject ? previousPricesYear : '');
     _previousPriceCode = (code == null || code.trim().isEmpty) ? null : code.trim();
   }
 
@@ -1796,6 +1839,7 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
         controller: _costEditors[kind]!,
         accent: color,
         priceEditable: true,
+        analysisRows: _isSanaaProject ? null : const [],
         // إلغاء ✓ هنا يُزيل السطر من مخطط البند وتكليف المشرف.
         quantitySelection: false,
         // القسم يبدأ فارغًا: ابحث بالاسم ثم أضف السطر.

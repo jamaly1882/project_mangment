@@ -7,6 +7,7 @@ import '../../core/services/cost_prices.dart';
 import '../../core/services/unit_analysis_import.dart';
 import '../../core/services/project_access.dart';
 import '../../core/services/project_cost_sync.dart';
+import '../../core/services/governorate_scope.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/cost_lines.dart';
@@ -271,6 +272,10 @@ class _ItemPriceEditorPageState extends State<ItemPriceEditorPage> {
   String? _error;
 
   Map<String, dynamic> _item = <String, dynamic>{};
+  String _projectGovernorateName = '';
+
+  bool get _isSanaaProject =>
+      GovernorateNames.isSanaa(_projectGovernorateName);
 
   /// الأسطر المخططة والفعلية بعد أي تعديل سعر.
   CostLines _planned = CostLines();
@@ -382,6 +387,18 @@ class _ItemPriceEditorPageState extends State<ItemPriceEditorPage> {
       if (!itemDoc.exists) throw Exception('البند غير موجود.');
 
       final item = itemDoc.data() ?? <String, dynamic>{};
+      if (_text(item['projectId']) != widget.projectId) {
+        throw Exception('البند لا يتبع المشروع المحدد.');
+      }
+      final projectDoc = await _firestore
+          .collection('projects')
+          .doc(widget.projectId)
+          .get();
+      final projectData = projectDoc.data() ?? <String, dynamic>{};
+      final projectGovernorateName = await GovernorateNames.resolveById(
+        _text(projectData['governorateId']),
+      );
+
       final detailsDoc = await _firestore
           .collection('item_details')
           .doc(widget.itemId)
@@ -415,6 +432,7 @@ class _ItemPriceEditorPageState extends State<ItemPriceEditorPage> {
       if (!mounted) return;
       setState(() {
         _item = item;
+        _projectGovernorateName = projectGovernorateName;
         _planned = planned;
         _actual = actual;
         _loading = false;
@@ -593,6 +611,13 @@ class _ItemPriceEditorPageState extends State<ItemPriceEditorPage> {
   /// استيراد أسعار التحليل المضمّنة بضغطة واحدة.
   Future<void> _importUnitAnalysis() async {
     if (_saving) return;
+    if (!_isSanaaProject) {
+      AppWidgets.showWarning(
+        context,
+        'أسعار جدول التحليل المرجعي الحالي مخصصة لمشاريع صنعاء فقط.',
+      );
+      return;
+    }
 
     final user = _auth.currentUser;
     if (user == null) {
@@ -684,6 +709,7 @@ class _ItemPriceEditorPageState extends State<ItemPriceEditorPage> {
       // مدير التكلفة والإنتاج يعدّل السعر من الجدول مباشرة، والتعليم يعني
       // «السطر مُدرج» بلا كميات (الكميات يدخلها المشرف).
       priceEditable: true,
+      analysisRows: _isSanaaProject ? null : const [],
       quantitySelection: false,
       // القسم يبدأ فارغًا: ابحث بالاسم ثم أضف السطر.
       searchFirst: true,
@@ -706,13 +732,14 @@ class _ItemPriceEditorPageState extends State<ItemPriceEditorPage> {
       title: 'أسعار التكاليف',
       showBackButton: true,
       actions: [
-        IconButton(
-          tooltip: 'استيراد أسعار التحليل',
-          onPressed: _loading || _error != null || _saving
-              ? null
-              : _importUnitAnalysis,
-          icon: const Icon(Icons.download_for_offline_outlined),
-        ),
+        if (_isSanaaProject)
+          IconButton(
+            tooltip: 'استيراد أسعار التحليل المرجعية لصنعاء',
+            onPressed: _loading || _error != null || _saving
+                ? null
+                : _importUnitAnalysis,
+            icon: const Icon(Icons.download_for_offline_outlined),
+          ),
         IconButton(
           tooltip: 'لصق جدول أسعار',
           onPressed: _loading || _error != null ? null : _openImport,
@@ -778,15 +805,26 @@ class _ItemPriceEditorPageState extends State<ItemPriceEditorPage> {
                         icon: Icons.check_circle_outline,
                       ),
                       AppSpacing.verticalMd,
-                      AppButton(
-                        label: _saving
-                            ? 'جارٍ الاستيراد...'
-                            : 'استيراد أسعار التحليل ($unitAnalysisRowCount سطرًا)',
-                        icon: Icons.download_for_offline_outlined,
-                        expanded: true,
-                        loading: _saving,
-                        onPressed: _saving ? null : _importUnitAnalysis,
-                      ),
+                      if (_isSanaaProject)
+                        AppButton(
+                          label: _saving
+                              ? 'جارٍ الاستيراد...'
+                              : 'استيراد أسعار التحليل ($unitAnalysisRowCount سطرًا)',
+                          icon: Icons.download_for_offline_outlined,
+                          expanded: true,
+                          loading: _saving,
+                          onPressed: _saving ? null : _importUnitAnalysis,
+                        )
+                      else
+                        AppCard(
+                          color: AppColors.warning.withValues(alpha: 0.08),
+                          child: const Text(
+                            'أسعار التحليل المرجعية الخاصة بصنعاء غير متاحة '
+                            'لهذا المشروع. أضف أسطر التكاليف وأسعارها الخاصة '
+                            'بأمانة العاصمة يدويًا.',
+                            style: AppTextStyles.bodySecondary,
+                          ),
+                        ),
                       AppSpacing.verticalSm,
                       AppOutlinedButton(
                         label: 'لصق جدول مختلف (متقدّم)',

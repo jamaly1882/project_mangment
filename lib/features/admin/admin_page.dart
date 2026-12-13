@@ -7,6 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
 import 'admin_reports_hub_page.dart';
+import 'catalog_scope_migration_page.dart';
 import 'districts_page.dart';
 import 'governorate_staff_page.dart';
 import 'governorates_page.dart';
@@ -384,6 +385,13 @@ class _AdminPageState extends State<AdminPage> {
                 title: 'المديريات',
                 subtitle: 'إنشاء المديريات وربطها بمحافظاتها',
                 onTap: () => _push(const DistrictsPage()),
+              ),
+              _tile(
+                icon: Icons.category_outlined,
+                title: 'تهيئة نطاق البنود والمواد',
+                subtitle:
+                    'إسناد القوائم القديمة غير المقيّدة إلى صنعاء قبل فصلها',
+                onTap: () => _push(const CatalogScopeMigrationPage()),
               ),
             ]),
             _section('مشرفو المحافظات'),

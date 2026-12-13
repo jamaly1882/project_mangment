@@ -24,6 +24,45 @@ import '../constants/roles.dart';
 // ثم نفلتر في الذاكرة.
 // =============================================================
 
+/// أسماء المحافظات المعتمدة عند الحاجة إلى سياسة مرتبطة باسم معروف.
+/// تُستخدم الأسماء لاختيار المراجع التاريخية الخاصة بصنعاء؛ أما عزل
+/// البيانات بين المحافظات فيعتمد دائمًا على معرّف الوثيقة (`governorateId`).
+class GovernorateNames {
+  GovernorateNames._();
+
+  static const String sanaa = 'صنعاء';
+
+  static String normalize(String value) {
+    return value
+        .trim()
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .replaceAll('أ', 'ا')
+        .replaceAll('إ', 'ا')
+        .replaceAll('آ', 'ا');
+  }
+
+  static bool isSanaa(String value) {
+    var normalized = normalize(value);
+    normalized = normalized.replaceFirst(RegExp(r'^محافظة\s+'), '');
+    return normalized == normalize(sanaa);
+  }
+
+  /// يحل الاسم من وثيقة المحافظة المرتبطة بالمعرّف، لا من نص معروض قديم.
+  static Future<String> resolveById(String governorateId) async {
+    final id = governorateId.trim();
+    if (id.isEmpty) return '';
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('governorates')
+          .doc(id)
+          .get();
+      return (doc.data()?['name'] ?? '').toString().trim();
+    } catch (_) {
+      return '';
+    }
+  }
+}
+
 /// بيانات المحافظة الحالية للمستخدم المسجّل.
 class GovernorateScope {
   const GovernorateScope({
