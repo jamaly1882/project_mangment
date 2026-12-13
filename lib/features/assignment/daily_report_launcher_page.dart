@@ -35,11 +35,31 @@ class DailyReportLauncherPage extends StatefulWidget {
 
 class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
   late Future<List<_ReportProject>> _future;
+  late DateTime _date;
 
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    _date = DateTime(now.year, now.month, now.day);
     _future = _load();
+  }
+
+  /// اختيار تاريخ التقرير اليومي قبل فتح معاينة المشروع.
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+      helpText: 'تاريخ التقرير',
+      builder: (context, child) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: child!,
+      ),
+    );
+    if (picked == null) return;
+    setState(() => _date = DateTime(picked.year, picked.month, picked.day));
   }
 
   Future<List<_ReportProject>> _load() async {
@@ -129,6 +149,13 @@ class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
         appBar: AppBar(
           title: const AppBarBrandTitle('التقرير اليومي'),
           centerTitle: true,
+          actions: <Widget>[
+            IconButton(
+              tooltip: 'تغيير تاريخ التقرير',
+              icon: const Icon(Icons.event_outlined),
+              onPressed: _pickDate,
+            ),
+          ],
         ),
         body: FutureBuilder<List<_ReportProject>>(
           future: _future,
@@ -173,7 +200,7 @@ class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
             return ListView(
               padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
               children: [
-                const AppPageHeader(
+                AppPageHeader(
                   title: 'اختر المشروع',
                   subtitle:
                       'يُفتح نموذج التقرير اليومي كاملًا: الغلاف، جدول الكميات '
@@ -181,6 +208,17 @@ class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
                       'والمواد والمحروقات والصور، مع بيان التكاليف الفعلية '
                       'التي سجلها المشرف على البنود.',
                   icon: Icons.assessment_outlined,
+                  trailing: OutlinedButton.icon(
+                    onPressed: _pickDate,
+                    icon: const Icon(Icons.event_outlined, size: 18),
+                    label: Text(
+                      _date.year.toString().padLeft(4, '0') +
+                          '/' +
+                          _date.month.toString().padLeft(2, '0') +
+                          '/' +
+                          _date.day.toString().padLeft(2, '0'),
+                    ),
+                  ),
                 ),
                 AppSpacing.verticalLg,
                 for (final project in projects) ...[
@@ -192,6 +230,7 @@ class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
                         builder: (_) => DailyReportPreviewPage(
                           projectId: project.id,
                           projectName: project.name,
+                          date: _date,
                         ),
                       ),
                     ),
