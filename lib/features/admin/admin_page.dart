@@ -5,11 +5,8 @@ import 'package:flutter/material.dart';
 import '../../core/constants/roles.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
-import '../../core/utils/admin_daily_summary.dart';
 import '../../core/widgets/app_widgets.dart';
-import 'admin_totals_report_page.dart';
-import 'daily_reports_page.dart';
-import '../assignment/daily_report_launcher_page.dart';
+import 'admin_reports_hub_page.dart';
 import 'department_users_page.dart';
 import 'districts_page.dart';
 import 'governorates_page.dart';
@@ -357,50 +354,12 @@ class _AdminPageState extends State<AdminPage> {
               ),
               _tile(
                 icon: Icons.assessment_outlined,
-                title: 'تقارير يومية',
-                subtitle: 'كم صرف المشروع • كم أنجز المشروع',
-                onTap: () =>
-                    _push(const DailyReportLauncherPage(allProjects: true)),
-              ),
-              _tile(
-                icon: Icons.payments_outlined,
-                title: 'كم صرف',
+                title: 'التقارير',
                 subtitle:
-                    'تقرير الصرف المستقل بنموذج التقرير اليومي: حركة الصرف '
-                    'اليوم والتراكمي والمقارنة بالمخطط، والأقسام الستة '
-                    'ومصادر الصرف، مع معاينة وطباعة PDF',
-                onTap: () => _push(
-                  const AdminTotalsReportPage(
-                    kind: AdminTotalsReportKind.spend,
-                  ),
-                ),
-              ),
-              _tile(
-                icon: Icons.trending_up_outlined,
-                title: 'كم أنجز',
-                subtitle:
-                    'تقرير الإنجاز المستقل بنموذج التقرير اليومي: الكميات '
-                    'المنفذة ونسب الإنجاز لكل بند ومشروع، والأعمال المنفذة '
-                    'والعمالة والمعدات والمواد، مع معاينة وطباعة PDF',
-                onTap: () => _push(
-                  const AdminTotalsReportPage(
-                    kind: AdminTotalsReportKind.progress,
-                  ),
-                ),
-              ),
-              _tile(
-                icon: Icons.summarize_outlined,
-                title: 'كم صرف وكم أنجز (تقرير موحّد)',
-                subtitle:
-                    'التقريران في مستند واحد بنموذج التقرير اليومي، لمن '
-                    'يحتاج الصرف والإنجاز معًا في صفحة واحدة',
-                onTap: () => _push(const AdminTotalsReportPage()),
-              ),
-              _tile(
-                icon: Icons.stacked_line_chart_outlined,
-                title: 'التقرير التراكمي',
-                subtitle: 'إجمالي الصرف والإنجاز لكل الفترات',
-                onTap: () => _push(const DailyReportsPage(cumulative: true)),
+                    'التقرير اليومي (بتاريخ محدد) والتقرير التراكمي '
+                    '(كل الفترات): يظهر فيهما المشاريع، ويُفتح لكل مشروع '
+                    'تقرير «كم صرف» و«كم أنجز» بنموذج التقرير اليومي',
+                onTap: () => _push(const AdminReportsHubPage()),
               ),
               _tile(
                 icon: Icons.photo_library_outlined,
