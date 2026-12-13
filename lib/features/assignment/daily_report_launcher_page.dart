@@ -4,14 +4,13 @@ import 'package:flutter/material.dart';
 import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_widgets.dart';
-import 'daily_report_form_page.dart';
 import 'daily_report_preview_page.dart';
 
 /// خطوة «التقرير اليومي» لمشرف المشروع: يختار المشروع أولًا.
 ///
-/// بعد الاختيار يُفتح **نموذج التقرير اليومي** مباشرةً بكل صفحاته
+/// بعد الاختيار تُفتح **معاينة نموذج التقرير اليومي** بكل صفحاته
 /// (الغلاف، جدول الكميات ونسب الإنجاز، الأعمال التفصيلية، العمالة والمعدات
-/// والمواد، المحروقات والعاملون والصور) بدل الاكتفاء بتقرير الصرف.
+/// والمواد، المحروقات والعاملون والصور)، دون فتح نموذج للتعبئة والحفظ.
 ///
 /// تُفتح الصفحة نفسها من أيقونة «تقارير يومية» في لوحة المشرف الرئيسي
 /// (المدير) مع [allProjects] لأن حسابه غير مسجَّل في إسنادات البنود، فيظهر
@@ -171,7 +170,7 @@ class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
                 AppPageHeader(
                   title: 'اختر المشروع',
                   subtitle:
-                      'يُفتح نموذج التقرير اليومي كاملًا: الغلاف، جدول الكميات '
+                      'تُعرض معاينة التقرير اليومي كاملًا: الغلاف، جدول الكميات '
                       'ونسب الإنجاز، الأعمال التفصيلية، العمالة والمعدات '
                       'والمواد والمحروقات والصور، مع بيان التكاليف الفعلية '
                       'التي سجلها المشرف على البنود.',
@@ -202,22 +201,12 @@ class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
                         ),
                       ),
                     ),
-                    onCreate: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => DailyReportFormPage(
-                          projectIds: <String>[project.id],
-                          fixedProjectId: project.id,
-                        ),
-                      ),
-                    ),
                   ),
                   AppSpacing.verticalMd,
                 ],
                 const SizedBox(height: 6),
                 const Text(
-                  '«معاينة النموذج» تعرض التقرير ببيانات المشروع الحالية مباشرةً '
-                  'قبل تعبئته، و«تعبئة وحفظ» تفتح نموذج الإدخال اليومي.',
+                  'تعرض المعاينة بيانات المشروع الحالية دون إنشاء تقرير أو حفظه.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                 ),
@@ -234,12 +223,10 @@ class _ProjectCard extends StatelessWidget {
   const _ProjectCard({
     required this.project,
     required this.onPreview,
-    required this.onCreate,
   });
 
   final _ReportProject project;
   final VoidCallback onPreview;
-  final VoidCallback onCreate;
 
   @override
   Widget build(BuildContext context) {
@@ -286,24 +273,13 @@ class _ProjectCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: onPreview,
-                    icon: const Icon(Icons.preview_outlined, size: 18),
-                    label: const Text('معاينة النموذج'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: onCreate,
-                    icon: const Icon(Icons.edit_note_outlined, size: 18),
-                    label: const Text('تعبئة وحفظ'),
-                  ),
-                ),
-              ],
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: onPreview,
+                icon: const Icon(Icons.preview_outlined, size: 18),
+                label: const Text('معاينة النموذج'),
+              ),
             ),
           ],
         ),
