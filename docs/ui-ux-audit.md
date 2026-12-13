@@ -250,15 +250,36 @@
         ├─ الفعلي > السقف المسموح .............. لا يُحفظ شيء
         │      → نافذة «تجاوزت التكاليف المخططة» (المبلغ المقترح + السبب)
         │      → ItemApprovals.request(kind: cost_overrun)
+        │      → NeedRequestsService.createCostOverrun()  ← طلب احتياج
         │      → شريط دائم: «الطلب قيد مراجعة مدير التكلفة والإنتاج»
         │
-مدير التكلفة والإنتاج: لوحة التكلفة والإنتاج → أيقونة «تجاوزت التكاليف»
+مدير التكلفة والإنتاج: (إشعار) — ثلاث نقاط ظهور:
+        ├─ أيقونة «تجاوزت التكاليف» بشارة عدّ حمراء
+        ├─ بطاقة «طلبات الاحتياج (تجاوز التكاليف)» بشارة عدّ
+        └─ صفحة «طلبات الاحتياج» بحالة cost_overrun_mgr
         → ApprovalsPage(kind: cost_overrun)
         → موافقة بمبلغ ≤ 20% من المخططة (أو رفض)
         → نسخ costOverrunApproved / costOverrunPercent إلى items/{itemId}
+        → تحويل طلب الاحتياج إلى cost_overrun_purchasing (لدى المشتريات)
         │
-مشرف المشروع: يعيد الحفظ — السقف صار المخططة × (1 + النسبة) → يُحفظ
+مشرف المشروع: أيقونة «طلب الاحتياج» (شارة: كم تجاوز بانتظار المدير)
+        → صفحة حالة الطلب: بانتظار المدير / معتمد ولدى المشتريات / مرفوض
+        → يعيد الحفظ — السقف صار المخططة × (1 + النسبة) → يُحفظ
 ```
+
+### إشعار المدير... وطلب الاحتياج عند المشرف
+
+المطلوب نصًّا: «إذا تجاوز يوقف الحفظ ويصل إشعار إلى مدير التكلفة والإنتاج وفي
+نفس الوقت مشرف المشروع تظهر له أيقونة طلب احتياج».
+
+- **الإشعار** ليس دفعًا خارجيًا (لا يوجد نظام إشعارات في التطبيق)؛ هو حقل
+  `need_requests` بحالة `cost_overrun_mgr` يظهر فورًا في ثلاثة مواضع عند
+  المدير، كلها Streams حيّة.
+- **أيقونة «طلب الاحتياج» عند المشرف** (`SupervisorCostOverrunNeedPage`):
+  تُضاف إلى شريط المشرف بعدّاد أحمر لكل تجاوز لم يبتّ فيه المدير، وتُعرض فيها
+  الحالات الثلاث مع المخططة والإجمالي الذي أدخله ومقدار التجاوز وملاحظة القرار.
+- **التحويل بعد الموافقة**: الطلب لا يبقى عالقًا في «تجاوز التكاليف»؛ يصبح
+  `cost_overrun_purchasing` فيدخل مسار المشتريات المعتاد (عرض سعر وعينة).
 
 ### قرارات التصميم
 
@@ -278,8 +299,12 @@
 | `lib/core/services/item_approvals.dart` | `ApprovalKind.costOverrun`، `maxCostOverrunPercent`، `CostOverrunPlan`، `CostOverrunAllowance`، حقول مالية في `request()`/`ItemApproval`، و`approveCostOverrun()` |
 | `lib/features/assignment/assignment_details_page.dart` | بوابة في `_saveActualCosts` قبل المعاملة، نافذة `_showCostOverrunDialog`، شريط `_buildCostOverrunStatus`، حقل `_pendingCost` |
 | `lib/features/quality/approvals_page.dart` | فرع ثالث للنوع: العنوان، الأيقونة، بطاقة التكاليف، و`_approveCost` |
-| `lib/features/quality/quality_cost_dashboard_page.dart` | أيقونة «تجاوزت التكاليف» بجانب الكميات الإضافية وتمديد الوقت |
-| `test/item_approvals_test.dart` | 20 حالة لـ `CostOverrunPlan` و`CostOverrunAllowance` |
+| `lib/features/quality/quality_cost_dashboard_page.dart` | أيقونة «تجاوزت التكاليف» + بطاقة «طلبات الاحتياج (تجاوز التكاليف)» بشارتَي عدّ |
+| `lib/core/services/need_requests_service.dart` **(جديد)** | حالات `need_requests` (منها `cost_overrun_mgr` و`cost_overrun_purchasing`) وإنشاء/تحويل/رفض الطلب |
+| `lib/features/assignment/supervisor_cost_overrun_need_page.dart` **(جديد)** | أيقونة «طلب الاحتياج» عند المشرف: حالة كل تجاوز وقرار المدير |
+| `lib/features/assignment/assignment_workspace_page.dart` | بطاقة «طلب الاحتياج» بشارة عدّ في شريط المشرف (6 بطاقات) |
+| `lib/features/admin/need_requests_page.dart` | حالة الطلب من الثوابت المشتركة + تسميات وألوان الحالتين الجديدتين |
+| `test/item_approvals_test.dart` | 30 حالة: `CostOverrunPlan` و`CostOverrunAllowance` و`NeedRequestStatus` و`excessOf` |
 
 ### التحقق وحدوده
 
@@ -287,3 +312,12 @@
 - فحص منطق الخطط بمحاكاة بايثون مطابقة (7 حالات)، ثم ترجمتها إلى اختبارات Dart.
 - فحص أسماء الحقول: القراءة في `CostOverrunAllowance` تطابق الكتابة في `approveCostOverrun` (`costOverrunApproved` / `costOverrunPercent`).
 - لم يُشغَّل `flutter analyze` ولا الاختبارات لغياب SDK.
+
+### تحديث: إشعار المدير وأيقونة «طلب الاحتياج» عند المشرف
+
+- يظهر الطلب للمدير في **ثلاثة مواضع** فورًا (كلها `snapshots()` حيّة): أيقونة «تجاوزت التكاليف»، بطاقة «طلبات الاحتياج (تجاوز التكاليف)»، وصفحة «طلبات الاحتياج» بحالة `cost_overrun_mgr`.
+- عند المشرف: بطاقة **«طلب الاحتياج»** في شريط العمل بشارة حمراء لكل تجاوز لم يبتّ فيه المدير، تفتح صفحة تعرض الحالات الثلاث ودوّرة القرار.
+- الموافقة تُحوّل الطلب تلقائيًا إلى **«لدى المشتريات»** (`cost_overrun_purchasing`)، فلا يبقى عالقًا في بوابة التجاوز.
+- منع التكرار: الفحص يتم من Firestore لا من الذاكرة، فلا يُنشأ طلبان إن أُرسل من جهاز آخر.
+- إعادة قراءة البند عند عودة التطبيق للمقدمة، فيرى المشرف السقف الجديد بلا إعادة تشغيل.
+- 10 اختبارات جديدة لـ `NeedRequestStatus` ودالة `excessOf` (حالاتها الخمس).

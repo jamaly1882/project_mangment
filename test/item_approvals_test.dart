@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azal/core/services/item_approvals.dart';
+import 'package:azal/core/services/need_requests_service.dart';
 import 'package:azal/core/utils/cost_lines.dart';
 
 // ============================================================
@@ -434,6 +435,118 @@ void main() {
   // ============================================================
   // سقف التكاليف المعتمد على وثيقة البند
   // ============================================================
+  // ============================================================
+  // دورة طلب الاحتياج الناتج عن تجاوز التكاليف
+  // ============================================================
+  group('NeedRequestStatus — حالات بوابة التجاوز', () {
+    test('الطلب يبدأ بانتظار مدير التكلفة والإنتاج', () {
+      expect(
+        NeedRequestStatus.isWaitingForCostManager(
+          NeedRequestStatus.costOverrunCostMgr,
+        ),
+        isTrue,
+      );
+      expect(
+        NeedRequestStatus.isCostOverrun(
+          NeedRequestStatus.costOverrunCostMgr,
+        ),
+        isTrue,
+      );
+    });
+
+    test('بعد الموافقة: لم يعد منتظرًا لكنه يبقى طلب تجاوز', () {
+      expect(
+        NeedRequestStatus.isWaitingForCostManager(
+          NeedRequestStatus.costOverrunPurchasing,
+        ),
+        isFalse,
+      );
+      expect(
+        NeedRequestStatus.isCostOverrun(
+          NeedRequestStatus.costOverrunPurchasing,
+        ),
+        isTrue,
+      );
+    });
+
+    test('طلب احتياج عادي ليس طلب تجاوز ولا منتظرًا للمدير', () {
+      expect(
+        NeedRequestStatus.isCostOverrun(
+          NeedRequestStatus.sentToPurchasing,
+        ),
+        isFalse,
+      );
+      expect(
+        NeedRequestStatus.isWaitingForCostManager(
+          NeedRequestStatus.nonMatchingCostMgr,
+        ),
+        isFalse,
+      );
+    });
+
+    test('تسميات عربية صريحة للحالتين', () {
+      expect(
+        NeedRequestStatus.label(NeedRequestStatus.costOverrunCostMgr),
+        contains('تجاوز'),
+      );
+      expect(
+        NeedRequestStatus.label(NeedRequestStatus.costOverrunPurchasing),
+        contains('تجاوز'),
+      );
+    });
+  });
+
+  group('NeedRequestsService.excessOf — مبلغ التجاوز', () {
+    test('يقرأ الحقل المخزّن أولًا', () {
+      expect(
+        NeedRequestsService.excessOf(<String, dynamic>{
+          'requestedExcess': 15000,
+          'plannedCost': 100000,
+          'enteredCost': 130000,
+        }),
+        15000,
+      );
+    });
+
+    test('بلا حقل مخزّن: يُحسب من الفرق', () {
+      expect(
+        NeedRequestsService.excessOf(<String, dynamic>{
+          'plannedCost': 100000,
+          'enteredCost': 115000,
+        }),
+        15000,
+      );
+    });
+
+    test('الفعلية داخل المخططة: صفر', () {
+      expect(
+        NeedRequestsService.excessOf(<String, dynamic>{
+          'plannedCost': 100000,
+          'enteredCost': 90000,
+        }),
+        0,
+      );
+    });
+
+    test('بلا مخططة: صفر', () {
+      expect(
+        NeedRequestsService.excessOf(<String, dynamic>{
+          'enteredCost': 90000,
+        }),
+        0,
+      );
+    });
+
+    test('قيم نصية تُقرأ كأرقام', () {
+      expect(
+        NeedRequestsService.excessOf(<String, dynamic>{
+          'requestedExcess': '2500',
+        }),
+        2500,
+      );
+    });
+  });
+
   group('CostOverrunAllowance — السقف المعتمد', () {
     test('بلا موافقة: السقف هو المخططة', () {
       final allowance = CostOverrunAllowance.fromData(<String, dynamic>{
