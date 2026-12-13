@@ -8,7 +8,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../admin/department_users_page.dart';
-import 'accountant_page.dart';
+import '../accountant/accountant_page.dart';
 import 'accounting_service.dart';
 
 // ============================================================
