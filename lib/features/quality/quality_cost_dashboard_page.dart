@@ -308,7 +308,7 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                           ),
                         ),
                         AppOutlinedButton(
-                          label: 'إعدادات الضريبة (%) للمشاريع',
+                          label: 'إعدادات الضريبة (%) حسب البند',
                           icon: Icons.percent_outlined,
                           expanded: true,
                           onPressed: () => Navigator.push(

@@ -483,6 +483,39 @@ void main() {
   });
 
   group('الضريبة وحساب صندوق المشروع والتحقق من التسعيرة', () {
+    test('تجاوز الضريبة للبند يسبق الافتراضي ويحفظ الإعفاء 0%', () {
+      expect(itemTaxRateOverrideOf(<String, dynamic>{'taxRate': 7.5}), 7.5);
+      expect(itemTaxRateOverrideOf(<String, dynamic>{'taxRate': 0}), 0);
+      expect(itemTaxRateOverrideOf(<String, dynamic>{}), isNull);
+      expect(itemTaxRateOverrideOf(<String, dynamic>{'taxRate': -2}), 0);
+      expect(
+        itemTaxRateOverrideOf(<String, dynamic>{'taxRate': double.infinity}),
+        0,
+      );
+      expect(itemTaxRateOverrideOf(<String, dynamic>{'taxRate': 150}), 100);
+      expect(
+        effectiveItemTaxRate(
+          itemTaxRateOverride: 7.5,
+          projectDefaultRate: 15,
+        ),
+        7.5,
+      );
+      expect(
+        effectiveItemTaxRate(
+          itemTaxRateOverride: 0,
+          projectDefaultRate: 15,
+        ),
+        0,
+      );
+      expect(
+        effectiveItemTaxRate(
+          itemTaxRateOverride: null,
+          projectDefaultRate: 15,
+        ),
+        15,
+      );
+    });
+
     test('computeTaxBreakdown يحسب الضريبة والإجمالي بدقة', () {
       final TaxBreakdown withTax = computeTaxBreakdown(
         baseAmount: 1000,

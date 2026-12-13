@@ -973,6 +973,32 @@ class AccountingService {
     return 0;
   }
 
+  /// نسبة الضريبة الصريحة للبند، أو null إذا لم تُسجّل نسبة خاصة.
+  /// عند null يستخدم نموذج السند نسبة المشروع الافتراضية. أخطاء القراءة
+  /// أو اختلاف ارتباط البند بالمشروع تُرفع كي لا تُعامل كأنها بلا تجاوز.
+  Future<double?> loadProjectItemTaxRateOverride({
+    required String projectId,
+    required String itemId,
+  }) async {
+    final pid = projectId.trim();
+    final id = itemId.trim();
+    if (pid.isEmpty || id.isEmpty || id.contains('/')) {
+      throw const AccountingException('اختر بندًا تابعًا للمشروع.');
+    }
+
+    final itemDoc = await _db
+        .collection('items')
+        .doc(id)
+        .get(const GetOptions(source: Source.server));
+    final itemData = itemDoc.data();
+    if (!itemDoc.exists || itemData == null || itemData['projectId'] != pid) {
+      throw const AccountingException(
+        'تعذر التحقق من البند المحدد. أعد تحميل بنود المشروع.',
+      );
+    }
+    return itemTaxRateOverrideOf(itemData);
+  }
+
   Future<List<ProjectCashAccount>> loadProjectCashAccounts({
     String projectId = '',
   }) async {
