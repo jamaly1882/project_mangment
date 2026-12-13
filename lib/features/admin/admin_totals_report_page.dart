@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/admin_daily_summary.dart';
@@ -69,12 +70,26 @@ class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
 
   /// يقرأ البيانات الخام مرة واحدة؛ تغيير التصفية يعيد الحساب محليًا
   /// دون قراءة Firestore من جديد.
-  Future<AdminSummaryInput> _load() {
-    final Set<String> ids = widget.projectIds
+  Future<AdminSummaryInput> _load() async {
+    final Set<String> requestedIds = widget.projectIds
         .map((id) => id.trim())
         .where((id) => id.isNotEmpty)
         .toSet();
-    return loadAdminSummaryInput(date: _date, projectIds: ids);
+    final access = await ProjectAccess.resolve(
+      userProjectIds: requestedIds.toList(growable: false),
+    );
+    if (!access.isResolved || !access.scope.isValid) {
+      throw StateError('تعذر التحقق من نطاق التقارير للمستخدم.');
+    }
+    if (!access.unrestricted &&
+        !access.projectIds.containsAll(requestedIds)) {
+      throw StateError('أحد المشاريع المطلوبة خارج نطاق المحافظة أو الإسناد.');
+    }
+    return loadAdminSummaryInput(
+      date: _date,
+      access: access,
+      projectIds: requestedIds,
+    );
   }
 
   AdminDailySummary _summaryFor(AdminSummaryInput input) =>
@@ -1259,14 +1274,31 @@ class AdminSummaryInput {
   }
 }
 
-/// تحميل بيانات التقرير من Firestore مرة واحدة.
+/// تحميل بيانات التقرير من الاستعلامات المقيّدة بنطاق المستخدم.
 ///
-/// تُقرأ المجموعات التي تعتمد عليها شاشتا «كم صرف» و«كم أنجز» والتقرير
-/// اليومي؛ [projectIds] الفارغة تعني كل المشاريع.
+/// لا تعني [projectIds] الفارغة صلاحية عامة؛ النطاق العام يمنحه
+/// ProjectAccess للمشرف الرئيسي وحده. بقية الحسابات تُحصر في projectIds
+/// المسموحة المحسوبة من المحافظة والإسناد الصريح.
 Future<AdminSummaryInput> loadAdminSummaryInput({
   required DateTime date,
+  required ProjectAccess access,
   Set<String> projectIds = const <String>{},
 }) async {
+  if (!access.isResolved || !access.scope.isValid) {
+    throw StateError('تعذر التحقق من نطاق التقارير.');
+  }
+
+  final Set<String> requested = projectIds
+      .map((id) => id.trim())
+      .where((id) => id.isNotEmpty)
+      .toSet();
+  if (!access.unrestricted && !access.projectIds.containsAll(requested)) {
+    throw StateError('المشاريع المطلوبة خارج نطاق المحافظة أو الإسناد.');
+  }
+  final Set<String>? allowedIds = access.unrestricted && requested.isEmpty
+      ? null
+      : (requested.isNotEmpty ? requested : access.projectIds);
+
   final db = FirebaseFirestore.instance;
   final dayStart = DateTime(date.year, date.month, date.day);
 
@@ -1275,83 +1307,49 @@ Future<AdminSummaryInput> loadAdminSummaryInput({
   ) =>
       <String, dynamic>{...doc.data(), 'id': doc.id};
 
-  Future<List<Map<String, dynamic>>> read(String collection) async {
-    try {
-      final snapshot = await db.collection(collection).get();
-      return snapshot.docs.map(withId).toList();
-    } catch (_) {
-      // مصدر مستقل: فشله لا يمنع إصدار التقرير.
-      return <Map<String, dynamic>>[];
-    }
+  Future<List<Map<String, dynamic>>> readProjectRecords(
+    String collection,
+  ) async {
+    final docs = await access.recordsOnce(db.collection(collection));
+    return docs
+        .where((doc) {
+          final String projectId =
+              (doc.data()['projectId'] ?? '').toString().trim();
+          return projectId.isNotEmpty &&
+              (allowedIds == null || allowedIds.contains(projectId));
+        })
+        .map(withId)
+        .toList(growable: false);
   }
 
-  final projects = (await read('projects'))
-      .where((project) =>
-          projectIds.isEmpty ||
-          projectIds.contains((project['id'] ?? '').toString()))
-      .toList();
+  final projectDocs = await access.projectsStream(db.collection('projects')).first;
+  final projects = projectDocs
+      .where((doc) => allowedIds == null || allowedIds.contains(doc.id))
+      .map(withId)
+      .toList(growable: false);
 
-  final items = (await read('items')).where((item) {
-    if (projectIds.isEmpty) return true;
-    return projectIds.contains((item['projectId'] ?? '').toString());
-  }).toList();
-
-  // حركات التنفيذ: نجلبها للمشاريع المعروضة فقط، ونتجاوز الفشل حتى لا
-  // يتعطل التقرير إن غاب فهرس.
-  final executions = <Map<String, dynamic>>[];
-  try {
-    if (projectIds.isEmpty) {
-      final snapshot = await db.collection('item_executions').get();
-      executions.addAll(snapshot.docs.map(withId));
-    } else {
-      for (final projectId in projectIds) {
-        final snapshot = await db
-            .collection('item_executions')
-            .where('projectId', isEqualTo: projectId)
-            .get();
-        executions.addAll(snapshot.docs.map(withId));
-      }
-    }
-  } catch (_) {
-    // الكميات المخزنة في البنود تبقى كافية للإنجاز التراكمي.
-  }
-
-  final costChanges = (await read('item_cost_changes')).where((change) {
-    if (projectIds.isEmpty) return true;
-    return projectIds.contains((change['projectId'] ?? '').toString());
-  }).toList();
-
-  final vouchers = (await read('vouchers')).where((voucher) {
-    if (projectIds.isEmpty) return true;
-    return projectIds.contains((voucher['projectId'] ?? '').toString());
-  }).toList();
-  final dieselLogs = (await read('diesel_consumption_logs')).where((log) {
-    if (projectIds.isEmpty) return true;
-    return projectIds.contains((log['projectId'] ?? '').toString());
-  }).toList();
-  final maintenanceLogs = (await read('maintenance_logs')).where((log) {
-    if (projectIds.isEmpty) return true;
-    return projectIds.contains((log['projectId'] ?? '').toString());
-  }).toList();
-
-  // تقارير الموقع: تُقرأ كلها لأن «العدد» يحتاج عدد التقارير السابقة
-  // ليوم التقرير، ثم يفلتر الباني تقارير اليوم للكوادر والمواد والأعمال.
-  final siteReports = (await read('daily_site_reports'))
-      .where((report) =>
-          projectIds.isEmpty ||
-          projectIds.contains((report['projectId'] ?? '').toString()))
-      .toList();
+  final results = await Future.wait<List<Map<String, dynamic>>>(
+    <Future<List<Map<String, dynamic>>>>[
+      readProjectRecords('items'),
+      readProjectRecords('item_executions'),
+      readProjectRecords('item_cost_changes'),
+      readProjectRecords('vouchers'),
+      readProjectRecords('diesel_consumption_logs'),
+      readProjectRecords('maintenance_logs'),
+      readProjectRecords('daily_site_reports'),
+    ],
+  );
 
   return AdminSummaryInput(
     date: dayStart,
     projects: projects,
-    items: items,
-    executions: executions,
-    costChanges: costChanges,
-    vouchers: vouchers,
-    dieselLogs: dieselLogs,
-    maintenanceLogs: maintenanceLogs,
-    siteReports: siteReports,
+    items: results[0],
+    executions: results[1],
+    costChanges: results[2],
+    vouchers: results[3],
+    dieselLogs: results[4],
+    maintenanceLogs: results[5],
+    siteReports: results[6],
   );
 }
 

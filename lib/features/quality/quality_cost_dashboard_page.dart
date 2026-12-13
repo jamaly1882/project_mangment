@@ -6,6 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../../core/services/item_approvals.dart';
+import '../../core/services/project_access.dart';
 import '../accounting/project_planning_budget_page.dart';
 import '../project_manager/items_page.dart';
 import 'approvals_page.dart';
@@ -49,6 +50,35 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
 
   final TextEditingController _searchController = TextEditingController();
   String _search = '';
+  ProjectAccess _access = ProjectAccess.pending;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAccess();
+  }
+
+  Future<void> _loadAccess() async {
+    final ProjectAccess access = await ProjectAccess.resolve(
+      userProjectIds: widget.projectIds,
+    );
+    if (!mounted) return;
+    setState(() => _access = access);
+  }
+
+  List<String> get _visibleProjectIds {
+    final Set<String> requested = widget.projectIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (_access.unrestricted) {
+      return requested.toList(growable: false);
+    }
+    final Set<String> visible = requested.isEmpty
+        ? _access.projectIds
+        : _access.projectIds.intersection(requested);
+    return visible.toList(growable: false);
+  }
 
   @override
   void dispose() {
@@ -101,7 +131,8 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
         context,
         MaterialPageRoute(
           builder: (_) => ProjectItemsPage(
-            projectIds: widget.projectIds,
+            projectIds: _visibleProjectIds,
+            access: _access,
           ),
         ),
       ),
@@ -148,6 +179,21 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_access.isResolved) {
+      return const AppScaffold(
+        title: 'التكلفة والإنتاج',
+        child: AppLoading(message: 'جاري التحقق من نطاق المحافظة والمشاريع...'),
+      );
+    }
+    if (!_access.scope.isValid ||
+        (!_access.unrestricted && !_access.scope.isScoped)) {
+      return const AppScaffold(
+        title: 'التكلفة والإنتاج',
+        child: AppError(message: 'تعذر التحقق من صلاحية المحافظة والمشاريع.'),
+      );
+    }
+
+    final List<String> projectIds = _visibleProjectIds;
     final bool linkedOnly = widget.projectIds.isNotEmpty;
 
     return AppScaffold(
@@ -213,7 +259,8 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                             context,
                             MaterialPageRoute(
                               builder: (_) => ItemPricesPage(
-                                projectIds: widget.projectIds,
+                                projectIds: projectIds,
+                                access: _access,
                               ),
                             ),
                           ),
@@ -226,7 +273,8 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                             context,
                             MaterialPageRoute(
                               builder: (_) => ProjectPricesPage(
-                                projectIds: widget.projectIds,
+                                projectIds: projectIds,
+                                access: _access,
                               ),
                             ),
                           ),
@@ -239,7 +287,8 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                             context,
                             MaterialPageRoute(
                               builder: (_) => ProjectOverheadCostsPage(
-                                projectIds: widget.projectIds,
+                                projectIds: projectIds,
+                                access: _access,
                               ),
                             ),
                           ),
@@ -252,7 +301,8 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                             context,
                             MaterialPageRoute(
                               builder: (_) => ProjectPlanningBudgetPage(
-                                projectIds: widget.projectIds,
+                                projectIds: projectIds,
+                                access: _access,
                               ),
                             ),
                           ),
@@ -265,7 +315,8 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                             context,
                             MaterialPageRoute(
                               builder: (_) => ProjectTaxSettingsPage(
-                                projectIds: widget.projectIds,
+                                projectIds: projectIds,
+                                access: _access,
                               ),
                             ),
                           ),
@@ -286,16 +337,19 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                           icon: Icons.add_chart_outlined,
                           color: AppColors.warning,
                           stream: ItemApprovals.stream(
+                            access: _access,
                             kind: ApprovalKind.extraQuantity,
                             status: ApprovalStatus.pending,
                           ),
-                          projectIds: widget.projectIds,
+                          projectIds: projectIds,
+                          unrestricted: _access.unrestricted,
                           onTap: () => Navigator.push(
                             context,
                             MaterialPageRoute(
                               builder: (_) => ApprovalsPage(
                                 kind: ApprovalKind.extraQuantity,
-                                projectIds: widget.projectIds,
+                                projectIds: projectIds,
+                                access: _access,
                               ),
                             ),
                           ),
@@ -305,16 +359,19 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                           icon: Icons.more_time_outlined,
                           color: AppColors.info,
                           stream: ItemApprovals.stream(
+                            access: _access,
                             kind: ApprovalKind.timeExtension,
                             status: ApprovalStatus.pending,
                           ),
-                          projectIds: widget.projectIds,
+                          projectIds: projectIds,
+                          unrestricted: _access.unrestricted,
                           onTap: () => Navigator.push(
                             context,
                             MaterialPageRoute(
                               builder: (_) => ApprovalsPage(
                                 kind: ApprovalKind.timeExtension,
-                                projectIds: widget.projectIds,
+                                projectIds: projectIds,
+                                access: _access,
                               ),
                             ),
                           ),
@@ -324,16 +381,19 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                           icon: Icons.trending_up,
                           color: AppColors.danger,
                           stream: ItemApprovals.stream(
+                            access: _access,
                             kind: ApprovalKind.costOverrun,
                             status: ApprovalStatus.pending,
                           ),
-                          projectIds: widget.projectIds,
+                          projectIds: projectIds,
+                          unrestricted: _access.unrestricted,
                           onTap: () => Navigator.push(
                             context,
                             MaterialPageRoute(
                               builder: (_) => ApprovalsPage(
                                 kind: ApprovalKind.costOverrun,
-                                projectIds: widget.projectIds,
+                                projectIds: projectIds,
+                                access: _access,
                               ),
                             ),
                           ),
@@ -342,12 +402,15 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                     ),
                     const SizedBox(height: 8),
                     _NonMatchingTile(
-                      projectIds: widget.projectIds,
+                      projectIds: projectIds,
+                      access: _access,
+                      unrestricted: _access.unrestricted,
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(
                           builder: (_) => NonMatchingRequestsPage(
-                            projectIds: widget.projectIds,
+                            projectIds: projectIds,
+                            access: _access,
                           ),
                         ),
                       ),
@@ -363,8 +426,8 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                 ),
               ),
             ),
-            StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: _firestore.collection('projects').snapshots(),
+            StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+              stream: _access.projectsStream(_firestore.collection('projects')),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
                   return SliverFillRemaining(
@@ -383,12 +446,10 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                   );
                 }
 
-                final docs = (snapshot.data?.docs ??
+                final docs = (snapshot.data ??
                         <QueryDocumentSnapshot<Map<String, dynamic>>>[])
                     .where(
-                      (doc) => linkedOnly
-                          ? widget.projectIds.contains(doc.id)
-                          : true,
+                      (doc) => _access.unrestricted || projectIds.contains(doc.id),
                     )
                     .where((doc) => _matches(doc.data()))
                     .toList();
@@ -496,6 +557,7 @@ class _ApprovalTile extends StatelessWidget {
   final Color color;
   final Stream<List<ItemApproval>> stream;
   final List<String> projectIds;
+  final bool unrestricted;
   final VoidCallback onTap;
 
   const _ApprovalTile({
@@ -504,6 +566,7 @@ class _ApprovalTile extends StatelessWidget {
     required this.color,
     required this.stream,
     required this.projectIds,
+    required this.unrestricted,
     required this.onTap,
   });
 
@@ -531,8 +594,7 @@ class _ApprovalTile extends StatelessWidget {
                 builder: (context, snapshot) {
                   final count = (snapshot.data ?? <ItemApproval>[])
                       .where(
-                        (approval) =>
-                            projectIds.isEmpty ||
+                        (approval) => unrestricted ||
                             projectIds.contains(approval.projectId),
                       )
                       .length;
@@ -566,10 +628,14 @@ class _ApprovalTile extends StatelessWidget {
 class _NonMatchingTile extends StatelessWidget {
   const _NonMatchingTile({
     required this.projectIds,
+    required this.access,
+    required this.unrestricted,
     required this.onTap,
   });
 
   final List<String> projectIds;
+  final ProjectAccess access;
+  final bool unrestricted;
   final VoidCallback onTap;
 
   @override
@@ -607,19 +673,19 @@ class _NonMatchingTile extends StatelessWidget {
               ],
             ),
           ),
-          StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: FirebaseFirestore.instance
-                .collection('need_requests')
-                .snapshots(),
+          StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+            stream: access.recordsStream(
+              FirebaseFirestore.instance.collection('need_requests'),
+            ),
             builder: (context, snapshot) {
-              final count = (snapshot.data?.docs ?? const []).where((doc) {
-                final d = doc.data();
-                if ((d['status'] ?? '').toString().trim() !=
+              final count = (snapshot.data ?? const []).where((doc) {
+                final data = doc.data();
+                if ((data['status'] ?? '').toString().trim() !=
                     'non_matching_cost_mgr') {
                   return false;
                 }
-                if (projectIds.isEmpty) return true;
-                return projectIds.contains((d['projectId'] ?? '').toString());
+                final projectId = (data['projectId'] ?? '').toString().trim();
+                return unrestricted || projectIds.contains(projectId);
               }).length;
 
               if (count == 0) {

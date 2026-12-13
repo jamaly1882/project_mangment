@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/app_tap_feedback.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -57,24 +58,23 @@ class AssignmentWorkspacePage extends StatelessWidget {
   // جلب البنود المسندة للمستخدم الحالي
   // =========================================================
 
-  Stream<QuerySnapshot<Map<String, dynamic>>> assignmentsStream() {
+  Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> assignmentsStream() {
     final user = FirebaseAuth.instance.currentUser;
-
-    if (user == null) {
-      return const Stream.empty();
+    final Set<String> allowedProjectIds = projectIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (user == null || allowedProjectIds.isEmpty) {
+      return Stream.value(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
     }
 
-    // نفلتر على المعرّف فقط، ثم نستبعد غير النشط داخل الواجهة.
-    // السبب: شرط `active` مع معرّف المشرف يحتاج فهرسًا مركّبًا في
-    // Firestore، وإذا لم يكن موجودًا يفشل تحميل اللوحة بالكامل،
-    // كما أن بعض السجلات القديمة لا تحتوي الحقل أصلًا.
-    return firestore
-        .collection(_collectionName)
-        .where(
-          _idField,
-          isEqualTo: user.uid,
-        )
-        .snapshots();
+    // كل بث مقيّد بـ projectId داخل Firestore، ثم يُفلتر محليًا على المشرف.
+    return ProjectAccess.recordsForProjectIds(
+      firestore.collection(_collectionName),
+      allowedProjectIds,
+    ).map((documents) => documents
+        .where((doc) => doc.data()[_idField]?.toString().trim() == user.uid)
+        .toList(growable: false));
   }
 
   // =========================================================
@@ -144,7 +144,8 @@ class AssignmentWorkspacePage extends StatelessWidget {
                   if (supervisorMode)
                     _SupervisorMenuBar(projectIds: projectIds),
                   Expanded(
-                    child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    child: StreamBuilder<
+                        List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
                 stream: assignmentsStream(),
                 builder: (
                   context,
@@ -182,11 +183,9 @@ class AssignmentWorkspacePage extends StatelessWidget {
                   // السجل نشط ما لم يكن `active` صريحًا بـ false،
                   // حتى لا تختفي التكليفات القديمة التي لا تحمل الحقل.
                   final List<QueryDocumentSnapshot<Map<String, dynamic>>>
-                      assignments = (snapshot.data?.docs ??
+                      assignments = (snapshot.data ??
                               <QueryDocumentSnapshot<Map<String, dynamic>>>[])
-                          .where(
-                            (doc) => doc.data()['active'] != false,
-                          )
+                          .where((doc) => doc.data()['active'] != false)
                           .toList();
 
                   // =================================================
@@ -933,19 +932,24 @@ class _SupervisorMenuBar extends StatelessWidget {
               ),
               SizedBox(
                 width: tileWidth,
-                child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream: FirebaseFirestore.instance
-                      .collection('item_approvals')
-                      .where('requestedBy', isEqualTo: uid)
-                      .snapshots(),
+                child: StreamBuilder<
+                    List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+                  stream: ProjectAccess.recordsForProjectIds(
+                    FirebaseFirestore.instance.collection('item_approvals'),
+                    projectIds,
+                  ),
                   builder: (context, snap) {
-                    // الشارة = تجاوزات لم يبتّ فيها مدير التكلفة والإنتاج؛
-                    // هي إشارة المشرف أن حفظ تكاليف البند ما زال متوقفًا
-                    // وأن عليه إنشاء طلب احتياج.
+                    // الشارة = تجاوزات هذا المشرف في مشاريعه المسندة.
                     final overrunCount =
-                        (snap.data?.docs ?? const []).where((doc) {
+                        (snap.data ??
+                                <QueryDocumentSnapshot<Map<String, dynamic>>>[])
+                            .where((doc) {
                       final d = doc.data();
-                      return (d['kind'] ?? '').toString().trim() ==
+                      final projectId =
+                          (d['projectId'] ?? '').toString().trim();
+                      return projectIds.map((id) => id.trim()).contains(projectId) &&
+                          (d['requestedBy'] ?? '').toString().trim() == uid &&
+                          (d['kind'] ?? '').toString().trim() ==
                               'cost_overrun' &&
                           (d['status'] ?? '').toString().trim() == 'pending';
                     }).length;
@@ -973,23 +977,24 @@ class _SupervisorMenuBar extends StatelessWidget {
               ),
               SizedBox(
                 width: tileWidth,
-                child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream: FirebaseFirestore.instance
-                      .collection('need_requests')
-                      .snapshots(),
+                child: StreamBuilder<
+                    List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+                  stream: ProjectAccess.recordsForProjectIds(
+                    FirebaseFirestore.instance.collection('need_requests'),
+                    projectIds,
+                  ),
                   builder: (context, snap) {
                     final quotedCount =
-                        (snap.data?.docs ?? const []).where((doc) {
+                        (snap.data ??
+                                <QueryDocumentSnapshot<Map<String, dynamic>>>[])
+                            .where((doc) {
                       final d = doc.data();
-                      if ((d['status'] ?? '').toString().trim() !=
-                          'quoted_to_supervisor') {
-                        return false;
-                      }
-                      final pid = (d['projectId'] ?? '').toString().trim();
-                      return projectIds.isEmpty
-                          ? (d['createdBy'] ?? '').toString().trim() == uid
-                          : projectIds.contains(pid) ||
-                              (d['createdBy'] ?? '').toString().trim() == uid;
+                      final String pid =
+                          (d['projectId'] ?? '').toString().trim();
+                      return (d['status'] ?? '').toString().trim() ==
+                              'quoted_to_supervisor' &&
+                          (d['createdBy'] ?? '').toString().trim() == uid &&
+                          projectIds.map((id) => id.trim()).contains(pid);
                     }).length;
 
                     return _menuTile(

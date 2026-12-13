@@ -6,6 +6,7 @@ import '../../core/constants/unit_analysis_prices.dart';
 import '../../core/services/cost_prices.dart';
 import '../../core/services/unit_analysis_import.dart';
 import '../../core/services/project_cost_sync.dart';
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/cost_lines.dart';
@@ -29,12 +30,14 @@ import 'project_items_prices_page.dart';
 /// الأسطر التي لا يقابلها بند في المشروع تُعرض في نهاية الاستيراد
 /// ليضيفها المدير يدويًا داخل بندها.
 class ProjectPricesPage extends StatefulWidget {
-  /// المشاريع المرتبطة بالمدير (فارغة = كل المشاريع).
+  /// المشاريع المرتبطة بالمدير، بعد تقاطعها مع نطاق الوصول الموثوق.
   final List<String> projectIds;
+  final ProjectAccess access;
 
   const ProjectPricesPage({
     super.key,
     this.projectIds = const <String>[],
+    required this.access,
   });
 
   @override
@@ -331,8 +334,6 @@ class _ProjectPricesPageState extends State<ProjectPricesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final linkedOnly = widget.projectIds.isNotEmpty;
-
     return AppScaffold(
       title: 'أسعار التكاليف — مستوى المشروع',
       showBackButton: true,
@@ -376,8 +377,11 @@ class _ProjectPricesPageState extends State<ProjectPricesPage> {
                 ),
               ),
             Expanded(
-              child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: _firestore.collection('projects').snapshots(),
+              child: StreamBuilder<
+                  List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+                stream: widget.access.projectsStream(
+                  _firestore.collection('projects'),
+                ),
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
                     return AppError(
@@ -390,12 +394,11 @@ class _ProjectPricesPageState extends State<ProjectPricesPage> {
                     return const AppLoading(message: 'جاري تحميل المشاريع...');
                   }
 
-                  final docs = (snapshot.data?.docs ??
+                  final docs = (snapshot.data ??
                           <QueryDocumentSnapshot<Map<String, dynamic>>>[])
                       .where(
-                        (doc) => linkedOnly
-                            ? widget.projectIds.contains(doc.id)
-                            : true,
+                        (doc) => widget.access.unrestricted ||
+                            widget.projectIds.contains(doc.id),
                       )
                       .where((doc) => _matches(doc.data()))
                       .toList();

@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/services/supabase_storage_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -28,6 +29,7 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
   final _picker = ImagePicker();
   final _captionController = TextEditingController();
   List<QueryDocumentSnapshot<Map<String, dynamic>>> _projects = [];
+  ProjectAccess _access = ProjectAccess.pending;
   String? _projectId;
   bool _loadingProjects = true;
   bool _uploading = false;
@@ -73,14 +75,39 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
 
   Future<void> _loadProjects() async {
     try {
-      final snapshot = await _firestore.collection('projects').get();
-      final allowed = widget.projectIds.toSet();
-      final projects = snapshot.docs
-          .where((doc) => allowed.isEmpty || allowed.contains(doc.id))
+      final Set<String> requested = widget.projectIds
+          .map((id) => id.trim())
+          .where((id) => id.isNotEmpty)
+          .toSet();
+      final ProjectAccess access = await ProjectAccess.resolve(
+        userProjectIds: requested.toList(growable: false),
+      );
+      if (!mounted) return;
+      if (!access.isResolved || !access.scope.isValid ||
+          (!access.unrestricted &&
+              !access.projectIds.containsAll(requested))) {
+        setState(() {
+          _access = access;
+          _loadingProjects = false;
+        });
+        _message('تعذر التحقق من نطاق المحافظة والمشاريع.', isError: true);
+        return;
+      }
+
+      final documents = await access
+          .projectsStream(_firestore.collection('projects'))
+          .first;
+      final projects = documents
+          .where((doc) => access.unrestricted
+              ? requested.isEmpty || requested.contains(doc.id)
+              : access.allows(doc.id) &&
+                  (requested.isEmpty || requested.contains(doc.id)))
           .toList()
-        ..sort((a, b) => _projectName(a.data()).compareTo(_projectName(b.data())));
+        ..sort((a, b) =>
+            _projectName(a.data()).compareTo(_projectName(b.data())));
       if (!mounted) return;
       setState(() {
+        _access = access;
         _projects = projects;
         _projectId = projects.isEmpty ? null : projects.first.id;
         _loadingProjects = false;
@@ -93,8 +120,8 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
   }
 
   Future<void> _uploadPhotos() async {
-    if (_projectId == null) {
-      _message('اختر المشروع أولاً.', isError: true);
+    if (_projectId == null || !_access.allows(_projectId)) {
+      _message('المشروع خارج نطاق المحافظة أو الإسناد.', isError: true);
       return;
     }
     final user = FirebaseAuth.instance.currentUser;
@@ -271,18 +298,28 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
   }
 
   Widget _photosStream() {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _firestore.collection('daily_project_photos').snapshots(),
+    return StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+      stream: _access.recordsStream(
+        _firestore.collection('daily_project_photos'),
+      ),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
         if (snapshot.hasError) return Center(child: Padding(padding: const EdgeInsets.all(20), child: Text('تعذر تحميل صور المشاريع:\n${snapshot.error}', textAlign: TextAlign.center)));
-        final allowed = widget.projectIds.toSet();
-        final photos = (snapshot.data?.docs ?? const <QueryDocumentSnapshot<Map<String, dynamic>>>[])
+        final Set<String> requested = widget.projectIds
+            .map((id) => id.trim())
+            .where((id) => id.isNotEmpty)
+            .toSet();
+        final photos = (snapshot.data ??
+                const <QueryDocumentSnapshot<Map<String, dynamic>>>[])
             .where((doc) {
               final data = doc.data();
-              final projectId = (data['projectId'] ?? '').toString();
+              final projectId = (data['projectId'] ?? '').toString().trim();
               final date = _toDate(data['reportDate']);
-              return (allowed.isEmpty || allowed.contains(projectId)) &&
+              final bool inScope = _access.unrestricted
+                  ? requested.isEmpty || requested.contains(projectId)
+                  : _access.allows(projectId) &&
+                      (requested.isEmpty || requested.contains(projectId));
+              return inScope &&
                   (_showAllDates || _sameDay(date, _filterDate));
             })
             .toList()

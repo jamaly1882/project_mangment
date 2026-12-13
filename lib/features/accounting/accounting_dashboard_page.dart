@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/roles.dart';
+import '../../core/services/governorate_scope.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -112,42 +113,59 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
     Map<String, int> deptRoleCounts = const <String, int>{};
 
     if (isFinanceManager) {
+      final GovernorateScope governorate =
+          await GovernorateScope.current();
+      if (!governorate.isValid || !governorate.isScoped) {
+        throw StateError('تعذر حسم نطاق المحافظة للمدير المالي.');
+      }
+
       try {
-        final QuerySnapshot<Map<String, dynamic>> users =
-            await FirebaseFirestore.instance.collection('users').get();
+        final QuerySnapshot<Map<String, dynamic>> users = await governorate
+            .usersQuery(FirebaseFirestore.instance.collection('users'))
+            .get();
 
         final Map<String, int> roleCounts = <String, int>{};
         accountants = users.docs
             .where((doc) {
-              final normalized =
-                  AppRoles.normalize(doc.data()['role']?.toString());
+              final Map<String, dynamic> data = doc.data();
+              final normalized = AppRoles.normalize(data['role']?.toString());
+              final AccountingScope accountantScope =
+                  AccountingScope.fromUserData(data);
+              if (widget.scope.isScoped &&
+                  accountantScope.projectId != widget.scope.projectId) {
+                return false;
+              }
               roleCounts[normalized] = (roleCounts[normalized] ?? 0) + 1;
               return normalized == AppRoles.projectAccountant;
             })
             .map((doc) {
               final Map<String, dynamic> data = doc.data();
-              final AccountingScope scope = AccountingScope.fromUserData(data);
+              final AccountingScope accountantScope =
+                  AccountingScope.fromUserData(data);
 
               return _AccountantInfo(
                 name: (data['name'] ?? '').toString().trim(),
                 username: (data['username'] ?? '').toString().trim(),
                 active: data['active'] != false,
-                projectId: scope.projectId,
-                project: scope.label,
-                hasProject: scope.isScoped,
+                projectId: accountantScope.projectId,
+                project: accountantScope.label,
+                hasProject: accountantScope.isScoped,
               );
             })
             .toList();
         deptRoleCounts = roleCounts;
       } catch (_) {
-        // القائمة اختيارية للعرض.
+        // القائمة اختيارية للعرض؛ تعذّرها لا يوسّع النطاق.
       }
 
       try {
-        final QuerySnapshot<Map<String, dynamic>> projSnap =
-            await FirebaseFirestore.instance.collection('projects').get();
+        final QuerySnapshot<Map<String, dynamic>> projSnap = await governorate
+            .projectsQuery(FirebaseFirestore.instance.collection('projects'))
+            .get();
         projects = projSnap.docs
-            .where((d) => d.data()['isActive'] != false)
+            .where((d) =>
+                d.data()['isActive'] != false &&
+                (!widget.scope.isScoped || d.id == widget.scope.projectId))
             .map(
               (d) => _ProjectRef(
                 id: d.id,
@@ -158,7 +176,7 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
             .toList()
           ..sort((a, b) => a.name.compareTo(b.name));
       } catch (_) {
-        // القائمة اختيارية للعرض.
+        // القائمة الاختيارية لا توسّع نطاق المحافظة.
       }
     }
 

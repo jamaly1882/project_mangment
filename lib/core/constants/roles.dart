@@ -537,7 +537,7 @@ class AppRoles {
   /// `governorateId` في وثيقة المستخدم إن وُجد.
   static String governorateOf(String? role, Map<String, dynamic>? data) {
     final String value = normalize(role);
-    if (value == generalManager) return '';
+    if (value == generalManager || value == admin) return '';
 
     return (data?['governorateId'] ?? '').toString().trim();
   }
@@ -571,15 +571,12 @@ class AppRoles {
     return value == projectSupervisor || value == movementMonitor;
   }
 
-  /// هل يحتاج هذا الدور إلى ربط بمشروع قبل أن يتمكن من الدخول؟
+  /// هل يحتاج هذا الدور إلى إسناد صريح قبل الدخول إلى بيانات المشاريع؟
   ///
-  /// المحاسب يبقى قادرًا على الدخول بلا ربط (فيُعرض له كل مشاريع
-  /// الوحدة) حتى لا يُقفل حساب قديم أُنشئ قبل إضافة الربط.
+  /// المحاسب كذلك يحتاج مشروعًا محددًا؛ تركه بلا ربط كان يمنحه كل
+  /// مشاريع الوحدة، وهو يخالف قاعدة «المحافظة ∩ الإسناد».
   static bool requiresProjectBinding(String? role) {
     final String value = normalize(role);
-
-    if (value == projectAccountant) return false;
-
     return bindsSingleProject(value) || bindsMultipleProjects(value);
   }
 

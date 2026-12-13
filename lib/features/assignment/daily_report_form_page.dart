@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/services/supabase_storage_service.dart';
+import '../../core/services/project_access.dart';
 import '../../core/services/project_team.dart';
 import '../../core/utils/supervisor_daily_report.dart';
 import '../../core/theme/app_colors.dart';
@@ -53,6 +54,7 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
   String? _projectId;
   bool _loadingProjects = true;
   bool _saving = false;
+  ProjectAccess _access = ProjectAccess.pending;
   bool _uploadingPhotos = false;
   List<QueryDocumentSnapshot<Map<String, dynamic>>> _projects = [];
 
@@ -79,14 +81,29 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
 
   Future<void> _loadProjects() async {
     try {
-      final snapshot = await _firestore.collection('projects').get();
-      final allowed = widget.projectIds.toSet();
-      final projects = snapshot.docs
-          .where((doc) => allowed.isEmpty || allowed.contains(doc.id))
+      final access = await ProjectAccess.resolve(
+        userProjectIds: widget.projectIds,
+      );
+      if (!access.isResolved || !access.scope.isValid) {
+        throw StateError('تعذر التحقق من نطاق المحافظة والإسناد.');
+      }
+      final requested = widget.projectIds
+          .map((id) => id.trim())
+          .where((id) => id.isNotEmpty)
+          .toSet();
+      if (!access.unrestricted && !access.projectIds.containsAll(requested)) {
+        throw StateError('أحد المشاريع خارج نطاق المحافظة أو الإسناد.');
+      }
+      final documents = await access
+          .projectsStream(_firestore.collection('projects'))
+          .first;
+      final projects = documents
+          .where((doc) => requested.isEmpty || requested.contains(doc.id))
           .toList()
         ..sort((a, b) => _projectName(a.data()).compareTo(_projectName(b.data())));
       if (!mounted) return;
       setState(() {
+        _access = access;
         _projects = projects;
         final fixed = widget.fixedProjectId?.trim() ?? '';
         _projectId = fixed.isNotEmpty && projects.any((p) => p.id == fixed)
@@ -268,7 +285,7 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
   }
 
   Future<void> _save() async {
-    if (_projectId == null) {
+    if (_projectId == null || !_access.allows(_projectId)) {
       _toast('اختر المشروع أولاً.', error: true);
       return;
     }
@@ -296,6 +313,10 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
         ...supervisorSnapshot,
         'projectId': _projectId,
         'projectName': _projectName(project.data()),
+        if (_access.scope.isScoped) ...<String, dynamic>{
+          'governorateId': _access.scope.governorateId,
+          'governorateName': _access.scope.governorateName,
+        },
         'reportDate': Timestamp.fromDate(DateTime(_date.year, _date.month, _date.day)),
         'reportNumber': reportNumber,
         'workDescription': _workController.text.trim(),
@@ -315,7 +336,10 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
       await Navigator.pushReplacement(
         context,
         MaterialPageRoute(
-          builder: (_) => DailyReportOutputPage(reportId: report.id),
+          builder: (_) => DailyReportOutputPage(
+            reportId: report.id,
+            access: _access,
+          ),
         ),
       );
     } catch (e) {

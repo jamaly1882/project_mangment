@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../core/constants/roles.dart';
+import '../../core/services/project_access.dart';
 import '../accountant/accountant_page.dart' deferred as accountant_page;
 import '../accounting/accounting_service.dart' deferred as accounting_service;
+import '../accounting/governorate_financial_manager_page.dart'
+    deferred as governorate_financial_page;
 import '../accounting/accounts_audit_page.dart' deferred as accounts_audit_page;
 import '../accounting/central_purchasing_page.dart' deferred as central_purchasing_page;
 import '../accounting/warehouses_page.dart' deferred as warehouses_page;
@@ -107,6 +110,14 @@ Future<RoleRoute> resolveRoleRoute({
           'مهندس المشروع غير مرتبط بأي مشروع',
         );
       }
+      final ProjectAccess engineerAccess = await ProjectAccess.resolve(
+        userProjectIds: projectIds,
+      );
+      if (!engineerAccess.allows(effectiveProjectId)) {
+        return const RoleRoute.error(
+          'المشروع المحدد غير تابع لمحافظتك أو غير مسند إلى حسابك.',
+        );
+      }
 
       await project_manager_page.loadLibrary();
       return RoleRoute.page(
@@ -120,8 +131,20 @@ Future<RoleRoute> resolveRoleRoute({
     // ==========================================================
 
     case AppRoles.engineer:
+      final ProjectAccess legacyEngineerAccess = await ProjectAccess.resolve(
+        userProjectIds: projectIds,
+      );
+      if (!legacyEngineerAccess.isResolved ||
+          !legacyEngineerAccess.scope.isValid ||
+          legacyEngineerAccess.projectIds.isEmpty) {
+        return const RoleRoute.error(
+          'حساب المهندس غير مرتبط بمشروع داخل محافظته.',
+        );
+      }
       await engineer_page.loadLibrary();
-      return RoleRoute.page(engineer_page.EngineerPage());
+      return RoleRoute.page(
+        engineer_page.EngineerPage(access: legacyEngineerAccess),
+      );
 
     // ==========================================================
     // مشرف المشروع — ميداني
@@ -129,13 +152,21 @@ Future<RoleRoute> resolveRoleRoute({
 
     case AppRoles.supervisor:
     case AppRoles.projectSupervisor:
-      // لا نمنع مشرف المشروع من الدخول إن لم يكن مربوطًا بمشروع في
-      // وثيقته: لوحة المشرف تقرأ البنود المسندة إليه مباشرة من
-      // item_supervisors، فربما أُسندت إليه بنود دون تحديث users.
-      // ومع قائمة مشاريع فارغة تُعرض كل بنوده المسندة.
+      final ProjectAccess supervisorAccess = await ProjectAccess.resolve(
+        userProjectIds: projectIds,
+      );
+      if (!supervisorAccess.isResolved ||
+          !supervisorAccess.scope.isValid ||
+          supervisorAccess.projectIds.isEmpty) {
+        return const RoleRoute.error(
+          'مشرف المشروع غير مربوط بمشروع داخل محافظته. اربط الحساب أولًا.',
+        );
+      }
       await supervisor_page.loadLibrary();
       return RoleRoute.page(
-        supervisor_page.SupervisorPage(projectIds: projectIds),
+        supervisor_page.SupervisorPage(
+          projectIds: supervisorAccess.projectIds.toList(growable: false),
+        ),
       );
 
     // ==========================================================
@@ -143,15 +174,21 @@ Future<RoleRoute> resolveRoleRoute({
     // ==========================================================
 
     case AppRoles.driver:
-      if (projectIds.isEmpty) {
+      final ProjectAccess driverAccess = await ProjectAccess.resolve(
+        userProjectIds: projectIds,
+      );
+      if (!driverAccess.isResolved ||
+          !driverAccess.scope.isValid ||
+          driverAccess.projectIds.isEmpty) {
         return const RoleRoute.error(
-          'السائق غير مرتبط بأي مشروع',
+          'السائق غير مرتبط بمشروع داخل محافظته.',
         );
       }
-
       await driver_page.loadLibrary();
       return RoleRoute.page(
-        driver_page.DriverPage(projectIds: projectIds),
+        driver_page.DriverPage(
+          projectIds: driverAccess.projectIds.toList(growable: false),
+        ),
       );
 
     // ==========================================================
@@ -161,23 +198,35 @@ Future<RoleRoute> resolveRoleRoute({
     case AppRoles.accountant:
     case AppRoles.projectAccountant:
     case AppRoles.accountsManager:
-      // المحاسب مربوط بمشروع (projectId من اختيار المدير المالي)،
-      // فتُقيَّد كل شاشات الوحدة المالية في مشروعه فقط. إن لم يكن
-      // مربوطًا بعد، تُعرض له كل مشاريع الوحدة كما كانت.
       await Future.wait<void>([
         accountant_page.loadLibrary(),
         accounting_service.loadLibrary(),
       ]);
+      final accountingScope =
+          accounting_service.AccountingScope.fromUserData(data);
+      final String normalizedAccountingRole = AppRoles.normalize(raw);
+      if (AppRoles.bindsSingleProject(normalizedAccountingRole)) {
+        final ProjectAccess accountingAccess = await ProjectAccess.resolve(
+          userProjectIds: projectIds,
+        );
+        if (!accountingScope.isScoped ||
+            !accountingAccess.allows(accountingScope.projectId)) {
+          return const RoleRoute.error(
+            'المحاسب غير مربوط بمشروع داخل محافظته. راجع المدير المالي.',
+          );
+        }
+      }
       return RoleRoute.page(
-        accountant_page.AccountantPage(
-          scope: accounting_service.AccountingScope.fromUserData(data),
-        ),
+        accountant_page.AccountantPage(scope: accountingScope),
       );
 
     case AppRoles.financialManager:
-      // المدير المالي يشرف على الوحدة كاملة، فلا يُقيَّد بمشروع.
-      await accountant_page.loadLibrary();
-      return RoleRoute.page(accountant_page.AccountantPage());
+      // لوحة مالية منفصلة: مشاريع المحافظة فقط، ثم لوحة كل مشروع
+      // بنطاق projectId واحد حتى لا تتسرب بيانات محافظات أخرى.
+      await governorate_financial_page.loadLibrary();
+      return RoleRoute.page(
+        governorate_financial_page.GovernorateFinancialManagerPage(),
+      );
 
     case AppRoles.centralPurchasing:
       await central_purchasing_page.loadLibrary();

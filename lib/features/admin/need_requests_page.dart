@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/services/need_requests_service.dart';
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
@@ -33,6 +34,25 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
   String _projectFilter = 'all';
   String _statusFilter = 'all';
   bool _saving = false;
+
+  /// المشاريع المسموحة: مشاريع المحافظة (أو مشاريع مشرف المشروع).
+  ProjectAccess _access = ProjectAccess.pending;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAccess();
+  }
+
+  Future<void> _loadAccess() async {
+    final access = await ProjectAccess.resolve(
+      userProjectIds: widget.projectIds,
+    );
+    if (!mounted) return;
+    setState(() => _access = access);
+  }
+
+  bool _allowed(String? projectId) => _access.allows(projectId);
 
   static const Map<String, String> _statusLabels = <String, String>{
     NeedRequestStatus.sentToPurchasing: 'لدى المشتريات',
@@ -192,6 +212,17 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
       noteCtrl.dispose();
       return;
     }
+    if (!_allowed(selectedProjectId) ||
+        projects.every((project) => project.id != selectedProjectId)) {
+      titleCtrl.dispose();
+      qtyCtrl.dispose();
+      unitCtrl.dispose();
+      noteCtrl.dispose();
+      if (mounted) {
+        AppWidgets.showError(context, 'المشروع خارج نطاق محافظتك.');
+      }
+      return;
+    }
 
     setState(() => _saving = true);
     try {
@@ -203,6 +234,10 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
         'projectId': selectedProjectId,
         'projectCode': _text(projectDoc.data()['code']),
         'projectName': _text(projectDoc.data()['name']),
+        if (_access.scope.isScoped) ...<String, dynamic>{
+          'governorateId': _access.scope.governorateId,
+          'governorateName': _access.scope.governorateName,
+        },
         'categoryKey': categoryKey,
         'categoryLabel': categoryLabel,
         'title': titleCtrl.text.trim(),
@@ -234,6 +269,10 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
     Map<String, dynamic> data,
     String nextStatus,
   ) async {
+    if (!_allowed(data['projectId']?.toString())) {
+      AppWidgets.showError(context, 'طلب الاحتياج خارج نطاق محافظتك.');
+      return;
+    }
     final noteCtrl = TextEditingController(text: _text(data['decisionNote']));
     final ok = await showDialog<bool>(
       context: context,
@@ -293,7 +332,13 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
     if (!confirmed) return;
 
     try {
-      await _firestore.collection('need_requests').doc(docId).delete();
+      final ref = _firestore.collection('need_requests').doc(docId);
+      final existing = await ref.get();
+      if (!_allowed(existing.data()?['projectId']?.toString())) {
+        AppWidgets.showError(context, 'طلب الاحتياج خارج نطاق محافظتك.');
+        return;
+      }
+      await ref.delete();
       if (!mounted) return;
       AppWidgets.showSuccess(context, 'تم حذف الطلب.');
     } catch (e) {
@@ -304,16 +349,26 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _firestore.collection('projects').snapshots(),
+    if (!_access.isResolved) {
+      return AppScaffold(
+        title: 'طلبات الاحتياج',
+        showBackButton: true,
+        child: const AppLoading(message: 'جاري التحقق من نطاق المحافظة...'),
+      );
+    }
+
+    if (!_access.scope.isValid) {
+      return const AppScaffold(
+        title: 'طلبات الاحتياج',
+        showBackButton: true,
+        child: AppError(message: 'تعذر التحقق من صلاحية المحافظة والمشاريع.'),
+      );
+    }
+
+    return StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+      stream: _access.projectsStream(_firestore.collection('projects')),
       builder: (context, projSnap) {
-        final projects = (projSnap.data?.docs ?? const [])
-            .where((d) {
-              if (widget.projectIds.isNotEmpty) {
-                return widget.projectIds.contains(d.id);
-              }
-              return true;
-            })
+        final projects = (projSnap.data ?? const <QueryDocumentSnapshot<Map<String, dynamic>>>[])
             .toList()
           ..sort((a, b) =>
               _text(a.data()['name']).compareTo(_text(b.data()['name'])));
@@ -322,7 +377,9 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
           title: 'طلبات الاحتياج',
           showBackButton: true,
           floatingActionButton: FloatingActionButton.extended(
-            onPressed: _saving ? null : () => _openCreateDialog(projects),
+            onPressed: _saving || projects.isEmpty
+                ? null
+                : () => _openCreateDialog(projects),
             icon: const Icon(Icons.add_shopping_cart_outlined),
             label: const Text('طلب احتياج جديد'),
           ),
@@ -387,9 +444,10 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
                 ),
                 AppSpacing.verticalMd,
                 Expanded(
-                  child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                    stream:
-                        _firestore.collection('need_requests').snapshots(),
+                  child: StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+                    stream: _access.recordsStream(
+                      _firestore.collection('need_requests'),
+                    ),
                     builder: (context, snap) {
                       if (snap.connectionState == ConnectionState.waiting) {
                         return const AppLoading(
@@ -400,10 +458,10 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
                             message: 'تعذر التحميل:\n${snap.error}');
                       }
 
-                      final docs = (snap.data?.docs ?? const []).where((doc) {
+                      final docs = (snap.data ?? const <QueryDocumentSnapshot<Map<String, dynamic>>>[]).where((doc) {
                         final data = doc.data();
-                        if (widget.projectIds.isNotEmpty &&
-                            !widget.projectIds.contains(data['projectId'])) {
+                        // طلب خارج مشاريع محافظة المستخدم لا يُعرض.
+                        if (!_allowed(data['projectId']?.toString())) {
                           return false;
                         }
                         if (_projectFilter != 'all' &&

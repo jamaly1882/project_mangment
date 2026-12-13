@@ -5,16 +5,36 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_widgets.dart';
 import 'daily_report_template_data.dart';
 import 'daily_site_report_pdf.dart';
 
 /// سجل التقارير اليومية المحفوظة؛ يفتح التقرير بصيغة عرض منظمة قابلة للطباعة.
-class DailyReportArchivePage extends StatelessWidget {
+class DailyReportArchivePage extends StatefulWidget {
   const DailyReportArchivePage({super.key, this.projectIds = const <String>[]});
 
   final List<String> projectIds;
+
+  @override
+  State<DailyReportArchivePage> createState() => _DailyReportArchivePageState();
+}
+
+class _DailyReportArchivePageState extends State<DailyReportArchivePage> {
+  late Future<ProjectAccess> _accessFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _accessFuture = ProjectAccess.resolve(userProjectIds: widget.projectIds);
+  }
+
+  void _reloadAccess() {
+    setState(() {
+      _accessFuture = ProjectAccess.resolve(userProjectIds: widget.projectIds);
+    });
+  }
 
   DateTime? _date(dynamic value) {
     if (value is Timestamp) return value.toDate();
@@ -29,62 +49,148 @@ class DailyReportArchivePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const AppBarBrandTitle('تقارير الموقع المحفوظة'),
-          centerTitle: true,
-        ),
-        body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance.collection('daily_site_reports').snapshots(),
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return Center(child: Text('تعذر تحميل التقارير:\n${snapshot.error}', textAlign: TextAlign.center));
-            }
-            final allowed = projectIds.toSet();
-            final docs = (snapshot.data?.docs ?? const <QueryDocumentSnapshot<Map<String, dynamic>>>[])
-                .where((doc) => allowed.isEmpty || allowed.contains((doc.data()['projectId'] ?? '').toString()))
-                .toList()
-              ..sort((a, b) {
-                final ad = _date(a.data()['reportDate']) ?? DateTime(1970);
-                final bd = _date(b.data()['reportDate']) ?? DateTime(1970);
-                return bd.compareTo(ad);
-              });
-            if (docs.isEmpty) return const Center(child: Text('لا توجد تقارير موقع محفوظة بعد.'));
-            return ListView.separated(
-              padding: const EdgeInsets.all(14),
-              itemCount: docs.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 9),
-              itemBuilder: (context, index) {
-                final doc = docs[index];
-                final data = doc.data();
-                return Card(
-                  child: ListTile(
-                    leading: const CircleAvatar(backgroundColor: Color(0xffe8f0fb), child: Icon(Icons.description_outlined, color: AppColors.primary)),
-                    title: Text((data['projectName'] ?? 'مشروع بدون اسم').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Text('${_dateText(_date(data['reportDate']))}  •  ${(data['photoUrls'] as List<dynamic>? ?? const []).length} صور'),
-                    trailing: const Icon(Icons.chevron_left),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DailyReportOutputPage(reportId: doc.id))),
-                  ),
+    return FutureBuilder<ProjectAccess>(
+      future: _accessFuture,
+      builder: (context, accessSnapshot) {
+        if (accessSnapshot.hasError) {
+          return const AppScaffold(
+            title: 'تقارير الموقع المحفوظة',
+            child: AppError(message: 'تعذر التحقق من نطاق التقارير.'),
+          );
+        }
+        if (!accessSnapshot.hasData) {
+          return const AppScaffold(
+            title: 'تقارير الموقع المحفوظة',
+            child: AppLoading(message: 'جاري التحقق من نطاق المحافظة...'),
+          );
+        }
+        final access = accessSnapshot.data!;
+        final requested = widget.projectIds
+            .map((id) => id.trim())
+            .where((id) => id.isNotEmpty)
+            .toSet();
+        if (!access.isResolved ||
+            !access.scope.isValid ||
+            (!access.unrestricted && !access.projectIds.containsAll(requested))) {
+          return AppScaffold(
+            title: 'تقارير الموقع المحفوظة',
+            child: AppError(
+              message: 'تعذر التحقق من صلاحية عرض تقارير المشاريع.',
+              onRetry: _reloadAccess,
+            ),
+          );
+        }
+        final Set<String>? allowed = requested.isNotEmpty
+            ? requested
+            : (access.unrestricted ? null : access.projectIds);
+
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(
+            appBar: AppBar(
+              title: const AppBarBrandTitle('تقارير الموقع المحفوظة'),
+              centerTitle: true,
+              actions: <Widget>[
+                IconButton(
+                  tooltip: 'تحديث',
+                  onPressed: _reloadAccess,
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
+            ),
+            body: StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+              stream: access.recordsStream(
+                FirebaseFirestore.instance.collection('daily_site_reports'),
+              ),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting &&
+                    !snapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Text(
+                      'تعذر تحميل التقارير:\n${snapshot.error}',
+                      textAlign: TextAlign.center,
+                    ),
+                  );
+                }
+                final docs = (snapshot.data ??
+                        <QueryDocumentSnapshot<Map<String, dynamic>>>[])
+                    .where((doc) {
+                      final projectId =
+                          (doc.data()['projectId'] ?? '').toString().trim();
+                      return projectId.isNotEmpty &&
+                          (allowed == null || allowed.contains(projectId));
+                    })
+                    .toList()
+                  ..sort((a, b) {
+                    final ad = _date(a.data()['reportDate']) ?? DateTime(1970);
+                    final bd = _date(b.data()['reportDate']) ?? DateTime(1970);
+                    return bd.compareTo(ad);
+                  });
+                if (docs.isEmpty) {
+                  return const Center(
+                    child: Text('لا توجد تقارير موقع محفوظة بعد.'),
+                  );
+                }
+                return ListView.separated(
+                  padding: const EdgeInsets.all(14),
+                  itemCount: docs.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 9),
+                  itemBuilder: (context, index) {
+                    final doc = docs[index];
+                    final data = doc.data();
+                    return Card(
+                      child: ListTile(
+                        leading: const CircleAvatar(
+                          backgroundColor: Color(0xffe8f0fb),
+                          child: Icon(
+                            Icons.description_outlined,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                        title: Text(
+                          (data['projectName'] ?? 'مشروع بدون اسم').toString(),
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        subtitle: Text(
+                          '${_dateText(_date(data['reportDate']))}  •  '
+                          '${(data['photoUrls'] as List<dynamic>? ?? const []).length} صور',
+                        ),
+                        trailing: const Icon(Icons.chevron_left),
+                        onTap: () => Navigator.push<void>(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => DailyReportOutputPage(
+                              reportId: doc.id,
+                              access: access,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 );
               },
-            );
-          },
-        ),
-      ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
 
 /// عرض «نموذج التقرير الفني اليومي» بنفس جداول الملف المطبوع.
 class DailyReportOutputPage extends StatefulWidget {
-  const DailyReportOutputPage({super.key, required this.reportId});
+  const DailyReportOutputPage({
+    super.key,
+    required this.reportId,
+    this.access,
+  });
 
   final String reportId;
+  final ProjectAccess? access;
 
   @override
   State<DailyReportOutputPage> createState() => _DailyReportOutputPageState();
@@ -94,10 +200,14 @@ class _DailyReportOutputPageState extends State<DailyReportOutputPage> {
   static const Duration _loadTimeout = Duration(seconds: 60);
 
   late Future<DailyReportTemplateData> _reportFuture;
+  late Future<ProjectAccess> _accessFuture;
 
   @override
   void initState() {
     super.initState();
+    _accessFuture = widget.access == null
+        ? ProjectAccess.resolve()
+        : Future<ProjectAccess>.value(widget.access!);
     _reportFuture = _loadWithTimeout();
   }
 
@@ -113,15 +223,23 @@ class _DailyReportOutputPageState extends State<DailyReportOutputPage> {
       _load().timeout(_loadTimeout);
 
   Future<DailyReportTemplateData> _load() async {
+    final access = await _accessFuture;
+    if (!access.isResolved || !access.scope.isValid) {
+      throw StateError('تعذر التحقق من صلاحية التقرير');
+    }
     final snapshot = await FirebaseFirestore.instance
         .collection('daily_site_reports')
         .doc(widget.reportId)
         .get();
     if (!snapshot.exists) throw StateError('التقرير غير موجود');
-    return DailyReportTemplateData.load(
-      snapshot.data() ?? <String, dynamic>{},
-      widget.reportId,
-    );
+    final data = snapshot.data() ?? <String, dynamic>{};
+    if (!access.allowsRecord(
+      data['projectId']?.toString(),
+      data['governorateId']?.toString(),
+    )) {
+      throw StateError('التقرير خارج نطاق المحافظة أو الإسناد');
+    }
+    return DailyReportTemplateData.load(data, widget.reportId);
   }
 
   void _retryLoad() {
@@ -136,6 +254,12 @@ class _DailyReportOutputPageState extends State<DailyReportOutputPage> {
     }
     if (error is StateError && error.message == 'التقرير غير موجود') {
       return 'لم يتم العثور على التقرير المطلوب.';
+    }
+    if (error is StateError && error.message.contains('خارج نطاق')) {
+      return 'هذا التقرير خارج نطاق المحافظة أو المشاريع المسندة لحسابك.';
+    }
+    if (error is StateError && error.message.contains('صلاحية')) {
+      return 'تعذر التحقق من صلاحية التقرير؛ أعد المحاولة أو راجع المسؤول.';
     }
     return 'تعذر تحميل بيانات التقرير. تحقق من اتصال الإنترنت وصلاحية الوصول، ثم أعد المحاولة.';
   }

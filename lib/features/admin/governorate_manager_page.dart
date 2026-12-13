@@ -35,7 +35,7 @@ class GovernorateManagerPage extends StatefulWidget {
 }
 
 class _GovernorateManagerPageState extends State<GovernorateManagerPage> {
-  GovernorateScope _scope = GovernorateScope.all;
+  GovernorateScope _scope = GovernorateScope.unresolved;
 
   @override
   void initState() {
@@ -61,6 +61,24 @@ class _GovernorateManagerPageState extends State<GovernorateManagerPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_scope.isResolved) {
+      return const AppScaffold(
+        title: 'مشرف المحافظة',
+        showBackButton: false,
+        child: AppLoading(message: 'جاري التحقق من نطاق المحافظة...'),
+      );
+    }
+    if (!_scope.isValid ||
+        _scope.role != AppRoles.governorateManager ||
+        !_scope.isScoped) {
+      return AppScaffold(
+        title: 'مشرف المحافظة',
+        showBackButton: false,
+        child: AppError(
+          message: 'تعذر التحقق من المحافظة المرتبطة بهذا الحساب.',
+        ),
+      );
+    }
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -202,6 +220,9 @@ class _GovernorateManagerPageState extends State<GovernorateManagerPage> {
                           governorateId: _scope.isScoped
                               ? _scope.governorateId
                               : null,
+                          governorateName: _scope.governorateName.isNotEmpty
+                              ? _scope.governorateName
+                              : _scope.label,
                         ),
                       ),
                     ),

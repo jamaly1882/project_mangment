@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../constants/roles.dart';
+import 'project_access.dart';
 
 // ============================================================
 // فريق المشروع — المهندس ومشرف المشروع المرتبطان بالمشروع
@@ -118,16 +119,33 @@ class ProjectTeam {
     required List<String> roles,
   }) async {
     try {
-      final snapshot = await _firestore
-          .collection('users')
-          .where('role', whereIn: roles)
-          .get();
+      final ProjectAccess access = await ProjectAccess.resolve(
+        userProjectIds: <String>[projectId],
+      );
+      if (!access.isResolved ||
+          !access.scope.isValid ||
+          !access.allows(projectId)) {
+        return const <ProjectMember>[];
+      }
 
+      final documents = await ProjectAccess.usersForProjects(
+        _firestore.collection('users'),
+        <String>[projectId],
+      ).first;
+      final Set<String> wantedRoles = roles.map(AppRoles.normalize).toSet();
       final members = <ProjectMember>[];
 
-      for (final doc in snapshot.docs) {
+      for (final doc in documents) {
         final data = doc.data();
-        if (!belongsToProject(data, projectId)) continue;
+        if (!access.unrestricted &&
+            (data['governorateId'] ?? '').toString().trim() !=
+                access.scope.governorateId) {
+          continue;
+        }
+        if (!belongsToProject(data, projectId) ||
+            !wantedRoles.contains(AppRoles.normalize(data['role']?.toString()))) {
+          continue;
+        }
 
         members.add(
           ProjectMember(

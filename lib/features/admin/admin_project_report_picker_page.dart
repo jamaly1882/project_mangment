@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/admin_daily_summary.dart';
@@ -62,10 +63,20 @@ class _AdminProjectReportPickerPageState
 
   Future<List<_ReportProject>> _load() async {
     try {
-      final snapshot =
-          await FirebaseFirestore.instance.collection('projects').get();
+      // تقارير المحافظة فقط: نحسب المشاريع المسموحة أولًا ثم نقيّد القائمة.
+      // المشرف الرئيسي العام يرى كل المشاريع.
+      final access = await ProjectAccess.resolve();
+      if (!access.isResolved || !access.scope.isValid) {
+        throw StateError('تعذر التحقق من نطاق المحافظة والمشاريع.');
+      }
+
+      final documents = await access
+          .projectsStream(FirebaseFirestore.instance.collection('projects'))
+          .first;
       final projects = <_ReportProject>[];
-      for (final doc in snapshot.docs) {
+      for (final doc in documents) {
+        // projectsStream نفسه يستخدم governorateId أو projectIds في
+        // Firestore ويعيد المستندات المصرّح بها فقط.
         final data = doc.data();
         projects.add(_ReportProject(
           id: doc.id,

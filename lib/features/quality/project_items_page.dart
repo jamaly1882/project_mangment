@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -16,12 +17,14 @@ import '../project_manager/items_page.dart';
 /// بنوده كاملة الصلاحيات (إضافة بند، الكمية التعاقدية، التفاصيل،
 /// التكاليف، الأسعار).
 class ProjectItemsPage extends StatefulWidget {
-  /// المشاريع المرتبطة بالمدير (فارغة = كل المشاريع).
+  /// المشاريع المرتبطة بالمدير، بعد تقاطعها مع نطاق الوصول الموثوق.
   final List<String> projectIds;
+  final ProjectAccess access;
 
   const ProjectItemsPage({
     super.key,
     this.projectIds = const <String>[],
+    required this.access,
   });
 
   @override
@@ -84,8 +87,11 @@ class _ProjectItemsPageState extends State<ProjectItemsPage> {
             ),
             AppSpacing.verticalMd,
             Expanded(
-              child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: _firestore.collection('projects').snapshots(),
+              child: StreamBuilder<
+                  List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+                stream: widget.access.projectsStream(
+                  _firestore.collection('projects'),
+                ),
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
                     return AppError(
@@ -98,12 +104,11 @@ class _ProjectItemsPageState extends State<ProjectItemsPage> {
                     return const AppLoading(message: 'جاري تحميل المشاريع...');
                   }
 
-                  final docs = (snapshot.data?.docs ??
+                  final docs = (snapshot.data ??
                           <QueryDocumentSnapshot<Map<String, dynamic>>>[])
                       .where(
-                        (doc) => linkedOnly
-                            ? widget.projectIds.contains(doc.id)
-                            : true,
+                        (doc) => widget.access.unrestricted ||
+                            widget.projectIds.contains(doc.id),
                       )
                       .where((doc) => _matches(doc.data()))
                       .toList();

@@ -122,6 +122,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
     try {
       final pending = await ItemApprovals.pendingFor(
         itemId: widget.itemId,
+        projectId: widget.projectId,
         kind: ApprovalKind.costOverrun,
       );
       final fresh = await _firestore.collection('items').doc(widget.itemId).get();
@@ -257,7 +258,8 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
     final standardDoc = await supervisors.doc(widget.itemId).get();
     if (standardDoc.exists) {
       final data = standardDoc.data() ?? <String, dynamic>{};
-      if (data['active'] != false &&
+      if (_stringValue(data['itemId']) == widget.itemId &&
+          data['active'] != false &&
           _stringValue(data['supervisorId']) == uid &&
           _stringValue(data['itemId'], fallback: widget.itemId) ==
               widget.itemId &&
@@ -268,11 +270,12 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
 
     // سجلات سابقة قد تستخدم معرّف مستند مختلفًا.
     final oldAssignments = await supervisors
-        .where('itemId', isEqualTo: widget.itemId)
+        .where('projectId', isEqualTo: widget.projectId)
         .get();
     for (final doc in oldAssignments.docs) {
       final data = doc.data();
-      if (data['active'] != false &&
+      if (_stringValue(data['itemId']) == widget.itemId &&
+          data['active'] != false &&
           _stringValue(data['supervisorId']) == uid &&
           _stringValue(data['projectId']) == widget.projectId) {
         return data;
@@ -287,12 +290,13 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
     try {
       final legacy = await _firestore
           .collection('item_drivers')
-          .where('itemId', isEqualTo: widget.itemId)
+          .where('projectId', isEqualTo: widget.projectId)
           .get();
 
       for (final doc in legacy.docs) {
         final data = doc.data();
-        if (_stringValue(data['driverId']) == uid &&
+        if (_stringValue(data['itemId']) == widget.itemId &&
+            _stringValue(data['driverId']) == uid &&
             _stringValue(data['projectId']) == widget.projectId) {
           return true;
         }
@@ -422,6 +426,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
       try {
         pendingExtra = await ItemApprovals.pendingFor(
           itemId: widget.itemId,
+          projectId: widget.projectId,
         );
       } catch (e) {
         debugPrint('تعذر تحميل حالة طلب الكمية الإضافية: $e');
@@ -432,6 +437,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
       try {
         pendingCost = await ItemApprovals.pendingFor(
           itemId: widget.itemId,
+          projectId: widget.projectId,
           kind: ApprovalKind.costOverrun,
         );
       } catch (e) {
@@ -556,6 +562,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
           try {
             existing = await ItemApprovals.pendingFor(
               itemId: widget.itemId,
+              projectId: widget.projectId,
               kind: ApprovalKind.costOverrun,
             );
           } catch (e) {
@@ -973,6 +980,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
     try {
       final justSent = await ItemApprovals.pendingFor(
         itemId: widget.itemId,
+        projectId: widget.projectId,
         kind: ApprovalKind.costOverrun,
       );
       if (mounted && justSent != null) {
@@ -1060,7 +1068,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
     // تحديث حالة «قيد المراجعة» في الصفحة فورًا.
     ItemApproval? pending;
     try {
-      pending = await ItemApprovals.pendingFor(itemId: widget.itemId);
+      pending = await ItemApprovals.pendingFor(itemId: widget.itemId, projectId: widget.projectId);
     } catch (_) {
       pending = null;
     }
@@ -1356,7 +1364,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
 
         ItemApproval? pending;
         try {
-          pending = await ItemApprovals.pendingFor(itemId: widget.itemId);
+          pending = await ItemApprovals.pendingFor(itemId: widget.itemId, projectId: widget.projectId);
         } catch (_) {
           pending = _pendingExtra;
         }

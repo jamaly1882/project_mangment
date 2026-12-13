@@ -169,10 +169,10 @@ void main() {
       expect(AppRoles.bindsSingleProject(AppRoles.accountsManager), isTrue);
     });
 
-    test('لا يُمنع المحاسب من الدخول قبل الربط', () {
+    test('المحاسب يحتاج ربطًا صريحًا بمشروع داخل محافظته', () {
       expect(
         AppRoles.requiresProjectBinding(AppRoles.projectAccountant),
-        isFalse,
+        isTrue,
       );
       expect(
         AppRoles.requiresProjectBinding(AppRoles.projectEngineer),

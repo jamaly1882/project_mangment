@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/services/item_approvals.dart';
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
@@ -26,11 +27,13 @@ class ApprovalsPage extends StatefulWidget {
 
   /// المشاريع المرتبطة بالمدير (فارغة = الكل).
   final List<String> projectIds;
+  final ProjectAccess access;
 
   const ApprovalsPage({
     super.key,
     required this.kind,
     this.projectIds = const <String>[],
+    required this.access,
   });
 
   @override
@@ -54,7 +57,15 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final linkedOnly = widget.projectIds.isNotEmpty;
+    if (!widget.access.isResolved || !widget.access.scope.isValid) {
+      return AppScaffold(
+        title: _title,
+        showBackButton: true,
+        child: const AppError(
+          message: 'تعذر التحقق من نطاق المحافظة والمشاريع.',
+        ),
+      );
+    }
 
     return AppScaffold(
       title: _title,
@@ -85,7 +96,10 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
               // الخدمة تُرجع نماذج الطلبات جاهزة (مُفلترة في الذاكرة)،
               // فلا استعلام مركّب يحتاج فهرسًا.
               child: StreamBuilder<List<ItemApproval>>(
-                stream: ItemApprovals.stream(kind: widget.kind),
+                stream: ItemApprovals.stream(
+                  kind: widget.kind,
+                  access: widget.access,
+                ),
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
                     return AppError(
@@ -100,9 +114,10 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
 
                   final approvals = (snapshot.data ?? <ItemApproval>[])
                       .where(
-                        (a) => linkedOnly
-                            ? widget.projectIds.contains(a.projectId)
-                            : true,
+                        (a) =>
+                            (widget.access.unrestricted &&
+                                widget.projectIds.isEmpty) ||
+                            widget.projectIds.contains(a.projectId),
                       )
                       .toList();
 

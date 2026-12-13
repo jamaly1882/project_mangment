@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/services/equipment_service.dart';
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/equipment_calculations.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -34,6 +35,19 @@ class WorkshopDashboardPage extends StatefulWidget {
 
 class _WorkshopDashboardPageState extends State<WorkshopDashboardPage> {
   final EquipmentService _service = EquipmentService();
+  ProjectAccess _access = ProjectAccess.pending;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAccess();
+  }
+
+  Future<void> _loadAccess() async {
+    final access = await ProjectAccess.resolve();
+    if (!mounted) return;
+    setState(() => _access = access);
+  }
 
   String _filter = 'all'; // all | open | نوع من MaintenanceTypes
 
@@ -52,7 +66,10 @@ class _WorkshopDashboardPageState extends State<WorkshopDashboardPage> {
     Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => EquipmentFilePage(equipmentId: equipmentId),
+        builder: (_) => EquipmentFilePage(
+          equipmentId: equipmentId,
+          access: _access,
+        ),
       ),
     );
   }
@@ -100,11 +117,25 @@ class _WorkshopDashboardPageState extends State<WorkshopDashboardPage> {
           ],
         ),
         floatingActionButton: FloatingActionButton.extended(
-          onPressed: _openRecordForm,
+          onPressed: !_access.isResolved || !_access.scope.isValid
+              ? null
+              : _openRecordForm,
           icon: const Icon(Icons.add),
           label: const Text('تسجيل عطل / صيانة'),
         ),
-        body: AppContentFrame(
+        body: !_access.isResolved
+            ? const Center(child: CircularProgressIndicator())
+            : !_access.scope.isValid
+                ? const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'تعذر التحقق من نطاق المحافظة أو المشاريع المسندة. أعد تسجيل الدخول أو راجع المسؤول.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  )
+                : AppContentFrame(
           maxWidth: 1280,
           child: Column(
             children: <Widget>[
@@ -125,7 +156,7 @@ class _WorkshopDashboardPageState extends State<WorkshopDashboardPage> {
               Expanded(
                 child: StreamBuilder<
                     List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
-                  stream: _service.maintenanceLogsStream(),
+                  stream: _service.maintenanceLogsStream(access: _access),
                   builder: (context, snapshot) {
                     if (snapshot.hasError) {
                       return Center(
@@ -441,6 +472,7 @@ class _WorkshopDashboardPageState extends State<WorkshopDashboardPage> {
                         children: <Widget>[
                           EquipmentDropdown(
                             service: _service,
+                            access: _access,
                             selectedId: selected?.id,
                             onChanged: (EquipmentDoc? value) =>
                                 setDialogState(() => selected = value),
@@ -565,6 +597,18 @@ class _WorkshopDashboardPageState extends State<WorkshopDashboardPage> {
                               );
                               return;
                             }
+                            if (!selected!.hasProject ||
+                                !_access.allowsEquipment(
+                                  selected!.projectId,
+                                  selected!.data['governorateId']?.toString(),
+                                )) {
+                              showMovementMessage(
+                                context,
+                                'يلزم أن تكون المعدة مسندة إلى مشروع داخل نطاق محافظتك.',
+                                error: true,
+                              );
+                              return;
+                            }
 
                             setDialogState(() => saving = true);
                             try {
@@ -643,6 +687,10 @@ class _WorkshopDashboardPageState extends State<WorkshopDashboardPage> {
   }
 
   Future<void> _closeLog(String logId, Map<String, dynamic> log) async {
+    if (!_access.allows(log['projectId']?.toString())) {
+      showMovementMessage(context, 'السجل خارج نطاق محافظتك.', error: true);
+      return;
+    }
     final bool confirmed = await confirmMovementAction(
       context,
       title: 'إنهاء الإصلاح',
@@ -663,6 +711,10 @@ class _WorkshopDashboardPageState extends State<WorkshopDashboardPage> {
   }
 
   Future<void> _deleteLog(String logId, Map<String, dynamic> log) async {
+    if (!_access.allows(log['projectId']?.toString())) {
+      showMovementMessage(context, 'السجل خارج نطاق محافظتك.', error: true);
+      return;
+    }
     final bool confirmed = await confirmMovementAction(
       context,
       title: 'حذف سجل ورشة',

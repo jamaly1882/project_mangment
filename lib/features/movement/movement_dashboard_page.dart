@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/constants/roles.dart';
 import '../../core/services/equipment_service.dart';
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../admin/department_users_page.dart';
@@ -24,7 +25,14 @@ import 'movement_widgets.dart';
 // ============================================================
 
 class MovementDashboardPage extends StatefulWidget {
-  const MovementDashboardPage({super.key});
+  const MovementDashboardPage({super.key, this.projectIds});
+
+  /// تقييد اللوحة بمشاريع محافظة الحساب.
+  ///
+  /// فارغة/`null` = كل المعدات (المشرف الرئيسي العام). مدير حركة
+  /// محافظة يرى معدات مشاريع محافظته فقط، فلا يرى معدات محافظة أخرى
+  /// ولا يستطيع نقلها.
+  final List<String>? projectIds;
 
   @override
   State<MovementDashboardPage> createState() =>
@@ -37,6 +45,36 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
 
   String _search = '';
   String _filter = 'all'; // all | withProject | withoutProject | broken
+
+  /// لا تُعرض بيانات الحركة قبل حسم المحافظة والإسناد.
+  ProjectAccess _access = ProjectAccess.pending;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadScope();
+  }
+
+  Future<void> _loadScope() async {
+    final ProjectAccess access = await ProjectAccess.resolve(
+      userProjectIds: widget.projectIds ?? const <String>[],
+    );
+    if (!mounted) return;
+    setState(() => _access = access);
+  }
+
+  bool _visible(EquipmentDoc equipment) => _access.allowsEquipment(
+        equipment.projectId,
+        equipment.data['governorateId']?.toString(),
+      );
+
+  /// قائمة المشاريع التي جاءت من ProjectAccess.projectsStream مقيّدة
+  /// بالمحافظة؛ أما الأدوار المقيّدة بمشاريع فلا تتجاوز الإسناد الصريح.
+  bool _allowsProjectSelection(String projectId) {
+    if (_access.unrestricted) return true;
+    if (_access.scope.isScoped && !_access.assignmentRestricted) return true;
+    return _access.allows(projectId);
+  }
 
   @override
   void dispose() {
@@ -81,7 +119,7 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
         );
         break;
       case 'equipmentDetail':
-        _pushPage(const EquipmentPage());
+        _pushPage(EquipmentPage(access: _access));
         break;
       case 'consumables':
         _pushPage(const equipment_data.EquipmentConsumablesPage());
@@ -102,7 +140,10 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
     Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => EquipmentFilePage(equipmentId: equipment.id),
+        builder: (_) => EquipmentFilePage(
+          equipmentId: equipment.id,
+          access: _access,
+        ),
       ),
     );
   }
@@ -119,7 +160,9 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
             PopupMenuButton<String>(
               tooltip: 'مستخدمو الإدارة والبيانات المرجعية',
               icon: const Icon(Icons.more_vert),
-              onSelected: _onDeptMenu,
+              onSelected: _access.isResolved && _access.scope.isValid
+                  ? _onDeptMenu
+                  : null,
               itemBuilder: (_) => const <PopupMenuEntry<String>>[
                 PopupMenuItem(
                   value: 'users',
@@ -155,11 +198,25 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
           ],
         ),
         floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => _openEquipmentForm(),
+          onPressed: !_access.isResolved || !_access.scope.isValid
+              ? null
+              : () => _openEquipmentForm(),
           icon: const Icon(Icons.add),
           label: const Text('إضافة معدة'),
         ),
-        body: AppContentFrame(
+        body: !_access.isResolved
+            ? const Center(child: CircularProgressIndicator())
+            : !_access.scope.isValid
+                ? const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'تعذر التحقق من محافظة الحساب. أعد تسجيل الدخول أو راجع المسؤول.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  )
+                : AppContentFrame(
           maxWidth: 1280,
           child: Column(
             children: <Widget>[
@@ -200,7 +257,7 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
               ),
               Expanded(
                 child: StreamBuilder<List<EquipmentDoc>>(
-                  stream: _service.equipmentStream(),
+                  stream: _service.equipmentStream(access: _access),
                   builder: (context, snapshot) {
                     if (snapshot.hasError) {
                       return Center(
@@ -419,6 +476,11 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
   // ==========================================================
 
   Future<void> _openEquipmentForm({EquipmentDoc? existing}) async {
+    if (!_access.isResolved || !_access.scope.isValid ||
+        (existing != null && !_visible(existing))) {
+      showMovementMessage(context, 'المعدة خارج نطاق محافظتك.', error: true);
+      return;
+    }
     final bool isEdit = existing != null;
     final Map<String, dynamic> data =
         existing?.data ?? <String, dynamic>{};
@@ -546,6 +608,7 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
                           if (!isEdit) ...<Widget>[
                             ProjectDropdown(
                               service: _service,
+                              access: _access,
                               label: 'المشروع الذي ستعمل فيه',
                               isRequired: false,
                               allowNoneLabel: 'بدون مشروع حاليًا (ساحة الحركة)',
@@ -639,6 +702,15 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
                         ? null
                         : () async {
                             if (!formKey.currentState!.validate()) return;
+                            if (selectedProject != null &&
+                                !_allowsProjectSelection(selectedProject!.id)) {
+                              showMovementMessage(
+                                context,
+                                'المشروع خارج نطاق محافظتك أو غير مسند إليك.',
+                                error: true,
+                              );
+                              return;
+                            }
 
                             final double? yearValue =
                                 parseMovementNumber(yearController.text);
@@ -681,6 +753,10 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
                                   project: selectedProject,
                                   byUid: _uid,
                                   byName: _userName,
+                                  governorateId: _access.scope.governorateId,
+                                  governorateName:
+                                      _access.scope.governorateName,
+                                  access: _access,
                                 );
                               }
                               if (dialogContext.mounted) {
@@ -751,6 +827,10 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
   // ==========================================================
 
   Future<void> _openAssign(EquipmentDoc equipment) async {
+    if (!_access.isResolved || !_visible(equipment)) {
+      showMovementMessage(context, 'المعدة خارج نطاق محافظتك.', error: true);
+      return;
+    }
     final GlobalKey<FormState> formKey = GlobalKey<FormState>();
     final TextEditingController notesController = TextEditingController();
     ProjectOption? selectedProject;
@@ -787,6 +867,7 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
                           ),
                           ProjectDropdown(
                             service: _service,
+                            access: _access,
                             label: 'المشروع الجديد (برقمه)',
                             selectedId: selectedProject?.id,
                             onChanged: (ProjectOption? value) =>
@@ -859,6 +940,14 @@ class _MovementDashboardPageState extends State<MovementDashboardPage> {
                               showMovementMessage(
                                 context,
                                 'اختر المشروع الجديد برقمه',
+                                error: true,
+                              );
+                              return;
+                            }
+                            if (!_allowsProjectSelection(selectedProject!.id)) {
+                              showMovementMessage(
+                                context,
+                                'المشروع خارج نطاق محافظتك أو غير مسند إليك.',
                                 error: true,
                               );
                               return;

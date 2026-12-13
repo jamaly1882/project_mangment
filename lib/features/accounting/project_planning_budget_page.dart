@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
@@ -18,11 +19,13 @@ class ProjectPlanningBudgetPage extends StatefulWidget {
     this.projectIds = const <String>[],
     this.fixedProjectId,
     this.readOnly = false,
+    this.access,
   });
 
   final List<String> projectIds;
   final String? fixedProjectId;
   final bool readOnly;
+  final ProjectAccess? access;
 
   @override
   State<ProjectPlanningBudgetPage> createState() =>
@@ -35,6 +38,7 @@ class _ProjectPlanningBudgetPageState extends State<ProjectPlanningBudgetPage> {
 
   String? _selectedProjectId;
   bool _saving = false;
+  ProjectAccess _access = ProjectAccess.pending;
 
   @override
   void initState() {
@@ -44,6 +48,15 @@ class _ProjectPlanningBudgetPageState extends State<ProjectPlanningBudgetPage> {
     } else if (widget.projectIds.isNotEmpty) {
       _selectedProjectId = widget.projectIds.first;
     }
+    _loadAccess();
+  }
+
+  Future<void> _loadAccess() async {
+    final ProjectAccess access = widget.access ?? await ProjectAccess.resolve(
+      userProjectIds: widget.projectIds,
+    );
+    if (!mounted) return;
+    setState(() => _access = access);
   }
 
   String _text(dynamic v, {String fallback = ''}) {
@@ -52,6 +65,16 @@ class _ProjectPlanningBudgetPageState extends State<ProjectPlanningBudgetPage> {
   }
 
   Future<void> _editBudget(ProjectPlanningBudget current) async {
+    if (!_access.isResolved ||
+        !_access.scope.isValid ||
+        !_access.allows(current.projectId) ||
+        (widget.fixedProjectId?.trim().isNotEmpty == true &&
+            widget.fixedProjectId!.trim() != current.projectId) ||
+        (widget.projectIds.isNotEmpty &&
+            !widget.projectIds.contains(current.projectId))) {
+      AppWidgets.showError(context, 'المشروع خارج نطاق المحافظة أو الإسناد.');
+      return;
+    }
     final revenueCtrl = TextEditingController(
       text: ProjectCosts.toEditText(current.contractRevenue),
     );
@@ -183,6 +206,13 @@ class _ProjectPlanningBudgetPageState extends State<ProjectPlanningBudgetPage> {
       final data = updated.toSaveMap(userId: uid)
         ..['updatedAt'] = FieldValue.serverTimestamp();
 
+      if (!_access.allows(current.projectId)) {
+        throw StateError('المشروع خارج نطاق المحافظة أو الإسناد.');
+      }
+      if (_access.scope.isScoped) {
+        data['governorateId'] = _access.scope.governorateId;
+        data['governorateName'] = _access.scope.governorateName;
+      }
       await _firestore
           .collection('project_planning_budgets')
           .doc(current.projectId)
@@ -208,15 +238,26 @@ class _ProjectPlanningBudgetPageState extends State<ProjectPlanningBudgetPage> {
 
   @override
   Widget build(BuildContext context) {
-    final linkedOnly = widget.projectIds.isNotEmpty;
+    if (!_access.isResolved) {
+      return const AppScaffold(
+        title: 'الموازنة التخطيطية للمشروع',
+        child: AppLoading(message: 'جاري التحقق من نطاق المحافظة...'),
+      );
+    }
+    if (!_access.scope.isValid) {
+      return const AppScaffold(
+        title: 'الموازنة التخطيطية للمشروع',
+        child: AppError(message: 'تعذر التحقق من نطاق المشاريع.'),
+      );
+    }
 
     return AppScaffold(
       title: 'الموازنة التخطيطية للمشروع',
       showBackButton: true,
       child: AppPage(
         scrollable: false,
-        child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: _firestore.collection('projects').snapshots(),
+        child: StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+          stream: _access.projectsStream(_firestore.collection('projects')),
           builder: (context, projSnap) {
             if (projSnap.connectionState == ConnectionState.waiting) {
               return const AppLoading(message: 'جاري تحميل المشاريع...');
@@ -225,13 +266,16 @@ class _ProjectPlanningBudgetPageState extends State<ProjectPlanningBudgetPage> {
               return AppError(message: 'تعذر تحميل المشاريع:\n${projSnap.error}');
             }
 
-            final projects = (projSnap.data?.docs ?? const [])
+            final projects = (projSnap.data ??
+                    <QueryDocumentSnapshot<Map<String, dynamic>>>[])
                 .where((d) {
                   if (widget.fixedProjectId != null &&
                       widget.fixedProjectId!.isNotEmpty) {
                     return d.id == widget.fixedProjectId;
                   }
-                  if (linkedOnly) return widget.projectIds.contains(d.id);
+                  if (widget.projectIds.isNotEmpty &&
+                      !widget.projectIds.contains(d.id)) return false;
+                  if (!_access.allows(d.id)) return false;
                   return d.data()['isActive'] != false;
                 })
                 .toList()

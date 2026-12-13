@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'project_access.dart';
+
 import '../utils/equipment_calculations.dart';
 
 // ============================================================
@@ -292,29 +294,65 @@ class EquipmentService {
   // تدفقات القراءة
   // ==========================================================
 
-  /// كل المعدات مرتبة بالكود.
-  Stream<List<EquipmentDoc>> equipmentStream() {
-    return _equipment.snapshots().map((snapshot) {
-      final List<EquipmentDoc> list = snapshot.docs
+  /// كل المعدات مرتبة بالكود؛ [access] يقيّدها في Firestore
+  /// بمشاريع/محافظة الحساب قبل وصول الوثائق إلى العميل.
+  Stream<List<EquipmentDoc>> equipmentStream({ProjectAccess? access}) {
+    final Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> source =
+        access == null
+            ? _equipment.snapshots().map((snapshot) => snapshot.docs)
+            : access.recordsStream(
+                _equipment,
+                projectIdField: 'currentProjectId',
+                alternateProjectIdFields: const <String>['projectId'],
+              );
+    return source.map((documents) {
+      final List<EquipmentDoc> list = documents
           .map(EquipmentDoc.fromDoc)
+          .where((equipment) =>
+              access == null || _allowsEquipment(equipment, access))
           .toList()
         ..sort((a, b) => a.code.toLowerCase().compareTo(b.code.toLowerCase()));
       return list;
     });
   }
 
-  /// وثيقة معدة واحدة (ملف المعدة).
-  Stream<EquipmentDoc?> equipmentDocStream(String equipmentId) {
+  bool _allowsEquipment(EquipmentDoc equipment, ProjectAccess access) {
+    if (!access.isResolved) return false;
+    if (access.unrestricted) return true;
+
+    // المعدة المسندة تتبع مشروعها الحالي، لا المحافظة المكتوبة سابقًا.
+    if (equipment.projectId.isNotEmpty) {
+      return access.allows(equipment.projectId);
+    }
+
+    // المعدة غير المسندة لا تُعرض إلا في ساحة محافظتها. يكتب الحقل
+    // عند الإنشاء، مع دعم المعدات القديمة التي تحمل projectId صالحًا.
+    return access.scope.isScoped &&
+        (equipment.data['governorateId'] ?? '').toString().trim() ==
+            access.scope.governorateId;
+  }
+
+  /// وثيقة معدة واحدة (ملف المعدة)، مع تحقق الوصول قبل إعادتها للواجهة.
+  Stream<EquipmentDoc?> equipmentDocStream(
+    String equipmentId, {
+    ProjectAccess? access,
+  }) {
     return _equipment.doc(equipmentId).snapshots().map((doc) {
       if (!doc.exists) return null;
-      return EquipmentDoc.fromDoc(doc);
+      final equipment = EquipmentDoc.fromDoc(doc);
+      if (access != null && !_allowsEquipment(equipment, access)) return null;
+      return equipment;
     });
   }
 
-  /// كل المشاريع مرتبة برقم المشروع.
-  Stream<List<ProjectOption>> projectsStream() {
-    return _projects.snapshots().map((snapshot) {
-      final List<ProjectOption> list = snapshot.docs
+  /// كل المشاريع مرتبة برقم المشروع، مع نطاق اختياري للمحافظة/الإسناد.
+  Stream<List<ProjectOption>> projectsStream({ProjectAccess? access}) {
+    final Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> source =
+        access == null
+            ? _projects.snapshots().map((snapshot) => snapshot.docs)
+            : access.projectsStream(_projects);
+    return source.map((documents) {
+      final List<ProjectOption> list = documents
           .map(ProjectOption.fromDoc)
           .toList()
         ..sort((a, b) => a.label.compareTo(b.label));
@@ -325,13 +363,19 @@ class EquipmentService {
   /// سجلات صرف الديزل (كلها، أو لمعدة واحدة) — الأحدث أولًا.
   Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> dieselLogsStream({
     String? equipmentId,
+    ProjectAccess? access,
   }) {
-    Query<Map<String, dynamic>> query = _dieselLogs;
-    if (equipmentId != null && equipmentId.isNotEmpty) {
-      query = query.where('equipmentId', isEqualTo: equipmentId);
-    }
-    return query.snapshots().map((snapshot) {
-      final docs = snapshot.docs.toList();
+    final Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> source =
+        access == null
+            ? _dieselLogs.snapshots().map((snapshot) => snapshot.docs)
+            : access.recordsStream(_dieselLogs);
+    return source.map((documents) {
+      final docs = documents
+          .where((doc) =>
+              equipmentId == null ||
+              equipmentId.isEmpty ||
+              doc.data()['equipmentId']?.toString() == equipmentId)
+          .toList();
       sortMapsByDateDesc(docs, (doc) => doc.data());
       return docs;
     });
@@ -339,13 +383,18 @@ class EquipmentService {
 
   /// سجلات الورشة والصيانة (كلها، أو لمعدة واحدة) — الأحدث أولًا.
   Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
-      maintenanceLogsStream({String? equipmentId}) {
-    Query<Map<String, dynamic>> query = _maintenanceLogs;
-    if (equipmentId != null && equipmentId.isNotEmpty) {
-      query = query.where('equipmentId', isEqualTo: equipmentId);
-    }
-    return query.snapshots().map((snapshot) {
-      final docs = snapshot.docs.toList();
+      maintenanceLogsStream({String? equipmentId, ProjectAccess? access}) {
+    final Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> source =
+        access == null
+            ? _maintenanceLogs.snapshots().map((snapshot) => snapshot.docs)
+            : access.recordsStream(_maintenanceLogs);
+    return source.map((documents) {
+      final docs = documents
+          .where((doc) =>
+              equipmentId == null ||
+              equipmentId.isEmpty ||
+              doc.data()['equipmentId']?.toString() == equipmentId)
+          .toList();
       sortMapsByDateDesc(docs, (doc) => doc.data());
       return docs;
     });
@@ -353,12 +402,18 @@ class EquipmentService {
 
   /// تنقلات معدة بين المشاريع — الأحدث أولًا.
   Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
-      assignmentsStream(String equipmentId) {
-    return _assignments
-        .where('equipmentId', isEqualTo: equipmentId)
-        .snapshots()
-        .map((snapshot) {
-      final docs = snapshot.docs.toList();
+      assignmentsStream(String equipmentId, {ProjectAccess? access}) {
+    final Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> source =
+        access == null
+            ? _assignments
+                .where('equipmentId', isEqualTo: equipmentId)
+                .snapshots()
+                .map((snapshot) => snapshot.docs)
+            : access.recordsStream(_assignments);
+    return source.map((documents) {
+      final docs = documents
+          .where((doc) => doc.data()['equipmentId']?.toString() == equipmentId)
+          .toList();
       sortMapsByDateDesc(docs, (doc) => doc.data(), key: 'fromDate');
       return docs;
     });
@@ -366,9 +421,13 @@ class EquipmentService {
 
   /// استهلاك الوقود اليومي للمشاريع — أحدث يوم أولًا.
   Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
-      projectFuelDailyStream() {
-    return _projectFuelDaily.snapshots().map((snapshot) {
-      final docs = snapshot.docs.toList()
+      projectFuelDailyStream({ProjectAccess? access}) {
+    final Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> source =
+        access == null
+            ? _projectFuelDaily.snapshots().map((snapshot) => snapshot.docs)
+            : access.recordsStream(_projectFuelDaily);
+    return source.map((documents) {
+      final docs = documents.toList()
         ..sort((a, b) {
           final String dayA = (a.data()['dayKey'] ?? '').toString();
           final String dayB = (b.data()['dayKey'] ?? '').toString();
@@ -393,9 +452,28 @@ class EquipmentService {
   Future<String?> findEquipmentIdByCode(
     String code, {
     String? excludeId,
+    ProjectAccess? access,
   }) async {
     final String value = code.trim();
     if (value.isEmpty) return null;
+
+    if (access != null) {
+      final documents = await access.recordsOnce(
+        _equipment,
+        projectIdField: 'currentProjectId',
+        alternateProjectIdFields: const <String>['projectId'],
+      );
+      for (final doc in documents) {
+        if (doc.id == excludeId) continue;
+        final data = doc.data();
+        if (doc.id == value ||
+            (data['code'] ?? '').toString().trim() == value ||
+            (data['equipmentCode'] ?? '').toString().trim() == value) {
+          return doc.id;
+        }
+      }
+      return null;
+    }
 
     final DocumentSnapshot<Map<String, dynamic>> byId =
         await _equipment.doc(value).get();
@@ -454,7 +532,20 @@ class EquipmentService {
     DateTime? assignedAt,
     String byUid = '',
     String byName = '',
+    String governorateId = '',
+    String governorateName = '',
+    ProjectAccess? access,
   }) async {
+    if (access != null) {
+      if (!access.isResolved || !access.scope.isValid) {
+        throw const EquipmentServiceException('تعذر التحقق من نطاق المحافظة');
+      }
+      if (project != null && !access.allows(project.id)) {
+        throw const EquipmentServiceException('المشروع خارج نطاق المحافظة أو غير مسند إليك');
+      }
+      governorateId = access.scope.governorateId;
+      governorateName = access.scope.governorateName;
+    }
     if (input.code.trim().isEmpty) {
       throw const EquipmentServiceException('كود المعدة مطلوب');
     }
@@ -462,7 +553,10 @@ class EquipmentService {
       throw const EquipmentServiceException('نوع المعدة مطلوب');
     }
 
-    final String? duplicate = await findEquipmentIdByCode(input.code);
+    final String? duplicate = await findEquipmentIdByCode(
+      input.code,
+      access: access,
+    );
     if (duplicate != null) {
       throw const EquipmentServiceException(
         'هذا الرقم الإداري موجود مسبقًا. ابحث عن المعدة وعدّل '
@@ -497,6 +591,10 @@ class EquipmentService {
         'currentProjectId': project?.id ?? '',
         'currentProjectCode': project?.code ?? '',
         'currentProjectName': project?.name ?? '',
+        if (governorateId.trim().isNotEmpty) ...<String, dynamic>{
+          'governorateId': governorateId.trim(),
+          'governorateName': governorateName.trim(),
+        },
       });
 
     batch.set(ref, payload);
@@ -545,12 +643,18 @@ class EquipmentService {
   }) async {
     final WriteBatch batch = _firestore.batch();
 
-    // إغلاق الربط المفتوح السابق إن وُجد.
-    final QuerySnapshot<Map<String, dynamic>> previous = await _assignments
-        .where('equipmentId', isEqualTo: equipment.id)
-        .get();
-    for (final doc in previous.docs) {
-      if (doc.data()['toDate'] == null) {
+    // إغلاق الربط المفتوح السابق داخل المشروع الحالي فقط؛ تقييد
+    // الاستعلام بـ projectId مطلوب أيضًا لقواعد Firestore.
+    final QuerySnapshot<Map<String, dynamic>>? previous =
+        equipment.projectId.trim().isEmpty
+            ? null
+            : await _assignments
+                .where('projectId', isEqualTo: equipment.projectId)
+                .get();
+    for (final doc in previous?.docs ??
+        <QueryDocumentSnapshot<Map<String, dynamic>> >[]) {
+      if (doc.data()['equipmentId']?.toString() == equipment.id &&
+          doc.data()['toDate'] == null) {
         batch.update(doc.reference, <String, dynamic>{
           'toDate': Timestamp.fromDate(date),
           'updatedAt': FieldValue.serverTimestamp(),
@@ -590,11 +694,16 @@ class EquipmentService {
   }) async {
     final WriteBatch batch = _firestore.batch();
 
-    final QuerySnapshot<Map<String, dynamic>> previous = await _assignments
-        .where('equipmentId', isEqualTo: equipment.id)
-        .get();
-    for (final doc in previous.docs) {
-      if (doc.data()['toDate'] == null) {
+    final QuerySnapshot<Map<String, dynamic>>? previous =
+        equipment.projectId.trim().isEmpty
+            ? null
+            : await _assignments
+                .where('projectId', isEqualTo: equipment.projectId)
+                .get();
+    for (final doc in previous?.docs ??
+        <QueryDocumentSnapshot<Map<String, dynamic>> >[]) {
+      if (doc.data()['equipmentId']?.toString() == equipment.id &&
+          doc.data()['toDate'] == null) {
         batch.update(doc.reference, <String, dynamic>{
           'toDate': Timestamp.fromDate(date),
           'updatedAt': FieldValue.serverTimestamp(),

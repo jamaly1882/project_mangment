@@ -1,7 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_widgets.dart';
 import 'daily_report_form_page.dart';
@@ -63,75 +63,43 @@ class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
   }
 
   Future<List<_ReportProject>> _load() async {
-    final db = FirebaseFirestore.instance;
-    final ids = widget.projectIds
+    final FirebaseFirestore db = FirebaseFirestore.instance;
+    final Set<String> requested = widget.projectIds
         .map((id) => id.trim())
         .where((id) => id.isNotEmpty)
         .toSet();
-
-    // المشرف الرئيسي: كل المشاريع، لأن حسابه غير مرتبط بإسنادات البنود.
-    if (widget.allProjects && ids.isEmpty) {
-      final snapshot = await db.collection('projects').get();
-      final all = <_ReportProject>[];
-      for (final doc in snapshot.docs) {
-        final data = doc.data();
-        all.add(_ReportProject(
-          id: doc.id,
-          name: _name(data),
-          code: (data['code'] ?? '').toString().trim(),
-          district: (data['districtName'] ?? '').toString().trim(),
-          governorate: (data['governorateName'] ?? '').toString().trim(),
-        ));
-      }
-      all.sort((a, b) => a.name.compareTo(b.name));
-      return all;
+    final ProjectAccess access = await ProjectAccess.resolve(
+      userProjectIds: requested.toList(growable: false),
+    );
+    if (!access.isResolved || !access.scope.isValid) {
+      throw StateError('تعذر التحقق من نطاق المحافظة والمشاريع.');
+    }
+    if (widget.allProjects && !access.unrestricted) {
+      throw StateError('عرض كل المشاريع متاح للمشرف العام فقط.');
+    }
+    if (!access.unrestricted && !access.projectIds.containsAll(requested)) {
+      throw StateError('أحد المشاريع المطلوبة خارج نطاق المحافظة أو الإسناد.');
     }
 
-    // حسابات المشرفين: نستخرج المشاريع من إسنادات البنود إن لم تُمرَّر.
-    if (ids.isEmpty) {
-      final uid = FirebaseAuth.instance.currentUser?.uid;
-      if (uid == null) return const <_ReportProject>[];
-      for (final collection in const <String>[
-        'item_supervisors',
-        'item_drivers',
-      ]) {
-        final field = collection == 'item_supervisors' ? 'supervisorId' : 'driverId';
-        try {
-          final snapshot = await db
-              .collection(collection)
-              .where(field, isEqualTo: uid)
-              .get();
-          ids.addAll(snapshot.docs
-              .map((d) => d.data())
-              .where((d) => d['active'] != false)
-              .map((d) => (d['projectId'] ?? '').toString().trim())
-              .where((id) => id.isNotEmpty));
-        } catch (_) {
-          // تجاهل: بعض الحسابات لا تملك إسنادات في هذا السجل.
-        }
-      }
-    }
-
-    if (ids.isEmpty) return const <_ReportProject>[];
-
-    final projects = <_ReportProject>[];
-    for (final id in ids) {
-      try {
-        final doc = await db.collection('projects').doc(id).get();
-        if (!doc.exists) continue;
-        final data = doc.data() ?? <String, dynamic>{};
-        projects.add(_ReportProject(
-          id: doc.id,
-          name: _name(data),
-          code: (data['code'] ?? '').toString().trim(),
-          district: (data['districtName'] ?? '').toString().trim(),
-          governorate: (data['governorateName'] ?? '').toString().trim(),
-        ));
-      } catch (_) {
-        // مشروع محذوف أو غير متاح.
-      }
-    }
-    projects.sort((a, b) => a.name.compareTo(b.name));
+    final List<QueryDocumentSnapshot<Map<String, dynamic>>> documents =
+        await access.projectsStream(db.collection('projects')).first;
+    final List<_ReportProject> projects = documents
+        .where((doc) => access.unrestricted
+            ? requested.isEmpty || requested.contains(doc.id)
+            : access.allows(doc.id) &&
+                (requested.isEmpty || requested.contains(doc.id)))
+        .map((doc) {
+          final Map<String, dynamic> data = doc.data();
+          return _ReportProject(
+            id: doc.id,
+            name: _name(data),
+            code: (data['code'] ?? '').toString().trim(),
+            district: (data['districtName'] ?? '').toString().trim(),
+            governorate: (data['governorateName'] ?? '').toString().trim(),
+          );
+        })
+        .toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
     return projects;
   }
 

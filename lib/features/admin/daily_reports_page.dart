@@ -1,7 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/admin_daily_summary.dart';
@@ -185,24 +185,30 @@ class _SupervisorLiveCosts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ids = projectIds.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet();
-    if (ids.isNotEmpty) return _buildProjects(ids);
-
-    // قد تكون البنود مسندة للمشرف دون ربط المشاريع في حسابه.
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return const Text('يجب تسجيل الدخول لعرض التكاليف.');
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance.collection('item_supervisors')
-          .where('supervisorId', isEqualTo: uid).snapshots(),
+    return FutureBuilder<ProjectAccess>(
+      future: ProjectAccess.resolve(userProjectIds: projectIds),
       builder: (context, snapshot) {
-        if (snapshot.hasError) return const Text('تعذر تحميل المشاريع المسندة.');
-        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-        final assignedIds = snapshot.data!.docs
-            .map((doc) => doc.data())
-            .where((data) => data['active'] != false)
-            .map((data) => (data['projectId'] ?? '').toString().trim())
-            .where((id) => id.isNotEmpty).toSet();
-        return _buildProjects(assignedIds);
+        if (snapshot.hasError) {
+          return const Text('تعذر التحقق من المشاريع المسندة.');
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final access = snapshot.data!;
+        if (!access.isResolved || !access.scope.isValid) {
+          return const Text('تعذر التحقق من نطاق المحافظة والإسناد.');
+        }
+        final requested = projectIds
+            .map((id) => id.trim())
+            .where((id) => id.isNotEmpty)
+            .toSet();
+        if (!access.unrestricted && !access.projectIds.containsAll(requested)) {
+          return const Text('أحد المشاريع خارج نطاق المحافظة أو الإسناد.');
+        }
+        final ids = requested.isNotEmpty
+            ? requested
+            : (access.unrestricted ? const <String>{} : access.projectIds);
+        return _buildProjects(ids);
       },
     );
   }
@@ -352,17 +358,21 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   _ReportRange _range = _ReportRange.today;
   String _projectFilter = 'all';
+  late final Future<ProjectAccess> _accessFuture;
   late Future<_SpentSnapshot> _future;
-  late final Stream<QuerySnapshot<Map<String, dynamic>>> _itemsStream;
-  late final Stream<QuerySnapshot<Map<String, dynamic>>> _changesStream;
+  late final Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+      _itemsStream;
+  late final Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+      _changesStream;
 
   @override
   void initState() {
     super.initState();
     if (widget.initialAllPeriods) _range = _ReportRange.all;
+    _accessFuture = ProjectAccess.resolve(userProjectIds: widget.projectIds);
+    _itemsStream = _scopedStream('items');
+    _changesStream = _scopedStream('item_cost_changes');
     _future = _load();
-    _itemsStream = _firestore.collection('items').snapshots();
-    _changesStream = _firestore.collection('item_cost_changes').snapshots();
   }
 
   void _reload() {
@@ -371,23 +381,76 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
     });
   }
 
+  Set<String>? _authorizedProjectIds(ProjectAccess access) {
+    if (!access.isResolved || !access.scope.isValid) {
+      throw StateError('تعذر التحقق من نطاق المحافظة والتعيين.');
+    }
+    final requested = widget.projectIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (!access.unrestricted && !access.projectIds.containsAll(requested)) {
+      throw StateError('أحد المشاريع خارج نطاق المحافظة أو الإسناد.');
+    }
+    if (requested.isNotEmpty) return requested;
+    return access.unrestricted ? null : access.projectIds;
+  }
+
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> _withinProjectScope(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> documents,
+    Set<String>? projectIds,
+  ) {
+    if (projectIds == null) return documents;
+    return documents.where((doc) {
+      final id = (doc.data()['projectId'] ?? '').toString().trim();
+      return id.isNotEmpty && projectIds.contains(id);
+    }).toList(growable: false);
+  }
+
+  Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _scopedStream(
+    String collection,
+  ) {
+    return Stream<ProjectAccess>.fromFuture(_accessFuture).asyncExpand((access) {
+      try {
+        final projectIds = _authorizedProjectIds(access);
+        return access.recordsStream(_firestore.collection(collection)).map(
+              (documents) => _withinProjectScope(documents, projectIds),
+            );
+      } catch (error, stackTrace) {
+        return Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>.error(
+          error,
+          stackTrace,
+        );
+      }
+    });
+  }
+
   Future<_SpentSnapshot> _load() async {
-    final results = await Future.wait<QuerySnapshot<Map<String, dynamic>>>([
-      _firestore.collection('projects').get(),
-      _firestore.collection('items').get(),
-      _firestore.collection('project_overhead_costs').get(),
-      _firestore.collection('vouchers').get(),
-      _firestore.collection('diesel_consumption_logs').get(),
-      _firestore.collection('maintenance_logs').get(),
-    ]);
+    final access = await _accessFuture;
+    final projectIds = _authorizedProjectIds(access);
+    final projectDocs = await access
+        .projectsStream(_firestore.collection('projects'))
+        .first;
+    final results = await Future.wait<
+        List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+      <Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>>>[
+        access.recordsOnce(_firestore.collection('items')),
+        access.recordsOnce(_firestore.collection('project_overhead_costs')),
+        access.recordsOnce(_firestore.collection('vouchers')),
+        access.recordsOnce(_firestore.collection('diesel_consumption_logs')),
+        access.recordsOnce(_firestore.collection('maintenance_logs')),
+      ],
+    );
 
     return _SpentSnapshot(
-      projects: results[0].docs,
-      items: results[1].docs,
-      overheads: results[2].docs,
-      vouchers: results[3].docs,
-      dieselLogs: results[4].docs,
-      maintenanceLogs: results[5].docs,
+      projects: projectIds == null
+          ? projectDocs
+          : projectDocs.where((doc) => projectIds.contains(doc.id)).toList(),
+      items: _withinProjectScope(results[0], projectIds),
+      overheads: _withinProjectScope(results[1], projectIds),
+      vouchers: _withinProjectScope(results[2], projectIds),
+      dieselLogs: _withinProjectScope(results[3], projectIds),
+      maintenanceLogs: _withinProjectScope(results[4], projectIds),
     );
   }
 
@@ -408,13 +471,13 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
           onPressed: _reload,
         ),
       ],
-      child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      child: StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
         stream: _itemsStream,
         builder: (context, itemsSnapshot) {
           if (itemsSnapshot.hasError) {
             return AppError(message: 'تعذر تحميل تكاليف البنود: ${itemsSnapshot.error}', onRetry: _reload);
           }
-          return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          return StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
             stream: _changesStream,
             builder: (context, changesSnapshot) {
               if (changesSnapshot.hasError) {
@@ -462,7 +525,7 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
 
           for (final p in filteredProjects) {
             final pid = p.id;
-            final pItems = (itemsSnapshot.data?.docs ?? data.items)
+            final pItems = (itemsSnapshot.data ?? data.items)
                 .where((d) => _text(d.data()['projectId']) == pid)
                 .toList();
 
@@ -485,7 +548,7 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
 
             double supervisorPeriod = 0;
             double pricePeriod = 0;
-            for (final change in changesSnapshot.data!.docs) {
+            for (final change in changesSnapshot.data!) {
               final m = change.data();
               if (_text(m['projectId']) != pid ||
                   !_inRange(m['createdAt'], start)) continue;
@@ -901,12 +964,14 @@ class _ProjectProgressReportPageState extends State<ProjectProgressReportPage> {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   _ReportRange _range = _ReportRange.today;
   String _projectFilter = 'all';
+  late final Future<ProjectAccess> _accessFuture;
   late Future<_ProgressSnapshot> _future;
 
   @override
   void initState() {
     super.initState();
     if (widget.initialAllPeriods) _range = _ReportRange.all;
+    _accessFuture = ProjectAccess.resolve(userProjectIds: widget.projectIds);
     _future = _load();
   }
 
@@ -917,15 +982,43 @@ class _ProjectProgressReportPageState extends State<ProjectProgressReportPage> {
   }
 
   Future<_ProgressSnapshot> _load() async {
-    final results = await Future.wait<QuerySnapshot<Map<String, dynamic>>>([
-      _firestore.collection('projects').get(),
-      _firestore.collection('items').get(),
-      _firestore.collection('item_executions').get(),
-    ]);
+    final access = await _accessFuture;
+    if (!access.isResolved || !access.scope.isValid) {
+      throw StateError('تعذر التحقق من نطاق المحافظة والتعيين.');
+    }
+    final requested = widget.projectIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (!access.unrestricted && !access.projectIds.containsAll(requested)) {
+      throw StateError('أحد المشاريع خارج نطاق المحافظة أو الإسناد.');
+    }
+    final Set<String>? allowed = requested.isNotEmpty
+        ? requested
+        : (access.unrestricted ? null : access.projectIds);
+    final projects = await access
+        .projectsStream(_firestore.collection('projects'))
+        .first;
+    final results = await Future.wait<
+        List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+      <Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>>>[
+        access.recordsOnce(_firestore.collection('items')),
+        access.recordsOnce(_firestore.collection('item_executions')),
+      ],
+    );
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> scopedRecords(int i) =>
+        allowed == null
+            ? results[i]
+            : results[i]
+                .where((doc) =>
+                    allowed.contains((doc.data()['projectId'] ?? '').toString()))
+                .toList(growable: false);
     return _ProgressSnapshot(
-      projects: results[0].docs,
-      items: results[1].docs,
-      executions: results[2].docs,
+      projects: allowed == null
+          ? projects
+          : projects.where((doc) => allowed.contains(doc.id)).toList(),
+      items: scopedRecords(0),
+      executions: scopedRecords(1),
     );
   }
 
