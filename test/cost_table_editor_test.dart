@@ -138,6 +138,66 @@ void main() {
       expect(controller.total, 0);
     });
 
+    testWidgets('المادة المخصصة تقبل اسمًا ووحدة وسعرًا بلا كتالوج',
+        (tester) async {
+      final schema = CostLineSchema.of(CostLineKind.rawMaterial);
+      final controller = CostLinesEditorController(schema);
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: CostTableEditor(
+              schema: schema,
+              controller: controller,
+              priceEditable: true,
+              analysisRows: const [],
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      final addButton = find.text('إضافة مادة أولية مخصصة');
+      await tester.ensureVisible(addButton);
+      await tester.tap(addButton);
+      await tester.pumpAndSettle();
+
+      final nameController = controller.textController(0, 'materialName');
+      final nameField = find.byWidgetPredicate(
+        (widget) => widget is TextField && widget.controller == nameController,
+      );
+      await tester.enterText(nameField, 'ر');
+      await tester.pumpAndSettle();
+      expect(controller.textOf(0, 'unit'), isEmpty);
+
+      await tester.enterText(nameField, 'رمل ناعم');
+      await tester.pumpAndSettle();
+      expect(controller.textOf(0, 'unit'), 'م³');
+      expect(find.text('م³'), findsOneWidget);
+
+      final priceController = controller.numberController(0, 'unitPrice');
+      final quantityController = controller.numberController(0, 'quantity');
+      await tester.enterText(
+        find.byWidgetPredicate(
+          (widget) => widget is TextField && widget.controller == priceController,
+        ),
+        '1500',
+      );
+      await tester.enterText(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is TextField && widget.controller == quantityController,
+        ),
+        '2',
+      );
+      await tester.pumpAndSettle();
+
+      final lines = CostLines({CostLineKind.rawMaterial: controller.lines});
+      expect(lines.validate(), isEmpty);
+      expect(lines.totalOf(CostLineKind.rawMaterial), 3000);
+    });
+
     testWidgets('المشرف يرى فقط أسطر البند المختارة والمخصصة', (tester) async {
       final schema = CostLineSchema.of(CostLineKind.rawMaterial);
       final controller = CostLinesEditorController(schema);
