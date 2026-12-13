@@ -6,7 +6,6 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../../core/services/item_approvals.dart';
-import '../../core/services/need_requests_service.dart';
 import '../accounting/project_planning_budget_page.dart';
 import '../project_manager/items_page.dart';
 import 'approvals_page.dart';
@@ -342,22 +341,6 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    // إشعار طلبات الاحتياج الناتجة عن تجاوز التكاليف:
-                    // يصل الطلب هنا فور محاولة المشرف حفظ تكاليف فوق
-                    // المخططة، ويُتابَع قراره من «تجاوزت التكاليف».
-                    _CostOverrunNeedTile(
-                      projectIds: widget.projectIds,
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => ApprovalsPage(
-                            kind: ApprovalKind.costOverrun,
-                            projectIds: widget.projectIds,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
                     _NonMatchingTile(
                       projectIds: widget.projectIds,
                       onTap: () => Navigator.push(
@@ -573,90 +556,6 @@ class _ApprovalTile extends StatelessWidget {
           Text(
             'طلبات بانتظار قرارك',
             style: AppTextStyles.small,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// إشعار «طلبات الاحتياج» الناتجة عن تجاوز التكاليف.
-///
-/// يظهر للمدير بمجرد أن يحاول مشرف حفظ تكاليف تتجاوز المخططة، فيرى العدد
-/// بشارة حمراء ويُفتح على صفحة قرارات «تجاوزت التكاليف».
-class _CostOverrunNeedTile extends StatelessWidget {
-  const _CostOverrunNeedTile({
-    required this.projectIds,
-    required this.onTap,
-  });
-
-  final List<String> projectIds;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return AppCard(
-      onTap: onTap,
-      child: Row(
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: AppColors.warning.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(
-              Icons.assignment_outlined,
-              color: AppColors.warning,
-            ),
-          ),
-          AppSpacing.horizontalMd,
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'طلبات الاحتياج (تجاوز التكاليف)',
-                  style: AppTextStyles.body.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'تجاوزات أوقف عندها النظام حفظ تكاليف المشرفين وتنتظر قرارك',
-                  style: AppTextStyles.small,
-                ),
-              ],
-            ),
-          ),
-          StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: FirebaseFirestore.instance
-                .collection('need_requests')
-                .snapshots(),
-            builder: (context, snapshot) {
-              final count = (snapshot.data?.docs ?? const []).where((doc) {
-                final d = doc.data();
-                if (!NeedRequestStatus.isWaitingForCostManager(
-                  (d['status'] ?? '').toString().trim(),
-                )) {
-                  return false;
-                }
-                if (projectIds.isEmpty) return true;
-                return projectIds.contains(
-                  (d['projectId'] ?? '').toString(),
-                );
-              }).length;
-
-              if (count == 0) {
-                return const Icon(
-                  Icons.arrow_back_ios_new,
-                  size: 16,
-                  color: AppColors.textSecondary,
-                );
-              }
-              return AppStatusBadge(text: '$count', color: AppColors.warning);
-            },
           ),
         ],
       ),

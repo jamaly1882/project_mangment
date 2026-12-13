@@ -722,8 +722,9 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
 
   /// يوضح للمشرف أن تكاليفه تجاوزت المخططة، ويرسل طلب التجاوز.
   ///
-  /// لا تُحفظ أي تكلفة قبل الموافقة، ويظهر الطلب في أيقونة
-  /// «تجاوزت التكاليف» بلوحة مدير التكلفة والإنتاج.
+  /// لا تُحفظ أي تكلفة قبل الموافقة، ويظهر طلب الموافقة في أيقونة
+  /// «تجاوزت التكاليف» بلوحة مدير التكلفة والإنتاج، بينما ينشئ المشرف
+  /// طلب الاحتياج بنفسه من أيقونة «طلب احتياج».
   Future<void> _showCostOverrunDialog({required CostOverrunPlan plan}) async {
     final user = _auth.currentUser;
     if (user == null) {
@@ -931,8 +932,6 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
 
     final item = _itemData ?? const <String, dynamic>{};
 
-    String? needRequestId;
-
     try {
       await ItemApprovals.request(
         itemId: widget.itemId,
@@ -967,35 +966,6 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
       return;
     }
 
-    // ==========================================================
-    // طلب الاحتياج: يصل إشعاره إلى مدير التكلفة والإنتاج في أيقونة
-    // «تجاوزت التكاليف»، ويظهر للمشرف في أيقونة «طلب الاحتياج».
-    // ==========================================================
-    // فشل إنشائه لا يُلغي طلب الموافقة المرسل أصلًا، لكنه يُخبر المشرف
-    // صراحةً حتى لا يظن أن الطلب لم يصل.
-    try {
-      needRequestId = await NeedRequestsService.createCostOverrun(
-        projectId: widget.projectId,
-        projectCode: _stringValue(item['projectCode']),
-        projectName: _stringValue(item['projectName'], fallback: widget.projectId),
-        itemId: widget.itemId,
-        itemName: _itemName(item),
-        plannedCost: plan.plannedCost,
-        actualCost: plan.actualCost,
-        enteredCost: plan.plannedCost + input.extra,
-        requestedExcess: input.extra,
-        unit: _stringValue(item['unit']),
-        categoryKey: _stringValue(item['categoryKey']),
-        categoryLabel: _stringValue(item['categoryLabel']),
-        note: input.note.isEmpty
-            ? 'تجاوزت التكاليف الفعلية التكلفة المخططة للبند'
-            : input.note,
-        createdBy: user.uid,
-      );
-    } catch (e) {
-      debugPrint('تعذر إنشاء طلب احتياج التجاوز: $e');
-    }
-
     if (!mounted) return;
 
     // إعادة قراءة الطلب المعلّق ليظهر شريط «قيد المراجعة» فورًا
@@ -1018,8 +988,8 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
       context,
       'تم إيقاف الحفظ وإرسال طلب تجاوز التكاليف '
       '${ProjectCosts.formatMoney(input.extra)} إلى مدير التكلفة والإنتاج. '
-      '${needRequestId != null ? 'وأُنشئ طلب احتياج في صفحتك لمتابعة الحالة. ' : ''}'
-      'لن تُحفظ التكاليف حتى تتم الموافقة.',
+      'لن تُحفظ التكاليف حتى تتم الموافقة. ويمكنك من أيقونة '
+      '«طلب احتياج» إنشاء طلب للمشتريات.',
     );
   }
 
@@ -3050,11 +3020,12 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
                   AppSpacing.verticalXs,
                   Text(
                     pending
-                        ? 'طلب تجاوز التكاليف قيد مراجعة مدير التكلفة '
-                            'والإنتاج؛ لا يمكن حفظ التكاليف حتى تتم الموافقة.'
-                        : 'عند محاولة الحفظ سيُرسل طلب تجاوز التكاليف إلى '
-                            'مدير التكلفة والإنتاج، ولن تُحفظ التكاليف '
-                            'حتى يوافق.',
+                        ? 'طلب التجاوز قيد مراجعة مدير التكلفة والإنتاج؛ لا يمكن '
+                            'حفظ التكاليف حتى يوافق. وأنشئ طلب احتياج من '
+                            'أيقونة «طلب احتياج» ليُفتح باب التوريد.'
+                        : 'عند الحفظ سيُرسل طلب تجاوز إلى مدير التكلفة والإنتاج، '
+                            'ولن تُحفظ التكاليف حتى يوافق. ويمكنك إنشاء طلب '
+                            'احتياج من أيقونة «طلب احتياج».',
                     style: AppTextStyles.small,
                   ),
                 ],
