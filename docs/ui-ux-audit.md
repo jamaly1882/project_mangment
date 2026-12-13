@@ -233,3 +233,57 @@
 - `test/admin_reports_hub_test.dart` (جديد، 4 حالات): محتوى صفحة التقارير، ذكر التاريخ في اليومي، غيابه في التراكمي، وتمييز النطاقين.
 - `test/report_choices_test.dart` لم يتأثر لأن `daily_reports_page.dart` لم تُعدَّل.
 - لم يُشغَّل `flutter analyze` ولا الاختبارات لغياب SDK.
+
+---
+
+## بوابة «تجاوزت التكاليف» (التكلفة والإنتاج)
+
+### المشكلة
+
+كان المشرف يحفظ التكاليف الفعلية للبند مهما بلغت، فلا معنى عمليًا للحد الذي يضعه مدير التكلفة والإنتاج. المطلوب أن يتوقف النظام عند التجاوز، ويذهب الطلب إلى المدير.
+
+### المسار
+
+```
+مشرف المشروع: صفحة البند → «حفظ التكاليف الفعلية»
+        ├─ الفعلي ≤ المخطط ...................... يُحفظ كما هو
+        ├─ الفعلي > السقف المسموح .............. لا يُحفظ شيء
+        │      → نافذة «تجاوزت التكاليف المخططة» (المبلغ المقترح + السبب)
+        │      → ItemApprovals.request(kind: cost_overrun)
+        │      → شريط دائم: «الطلب قيد مراجعة مدير التكلفة والإنتاج»
+        │
+مدير التكلفة والإنتاج: لوحة التكلفة والإنتاج → أيقونة «تجاوزت التكاليف»
+        → ApprovalsPage(kind: cost_overrun)
+        → موافقة بمبلغ ≤ 20% من المخططة (أو رفض)
+        → نسخ costOverrunApproved / costOverrunPercent إلى items/{itemId}
+        │
+مشرف المشروع: يعيد الحفظ — السقف صار المخططة × (1 + النسبة) → يُحفظ
+```
+
+### قرارات التصميم
+
+- **`ApprovalKind.costOverrun`** بنفس دورة حياة `ApprovalStatus` وحقول الكمية الإضافية، لا مسار موازٍ.
+- **`maxCostOverrunPercent = 20`**: نفس سقف الكمية الإضافية، حفاظًا على قاعدة واحدة في التطبيق.
+- **لا بوابة بلا مخططة**: إن كان `totalCost` صفرًا فلا حدّ مرجعي؛ لا يُوقف المشرف بلا سقف يقارن به (`CostOverrunPlan.of` يعيد `allowedCost = ∞`).
+- **الحساب من الأسعار المنعكسة**: `enteredCost` يُحسب بـ `CostPrices.mirrorPlannedPrices` تمامًا كما تفعل المعاملة، لا من الإدخال الخام؛ وإلا اختلف المعروض عن المحفوظ.
+- **قراءة حديثة قبل كل حفظ**: المدير قد يوافق ثم يحفظ المشرف من شاشة مفتوحة؛ لذلك تُقرأ وثيقة البند قبل القرار، ويُعاد ضبط `_pendingCost` بعد الإرسال.
+- **الموافقة تُكتب في مكانين**: دفعة واحدة (`batch`) — الطلب بحالة `approved` + حقول السقف في وثيقة البند. لا يوجد استعلام مركّب (فقط `itemId`)، فلا حاجة لفهرس.
+- **النسبة مقيّدة مرتين**: عند الطلب (`requestedPercent`) وعند الموافقة (`clamp(0, 20)`)، فلا يمكن تجاوز السقف حتى ببيانات قديمة أو تلاعب في الواجهة.
+- **إخفاء التكرار**: وجود طلب معلّق يمنع فتح نافذة طلب جديد، ويُعرض شريط تحذيري بدلًا منه.
+
+### الملفات
+
+| الملف | التغيير |
+|---|---|
+| `lib/core/services/item_approvals.dart` | `ApprovalKind.costOverrun`، `maxCostOverrunPercent`، `CostOverrunPlan`، `CostOverrunAllowance`، حقول مالية في `request()`/`ItemApproval`، و`approveCostOverrun()` |
+| `lib/features/assignment/assignment_details_page.dart` | بوابة في `_saveActualCosts` قبل المعاملة، نافذة `_showCostOverrunDialog`، شريط `_buildCostOverrunStatus`، حقل `_pendingCost` |
+| `lib/features/quality/approvals_page.dart` | فرع ثالث للنوع: العنوان، الأيقونة، بطاقة التكاليف، و`_approveCost` |
+| `lib/features/quality/quality_cost_dashboard_page.dart` | أيقونة «تجاوزت التكاليف» بجانب الكميات الإضافية وتمديد الوقت |
+| `test/item_approvals_test.dart` | 20 حالة لـ `CostOverrunPlan` و`CostOverrunAllowance` |
+
+### التحقق وحدوده
+
+- tree-sitter: 0 أخطاء في الملفات الخمسة.
+- فحص منطق الخطط بمحاكاة بايثون مطابقة (7 حالات)، ثم ترجمتها إلى اختبارات Dart.
+- فحص أسماء الحقول: القراءة في `CostOverrunAllowance` تطابق الكتابة في `approveCostOverrun` (`costOverrunApproved` / `costOverrunPercent`).
+- لم يُشغَّل `flutter analyze` ولا الاختبارات لغياب SDK.

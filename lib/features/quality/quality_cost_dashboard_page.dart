@@ -319,6 +319,25 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                             ),
                           ),
                         ),
+                        _ApprovalTile(
+                          title: 'تجاوزت التكاليف',
+                          icon: Icons.trending_up,
+                          color: AppColors.danger,
+                          stream: ItemApprovals.stream(
+                            kind: ApprovalKind.costOverrun,
+                            status: ApprovalStatus.pending,
+                          ),
+                          projectIds: widget.projectIds,
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ApprovalsPage(
+                                kind: ApprovalKind.costOverrun,
+                                projectIds: widget.projectIds,
+                              ),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 8),

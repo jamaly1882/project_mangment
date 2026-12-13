@@ -8,11 +8,13 @@ import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
 
 // =============================================================
-// طلبات البنود: الكميات الإضافية وتمديد الوقت
+// طلبات البنود: الكميات الإضافية وتمديد الوقت وتجاوز التكاليف
 // =============================================================
 // مدير التكلفة والإنتاج يوافق أو يرفض:
 //   • كمية إضافية: بحد أقصى 20% من الكمية التعاقدية.
 //   • تمديد وقت: عدد أيام يُضاف إلى تاريخ انتهاء البند.
+//   • تجاوز تكاليف: رفع سقف التكلفة الفعلية إلى المخططة × (1 + النسبة)،
+//     بحد أقصى 20% من المخططة.
 //
 // الموافقة تُنسخ إلى وثيقة البند (items/{itemId}) ليقرأها المشرف
 // في صفحته مباشرة دون استعلام إضافي.
@@ -40,7 +42,15 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
 
   bool get _isExtra => widget.kind == ApprovalKind.extraQuantity;
 
-  String get _title => _isExtra ? 'الكميات الإضافية' : 'تمديد الوقت';
+  bool get _isCost => widget.kind == ApprovalKind.costOverrun;
+
+  String get _title => _isExtra
+      ? 'الكميات الإضافية'
+      : (_isCost ? 'تجاوزت التكاليف' : 'تمديد الوقت');
+
+  IconData get _icon => _isExtra
+      ? Icons.add_chart_outlined
+      : (_isCost ? Icons.trending_up : Icons.more_time_outlined);
 
   @override
   Widget build(BuildContext context) {
@@ -61,11 +71,14 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
                   ? 'طلبات تجاوز الكمية التعاقدية. الموافقة تسمح للمشرف '
                       'بإدخال كمية إضافية بحد أقصى '
                       '${maxExtraQuantityPercent.toStringAsFixed(0)}% من التعاقدية.'
-                  : 'طلبات تمديد زمن البند بعد انتهاء مدة العقد. '
-                      'الموافقة تفتح لواجهة المشرف إدخال الكميات لمدة محددة.',
-              icon: _isExtra
-                  ? Icons.add_chart_outlined
-                  : Icons.more_time_outlined,
+                  : _isCost
+                      ? 'طلبات تكاليف فعلية تجاوزت التكلفة المخططة للبند. '
+                          'الموافقة ترفع السقف المسموح للمشرف '
+                          'بحد أقصى ${maxCostOverrunPercent.toStringAsFixed(0)}% '
+                          'من المخططة.'
+                      : 'طلبات تمديد زمن البند بعد انتهاء مدة العقد. '
+                          'الموافقة تفتح لواجهة المشرف إدخال الكميات لمدة محددة.',
+              icon: _icon,
             ),
             AppSpacing.verticalLg,
             Expanded(
@@ -96,9 +109,7 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
                   if (approvals.isEmpty) {
                     return AppEmpty(
                       message: 'لا توجد طلبات $_title حتى الآن.',
-                      icon: _isExtra
-                          ? Icons.add_chart_outlined
-                          : Icons.more_time_outlined,
+                      icon: _icon,
                     );
                   }
 
@@ -130,12 +141,7 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
         children: [
           Row(
             children: [
-              Icon(
-                _isExtra
-                    ? Icons.add_chart_outlined
-                    : Icons.more_time_outlined,
-                color: statusColor,
-              ),
+              Icon(_icon, color: statusColor),
               AppSpacing.horizontalSm,
               Expanded(
                 child: Text(
@@ -154,54 +160,94 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
             Text(approval.typeName, style: AppTextStyles.bodySecondary),
           ],
           const Divider(height: 20),
-          AppInfoRow(
-            label: 'الكمية التعاقدية',
-            value: '${ProjectCosts.formatNumber(approval.contractQuantity)} '
-                '${approval.unit}',
-            icon: Icons.assignment_outlined,
-          ),
-          AppSpacing.verticalXs,
-          AppInfoRow(
-            label: 'الكمية المنفذة عند الطلب',
-            value: '${ProjectCosts.formatNumber(approval.executedQuantity)} '
-                '${approval.unit}',
-            icon: Icons.done_all,
-          ),
-          if (_isExtra) ...[
-            AppSpacing.verticalXs,
+          if (_isCost) ...<Widget>[
             AppInfoRow(
-              label: 'الكمية الإضافية المطلوبة',
-              value: '+${ProjectCosts.formatNumber(approval.effectiveQuantity)} '
-                  '${approval.unit} '
-                  '(${ProjectCosts.formatNumber(approval.effectivePercent)}%)',
-              icon: Icons.add_chart,
+              label: 'التكلفة المخططة (حد مدير التكلفة)',
+              value: ProjectCosts.formatMoney(approval.plannedCost),
+              icon: Icons.assignment_outlined,
             ),
             AppSpacing.verticalXs,
             AppInfoRow(
-              label: 'أقصى كمية إضافية مسموحة',
+              label: 'التكاليف الفعلية المسجّلة',
+              value: ProjectCosts.formatMoney(approval.actualCost),
+              icon: Icons.done_all,
+            ),
+            AppSpacing.verticalXs,
+            AppInfoRow(
+              label: 'إجمالي التكاليف المطلوب اعتماده',
+              value: ProjectCosts.formatMoney(approval.enteredCost),
+              icon: Icons.trending_up,
+            ),
+            AppSpacing.verticalXs,
+            AppInfoRow(
+              label: 'مقدار التجاوز المطلوب',
               value:
-                  '${ProjectCosts.formatNumber(approval.contractQuantity * maxExtraQuantityPercent / 100)} '
-                  '${approval.unit}'
-                  ' (${ProjectCosts.formatNumber(maxExtraQuantityPercent)}%)',
+                  '${ProjectCosts.formatMoney(approval.excessCost)} '
+                  '(${ProjectCosts.formatNumber(
+                    approval.plannedCost > 0
+                        ? approval.excessCost / approval.plannedCost * 100
+                        : 0,
+                  )}%)',
+              icon: Icons.warning_amber_outlined,
+            ),
+            AppSpacing.verticalXs,
+            AppInfoRow(
+              label: 'أقصى تجاوز مسموح',
+              value: '${ProjectCosts.formatMoney(
+                approval.plannedCost * maxCostOverrunPercent / 100,
+              )} (${ProjectCosts.formatNumber(maxCostOverrunPercent)}%)',
               icon: Icons.speed_outlined,
             ),
-            AppSpacing.verticalXs,
+          ] else ...<Widget>[
             AppInfoRow(
-              label: 'إجمالي المنفذ بعد الموافقة',
-              value:
-                  '${ProjectCosts.formatNumber(approval.contractQuantity + approval.effectiveQuantity)} '
+              label: 'الكمية التعاقدية',
+              value: '${ProjectCosts.formatNumber(approval.contractQuantity)} '
                   '${approval.unit}',
-              icon: Icons.stacked_line_chart,
+              icon: Icons.assignment_outlined,
             ),
-          ] else ...[
             AppSpacing.verticalXs,
             AppInfoRow(
-              label: 'الأيام المعتمدة',
-              value: approval.approvedDays > 0
-                  ? '${ProjectCosts.formatNumber(approval.approvedDays)} يوم'
-                  : 'لم تُعتمد بعد',
-              icon: Icons.event_available_outlined,
+              label: 'الكمية المنفذة عند الطلب',
+              value: '${ProjectCosts.formatNumber(approval.executedQuantity)} '
+                  '${approval.unit}',
+              icon: Icons.done_all,
             ),
+            if (_isExtra) ...[
+              AppSpacing.verticalXs,
+              AppInfoRow(
+                label: 'الكمية الإضافية المطلوبة',
+                value: '+${ProjectCosts.formatNumber(approval.effectiveQuantity)} '
+                    '${approval.unit} '
+                    '(${ProjectCosts.formatNumber(approval.effectivePercent)}%)',
+                icon: Icons.add_chart,
+              ),
+              AppSpacing.verticalXs,
+              AppInfoRow(
+                label: 'أقصى كمية إضافية مسموحة',
+                value:
+                    '${ProjectCosts.formatNumber(approval.contractQuantity * maxExtraQuantityPercent / 100)} '
+                    '${approval.unit}'
+                    ' (${ProjectCosts.formatNumber(maxExtraQuantityPercent)}%)',
+                icon: Icons.speed_outlined,
+              ),
+              AppSpacing.verticalXs,
+              AppInfoRow(
+                label: 'إجمالي المنفذ بعد الموافقة',
+                value:
+                    '${ProjectCosts.formatNumber(approval.contractQuantity + approval.effectiveQuantity)} '
+                    '${approval.unit}',
+                icon: Icons.stacked_line_chart,
+              ),
+            ] else ...[
+              AppSpacing.verticalXs,
+              AppInfoRow(
+                label: 'الأيام المعتمدة',
+                value: approval.approvedDays > 0
+                    ? '${ProjectCosts.formatNumber(approval.approvedDays)} يوم'
+                    : 'لم تُعتمد بعد',
+                icon: Icons.event_available_outlined,
+              ),
+            ],
           ],
           if (approval.note.isNotEmpty) ...[
             AppSpacing.verticalXs,
@@ -218,7 +264,9 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
                   icon: Icons.check_circle_outline,
                   onPressed: () => _isExtra
                       ? _approveExtra(approval)
-                      : _approveTime(approval),
+                      : (_isCost
+                          ? _approveCost(approval)
+                          : _approveTime(approval)),
                 ),
                 AppOutlinedButton(
                   label: 'رفض',
@@ -283,6 +331,54 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
     } catch (e) {
       if (!mounted) return;
       AppWidgets.showError(context, 'تعذر اعتماد الكمية الإضافية:\n$e');
+    }
+  }
+
+  /// موافقة على تجاوز التكاليف: ترفع سقف الفعلية إلى المخططة × (1 + النسبة).
+  ///
+  /// يعتمد المبلغ المطلوب افتراضيًا، ويمكن للمدير تقليله (لا زيادته) بحد
+  /// أقصى [maxCostOverrunPercent] من التكلفة المخططة.
+  Future<void> _approveCost(ItemApproval approval) async {
+    final double planned = approval.plannedCost;
+    final double maxExcess = planned * maxCostOverrunPercent / 100;
+
+    final double initialExcess =
+        approval.excessCost > 0 ? approval.excessCost : maxExcess;
+
+    final amount = await _askNumber(
+      title: 'الموافقة على تجاوز التكاليف',
+      label: 'مبلغ التجاوز الموافق عليه (${ProjectCosts.currency})',
+      max: maxExcess <= 0 ? approval.excessCost : maxExcess,
+      initial: initialExcess,
+      hint: 'المطلوب ${ProjectCosts.formatMoney(approval.excessCost)}',
+    );
+
+    if (amount == null || amount <= 0) return;
+
+    final double percent =
+        planned > 0 ? (amount / planned * 100).clamp(0, maxCostOverrunPercent).toDouble() : 0;
+
+    final user = _auth.currentUser;
+
+    try {
+      await ItemApprovals.approveCostOverrun(
+        approval: approval,
+        percent: percent,
+        decidedBy: user?.uid ?? '',
+      );
+
+      if (!mounted) return;
+      AppWidgets.showSuccess(
+        context,
+        'تمت الموافقة: يرتفع السقف المسموح للبند إلى '
+        '${ProjectCosts.formatMoney(planned + amount)} '
+        '(${ProjectCosts.formatNumber(percent)}%)، '
+        'ويستطيع المشرف حفظ تكاليفه.',
+      );
+      setState(() {});
+    } catch (e) {
+      if (!mounted) return;
+      AppWidgets.showError(context, 'تعذر اعتماد تجاوز التكاليف:\n$e');
     }
   }
 

@@ -87,6 +87,9 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
   /// طلب كمية إضافية قيد مراجعة مدير التكلفة والإنتاج (إن وُجد).
   ItemApproval? _pendingExtra;
 
+  /// طلب تجاوز تكاليف قيد مراجعة مدير التكلفة والإنتاج (إن وُجد).
+  ItemApproval? _pendingCost;
+
   double? _defaultWorkingHours;
   double? _defaultFuelQuantity;
   double? _defaultOilQuantity;
@@ -386,10 +389,22 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
         debugPrint('تعذر تحميل حالة طلب الكمية الإضافية: $e');
       }
 
+      // وهل يوجد طلب تجاوز تكاليف قيد المراجعة؟
+      ItemApproval? pendingCost;
+      try {
+        pendingCost = await ItemApprovals.pendingFor(
+          itemId: widget.itemId,
+          kind: ApprovalKind.costOverrun,
+        );
+      } catch (e) {
+        debugPrint('تعذر تحميل حالة طلب تجاوز التكاليف: $e');
+      }
+
       if (!mounted) return;
       setState(() {
         _itemData = item;
         _pendingExtra = pendingExtra;
+        _pendingCost = pendingCost;
         _detailsData = detailsDoc.exists
             ? details
             : null;
@@ -437,6 +452,76 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
     if (user == null) {
       AppWidgets.showError(context, 'انتهت جلسة تسجيل الدخول؛ سجل الدخول مجددًا.');
       return;
+    }
+
+    // ==========================================================
+    // قبل الحفظ: هل تتجاوز التكاليف الفعلية المخططة؟
+    // ==========================================================
+    // المخططة يحددها مدير التكلفة والإنتاج. إن تجاوزها المشرف:
+    //   • يُرفع طلب «تجاوز التكاليف» إليه ويظهر في صفحته،
+    //   • ولا تُحفظ أي تكلفة حتى يوافق — تمامًا كما في الكمية الإضافية.
+    // قراءة أحدث نسخة من البند: المدير قد يكون وافق للتو على تجاوز سابق،
+    // والقرار لا يُبنى على بيانات قديمة في الذاكرة.
+    Map<String, dynamic> itemForCosts = _itemData ?? const <String, dynamic>{};
+    try {
+      final fresh =
+          await _firestore.collection('items').doc(widget.itemId).get();
+      final freshData = fresh.data();
+      if (fresh.exists && freshData != null) {
+        itemForCosts = freshData;
+        if (mounted) {
+          setState(() {
+            _itemData = <String, dynamic>{...?_itemData, ...freshData};
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('تعذر قراءة أحدث بيانات البند قبل حفظ التكاليف: $e');
+    }
+
+    final double plannedCost = ProjectCosts.totalOf(itemForCosts);
+    if (plannedCost > 0 && _actualLines.isNotEmpty) {
+      // نحسب الإجمالي بنفس طريقة المعاملة: أسعار مدير التكلفة تُنعكس على
+      // كميات المشرف، ثم يُجمع الناتج. الرجوع إلى grandTotal الخام عند
+      // تعذّر الانعكاس يحفظ ألا تتوقف الواجهة بلا داعٍ.
+      double enteredCost = _actualLines.grandTotal;
+      try {
+        final quantity = _quantityOf(itemForCosts);
+        final plannedLines = CostLines.fromData(
+          itemForCosts,
+          contractQuantity: quantity,
+          unit: _stringValue(itemForCosts['unit']),
+        );
+        enteredCost = CostPrices.mirrorPlannedPrices(
+          planned: plannedLines,
+          actual: _actualLines,
+        ).grandTotal;
+      } catch (e) {
+        debugPrint('تعذر حساب إجمالي التكاليف المنعكسة: $e');
+      }
+      final CostOverrunAllowance allowance =
+          CostOverrunAllowance.fromData(itemForCosts);
+      final CostOverrunPlan plan = CostOverrunPlan.of(
+        plannedCost: plannedCost,
+        actualCost: ProjectCosts.actualTotalOf(itemForCosts),
+        enteredCost: enteredCost,
+        approvedPercent: allowance.approvedPercent,
+        overrunApproved: allowance.approved,
+      );
+
+      if (plan.needsRequest) {
+        // طلب سابق لا يزال عند المدير: لا نكرر الطلب، ولا نحفظ شيئًا.
+        if (_pendingCost != null) {
+          AppWidgets.showWarning(
+            context,
+            'طلب تجاوز التكاليف لا يزال قيد مراجعة مدير التكلفة '
+            'والإنتاج. لن تُحفظ التكاليف حتى تتم الموافقة.',
+          );
+          return;
+        }
+        await _showCostOverrunDialog(plan: plan);
+        return;
+      }
     }
 
     setState(() => _saving = true);
@@ -574,6 +659,281 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  // ============================================================
+  // تجاوز التكاليف: الطلب من مدير التكلفة والإنتاج
+  // ============================================================
+
+  /// يوضح للمشرف أن تكاليفه تجاوزت المخططة، ويرسل طلب التجاوز.
+  ///
+  /// لا تُحفظ أي تكلفة قبل الموافقة، ويظهر الطلب في أيقونة
+  /// «تجاوزت التكاليف» بلوحة مدير التكلفة والإنتاج.
+  Future<void> _showCostOverrunDialog({required CostOverrunPlan plan}) async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      AppWidgets.showError(context, 'انتهت جلسة تسجيل الدخول; سجل الدخول مجددًا.');
+      return;
+    }
+
+    final double suggested = plan.excessCost
+        .clamp(0, plan.plannedCost * maxCostOverrunPercent / 100)
+        .toDouble();
+    final controller = TextEditingController(
+      text: suggested > 0 ? ProjectCosts.toEditText(suggested) : '',
+    );
+    final noteController = TextEditingController();
+
+    double excess = suggested;
+    String? errorText;
+
+    final input = await showDialog<_ExtraRequestInput>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final double percent =
+              plan.plannedCost > 0 ? excess / plan.plannedCost * 100 : 0;
+
+          return AlertDialog(
+            title: const Row(
+              children: <Widget>[
+                Icon(Icons.trending_up, color: AppColors.danger),
+                SizedBox(width: 10),
+                Expanded(child: Text('تجاوزت التكاليف المخططة')),
+              ],
+            ),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Text(
+                      'إجمالي التكاليف الفعلية للبند يتجاوز التكلفة المخططة '
+                      'التي حددها مدير التكلفة والإنتاج. أدخل مقدار التجاوز '
+                      'المطلوب ويُرسل الطلب إليه للموافقة.',
+                      style: AppTextStyles.bodySecondary,
+                    ),
+                    AppSpacing.verticalMd,
+                    AppInfoRow(
+                      label: 'التكلفة المخططة',
+                      value: ProjectCosts.formatMoney(plan.plannedCost),
+                      icon: Icons.assignment_outlined,
+                    ),
+                    AppSpacing.verticalXs,
+                    AppInfoRow(
+                      label: 'الفعلية المسجّلة حاليًا',
+                      value: ProjectCosts.formatMoney(plan.actualCost),
+                      icon: Icons.done_all,
+                    ),
+                    AppSpacing.verticalXs,
+                    AppInfoRow(
+                      label: 'إجمالي الفعلية بعد الإدخال',
+                      value: ProjectCosts.formatMoney(plan.totalAfter),
+                      icon: Icons.add,
+                    ),
+                    AppSpacing.verticalXs,
+                    AppInfoRow(
+                      label: 'أقصى تجاوز مسموح',
+                      value: '${ProjectCosts.formatMoney(
+                        plan.plannedCost * maxCostOverrunPercent / 100,
+                      )} (${ProjectCosts.formatNumber(maxCostOverrunPercent)}%)',
+                      icon: Icons.speed_outlined,
+                    ),
+                    AppSpacing.verticalMd,
+                    TextField(
+                      controller: controller,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        labelText: 'مقدار التجاوز المطلوب',
+                        hintText: 'مثال: 5000',
+                        suffixText: ProjectCosts.currency,
+                        prefixIcon: const Icon(Icons.payments_outlined),
+                        errorText: errorText,
+                        border: const OutlineInputBorder(),
+                      ),
+                      onChanged: (value) {
+                        final parsed = _toDouble(value.trim());
+                        final double maxExcess =
+                            plan.plannedCost * maxCostOverrunPercent / 100;
+                        setDialogState(() {
+                          excess = parsed ?? 0;
+                          if (parsed == null || parsed <= 0) {
+                            errorText = 'أدخل مقدارًا أكبر من صفر';
+                          } else if (parsed > maxExcess) {
+                            errorText =
+                                'الحد الأقصى ${ProjectCosts.formatMoney(maxExcess)}';
+                          } else {
+                            errorText = null;
+                          }
+                        });
+                      },
+                    ),
+                    AppSpacing.verticalSm,
+                    AppInfoRow(
+                      label: 'النسبة من التكلفة المخططة',
+                      value: '${ProjectCosts.formatNumber(percent)}%',
+                      icon: Icons.percent,
+                    ),
+                    AppSpacing.verticalSm,
+                    Text(
+                      'لا تُحفظ أي تكلفة الآن؛ بعد موافقة مدير التكلفة '
+                      'والإنتاج يرتفع الحد المسموح للبند وتستطيع حفظ '
+                      'تكاليفك من جديد.',
+                      style: AppTextStyles.small,
+                    ),
+                    if (plan.exceedsCap) ...<Widget>[
+                      AppSpacing.verticalSm,
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.danger.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'تجاوزك يتخطى الحد الأقصى المسموح '
+                          '(${ProjectCosts.formatNumber(maxCostOverrunPercent)}% '
+                          'من المخططة). لن يستطيع المدير اعتماد أكثر من '
+                          '${ProjectCosts.formatMoney(
+                            plan.plannedCost * maxCostOverrunPercent / 100,
+                          )}، لذا بعد الموافقة خفّض تكاليفك إلى ما لا يتجاوز '
+                          '${ProjectCosts.formatMoney(plan.maxAllowedCost)} '
+                          'لتُحفظ.',
+                          style: AppTextStyles.small.copyWith(
+                            color: AppColors.danger,
+                          ),
+                        ),
+                      ),
+                    ],
+                    AppSpacing.verticalMd,
+                    TextField(
+                      controller: noteController,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'سبب التجاوز (اختياري)',
+                        hintText: 'مثال: ارتفاع أسعار المواد أو زيادة كميات',
+                        prefixIcon: Icon(Icons.notes_outlined),
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('إلغاء'),
+              ),
+              ElevatedButton.icon(
+                onPressed: () {
+                  final parsed = _toDouble(controller.text.trim());
+                  final double maxExcess =
+                      plan.plannedCost * maxCostOverrunPercent / 100;
+                  if (parsed == null || parsed <= 0) {
+                    setDialogState(
+                      () => errorText = 'أدخل مقدارًا أكبر من صفر',
+                    );
+                    return;
+                  }
+                  if (parsed > maxExcess) {
+                    setDialogState(
+                      () => errorText =
+                          'الحد الأقصى ${ProjectCosts.formatMoney(maxExcess)}',
+                    );
+                    return;
+                  }
+                  Navigator.pop(
+                    dialogContext,
+                    _ExtraRequestInput(
+                      extra: parsed,
+                      note: noteController.text.trim(),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.send),
+                label: const Text('إرسال إلى مدير التكلفة والإنتاج'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    controller.dispose();
+    noteController.dispose();
+
+    if (!mounted || input == null) return;
+
+    final double percent = plan.plannedCost > 0
+        ? (input.extra / plan.plannedCost * 100)
+            .clamp(0, maxCostOverrunPercent)
+            .toDouble()
+        : 0;
+
+    final item = _itemData ?? const <String, dynamic>{};
+
+    try {
+      await ItemApprovals.request(
+        itemId: widget.itemId,
+        projectId: widget.projectId,
+        kind: ApprovalKind.costOverrun,
+        itemName: _itemName(item),
+        typeName: _stringValue(item['typeName']),
+        unit: _stringValue(item['unit']),
+        note: input.note.isEmpty
+            ? 'تجاوزت التكاليف الفعلية التكلفة المخططة للبند'
+            : input.note,
+        requestedBy: user.uid,
+        plannedCost: plan.plannedCost,
+        actualCost: plan.actualCost,
+        // المبلغ الذي يُعرض للمدير هو ما يمكن اعتماده فعلًا (المخططة +
+        // التجاوز المطلوب)، لا إجماليًا يتخطى السقف فلا يمكن قبوله أصلًا.
+        enteredCost: plan.plannedCost + input.extra,
+        requestedPercent: percent,
+        requestedQuantity: input.extra,
+        requestedTotal: plan.plannedCost + input.extra,
+      );
+    } on ItemApprovalException catch (error) {
+      if (mounted) AppWidgets.showError(context, error.message);
+      return;
+    } catch (error) {
+      if (mounted) {
+        AppWidgets.showError(
+          context,
+          'تعذر إرسال طلب تجاوز التكاليف إلى مدير التكلفة والإنتاج.\n$error',
+        );
+      }
+      return;
+    }
+
+    if (!mounted) return;
+
+    // إعادة قراءة الطلب المعلّق ليظهر شريط «قيد المراجعة» فورًا
+    // ويُمنع أي محاولة حفظ جديدة حتى تتم الموافقة.
+    try {
+      final justSent = await ItemApprovals.pendingFor(
+        itemId: widget.itemId,
+        kind: ApprovalKind.costOverrun,
+      );
+      if (mounted && justSent != null) {
+        setState(() => _pendingCost = justSent);
+      }
+    } catch (_) {
+      // لا يهم: النجاح في الإرسال هو الأهم.
+    }
+
+    if (!mounted) return;
+
+    AppWidgets.showSuccess(
+      context,
+      'تم إرسال طلب تجاوز التكاليف '
+      '${ProjectCosts.formatMoney(input.extra)} إلى مدير التكلفة والإنتاج. '
+      'لن تُحفظ التكاليف حتى تتم الموافقة.',
+    );
   }
 
   // ============================================================
@@ -2448,6 +2808,8 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
             AppSpacing.verticalMd,
           ],
 
+          // حالة سقف التكاليف: معتمد من المدير / قيد المراجعة / متجاوز بلا طلب.
+          _buildCostOverrunStatus(plannedTotal: plannedTotal, actualTotal: actualTotal),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -2506,6 +2868,117 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
           AppSpacing.verticalMd,
           _buildProjectCostsCard(),
         ],
+      ),
+    );
+  }
+
+  /// شريط يوضح للمشرف موقف سقف التكاليف قبل أن يضغط حفظ.
+  ///
+  /// ثلاث حالات:
+  ///   • تجاوز معتمد من المدير: يظهر السقف الجديد بوضوح.
+  ///   • طلب قيد المراجعة: يمنع الحفظ حتى الموافقة.
+  ///   • تجاوز حالي بلا طلب: تنبيه بأن الضغط على «حفظ» سيرفع الطلب.
+  Widget _buildCostOverrunStatus({
+    required double plannedTotal,
+    required double actualTotal,
+  }) {
+    if (plannedTotal <= 0) return const SizedBox.shrink();
+
+    final CostOverrunAllowance allowance =
+        CostOverrunAllowance.fromData(_itemData ?? const <String, dynamic>{});
+
+    final double allowed = allowance.maxAllowed;
+    final bool approved = allowance.approved && allowance.approvedPercent > 0;
+    final bool overNow = actualTotal > plannedTotal + 0.0001;
+    final bool withinAllowed = actualTotal <= allowed + 0.0001;
+
+    // لا شيء يُعرض إن كان داخل المخطط أو داخل سقف معتمد.
+    if (withinAllowed) {
+      if (!approved) return const SizedBox.shrink();
+
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppColors.success.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: AppColors.success.withValues(alpha: 0.35),
+            ),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.verified_outlined, color: AppColors.success),
+              AppSpacing.horizontalSm,
+              Expanded(
+                child: Text(
+                  'اعتمد مدير التكلفة والإنتاج تجاوزًا بنسبة '
+                  '${_formatNumber(allowance.approvedPercent)}%، '
+                  'فأصبح سقف هذا البند '
+                  '${ProjectCosts.formatMoney(allowed)} بدل '
+                  '${ProjectCosts.formatMoney(plannedTotal)}.',
+                  style: AppTextStyles.small.copyWith(
+                    color: AppColors.success,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // متجاوز: هل هناك طلب معلّق من هذا النوع؟
+    final bool pending = _pendingCost != null;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: AppColors.danger.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppColors.danger.withValues(alpha: 0.35)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              pending ? Icons.hourglass_top : Icons.warning_amber_rounded,
+              color: AppColors.danger,
+            ),
+            AppSpacing.horizontalSm,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    overNow
+                        ? 'تكاليفك تتجاوز المخطط: '
+                            '${ProjectCosts.formatMoney(actualTotal)} مقابل '
+                            '${ProjectCosts.formatMoney(plannedTotal)}.'
+                        : 'سقف التكاليف المسموح: '
+                            '${ProjectCosts.formatMoney(allowed)}.',
+                    style: AppTextStyles.small.copyWith(
+                      color: AppColors.danger,
+                    ),
+                  ),
+                  AppSpacing.verticalXs,
+                  Text(
+                    pending
+                        ? 'طلب تجاوز التكاليف قيد مراجعة مدير التكلفة '
+                            'والإنتاج؛ لا يمكن حفظ التكاليف حتى تتم الموافقة.'
+                        : 'عند محاولة الحفظ سيُرسل طلب تجاوز التكاليف إلى '
+                            'مدير التكلفة والإنتاج، ولن تُحفظ التكاليف '
+                            'حتى يوافق.',
+                    style: AppTextStyles.small,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2655,6 +3128,10 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
 }
 
 /// نتيجة نافذة «كمية إضافية»: الكمية المطلوبة بالوحدات وسبب الطلب.
+/// نتيجة نافذة «طلب إلى مدير التكلفة والإنتاج».
+///
+/// تُستخدم للكمية الإضافية ولمبلغ تجاوز التكاليف: [extra] هو الرقم الذي
+/// أدخله المشرف (كمية أو مبلغًا)، و[note] السبب الاختياري.
 class _ExtraRequestInput {
   const _ExtraRequestInput({
     required this.extra,

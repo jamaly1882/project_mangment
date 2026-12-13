@@ -300,4 +300,187 @@ void main() {
       expect(plan.needsRequest, isFalse);
     });
   });
+
+  // ============================================================
+  // قرار «تجاوز التكاليف» قبل حفظ التكاليف الفعلية
+  // ============================================================
+  group('CostOverrunPlan — قرار تجاوز التكاليف', () {
+    test('الحد الأقصى للتجاوز 20%', () {
+      expect(maxCostOverrunPercent, 20);
+    });
+
+    test('تكاليف داخل المخططة: لا يحتاج طلبًا', () {
+      final plan = CostOverrunPlan.of(
+        plannedCost: 100000,
+        actualCost: 40000,
+        enteredCost: 60000,
+      );
+
+      expect(plan.needsRequest, isFalse);
+      expect(plan.excessCost, 0);
+      expect(plan.overrunPercent, 0);
+      expect(plan.remainingBeforeOverrun, 60000);
+      expect(plan.allowedCost, 100000);
+    });
+
+    test('تكاليف تساوي المخططة تمامًا: لا يحتاج طلبًا', () {
+      final plan = CostOverrunPlan.of(
+        plannedCost: 100000,
+        actualCost: 90000,
+        enteredCost: 100000,
+      );
+
+      expect(plan.needsRequest, isFalse);
+      expect(plan.excessCost, 0);
+    });
+
+    test('تجاوز المخططة: يُحسب الفائض ونسبته', () {
+      final plan = CostOverrunPlan.of(
+        plannedCost: 100000,
+        actualCost: 95000,
+        enteredCost: 115000,
+      );
+
+      expect(plan.needsRequest, isTrue);
+      expect(plan.exceedsCap, isFalse);
+      expect(plan.excessCost, 15000);
+      expect(plan.overrunPercent, closeTo(15, 0.001));
+      expect(plan.requestedPercent, closeTo(15, 0.001));
+      expect(plan.allowedCost, 100000);
+      expect(plan.maxAllowedCost, 120000);
+    });
+
+    test('تجاوز سقف 20%: النسبة تُقيَّد بالسقف', () {
+      final plan = CostOverrunPlan.of(
+        plannedCost: 100000,
+        actualCost: 0,
+        enteredCost: 150000,
+      );
+
+      expect(plan.needsRequest, isTrue);
+      expect(plan.exceedsCap, isTrue);
+      expect(plan.excessCost, 50000);
+      expect(plan.requestedPercent, maxCostOverrunPercent);
+      expect(plan.maxAllowedCost, 120000);
+    });
+
+    test('بعد موافقة 10%: السقف يرتفع إلى 110%', () {
+      final plan = CostOverrunPlan.of(
+        plannedCost: 100000,
+        actualCost: 100000,
+        enteredCost: 108000,
+        approvedPercent: 10,
+        overrunApproved: true,
+      );
+
+      expect(plan.allowedCost, 110000);
+      expect(plan.needsRequest, isFalse);
+    });
+
+    test('بعد موافقة 10%: إدخال يتجاوز السقف المعتمد يحتاج طلبًا', () {
+      final plan = CostOverrunPlan.of(
+        plannedCost: 100000,
+        actualCost: 100000,
+        enteredCost: 112000,
+        approvedPercent: 10,
+        overrunApproved: true,
+      );
+
+      expect(plan.allowedCost, 110000);
+      expect(plan.needsRequest, isTrue);
+      expect(plan.excessCost, 12000);
+    });
+
+    test('نسبة موافقة فوق السقف تُقيَّد بـ 20%', () {
+      final plan = CostOverrunPlan.of(
+        plannedCost: 100000,
+        actualCost: 0,
+        enteredCost: 119000,
+        approvedPercent: 60,
+        overrunApproved: true,
+      );
+
+      expect(plan.allowedCost, 120000);
+      expect(plan.needsRequest, isFalse);
+    });
+
+    test('بلا تكلفة مخططة: لا طلب ولا سقف', () {
+      final plan = CostOverrunPlan.of(
+        plannedCost: 0,
+        actualCost: 0,
+        enteredCost: 50000,
+      );
+
+      expect(plan.needsRequest, isFalse);
+      expect(plan.exceedsCap, isFalse);
+      expect(plan.allowedCost, double.infinity);
+      expect(plan.overrunPercent, 0);
+    });
+
+    test('قيم سالبة تُعامل كصفر', () {
+      final plan = CostOverrunPlan.of(
+        plannedCost: -1000,
+        actualCost: -500,
+        enteredCost: -100,
+      );
+
+      expect(plan.plannedCost, 0);
+      expect(plan.actualCost, 0);
+      expect(plan.enteredCost, 0);
+      expect(plan.needsRequest, isFalse);
+    });
+  });
+
+  // ============================================================
+  // سقف التكاليف المعتمد على وثيقة البند
+  // ============================================================
+  group('CostOverrunAllowance — السقف المعتمد', () {
+    test('بلا موافقة: السقف هو المخططة', () {
+      final allowance = CostOverrunAllowance.fromData(<String, dynamic>{
+        'totalCost': 80000,
+      });
+
+      expect(allowance.plannedCost, 80000);
+      expect(allowance.approved, isFalse);
+      expect(allowance.maxAllowed, 80000);
+    });
+
+    test('موافقة 15%: السقف 92000', () {
+      final allowance = CostOverrunAllowance.fromData(<String, dynamic>{
+        'totalCost': 80000,
+        'costOverrunApproved': true,
+        'costOverrunPercent': 15,
+      });
+
+      expect(allowance.approved, isTrue);
+      expect(allowance.maxAllowed, 92000);
+    });
+
+    test('موافقة محفوظة بأكثر من 20% تُقيَّد بالسقف', () {
+      final allowance = CostOverrunAllowance.fromData(<String, dynamic>{
+        'totalCost': 80000,
+        'costOverrunApproved': true,
+        'costOverrunPercent': 50,
+      });
+
+      expect(allowance.maxAllowed, 96000);
+    });
+
+    test('البديل: plannedCostTotal حين لا يوجد totalCost', () {
+      final allowance = CostOverrunAllowance.fromData(<String, dynamic>{
+        'plannedCostTotal': 30000,
+      });
+
+      expect(allowance.plannedCost, 30000);
+    });
+
+    test('بلا مخططة: لا سقف', () {
+      final allowance = CostOverrunAllowance.fromData(
+        const <String, dynamic>{},
+      );
+
+      expect(allowance.plannedCost, 0);
+      expect(allowance.maxAllowed, double.infinity);
+    });
+  });
 }
