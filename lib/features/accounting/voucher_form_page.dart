@@ -63,11 +63,7 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
   bool _saving = false;
 
   bool _loadingContext = false;
-  bool _loadingItemTaxRate = false;
-  double _projectTaxRate = 0;
   double _taxRate = 0;
-  bool _hasItemTaxOverride = false;
-  String? _itemTaxRateError;
   bool _applyTax = true;
   List<ProjectCashAccount> _projectCashAccounts = const <ProjectCashAccount>[];
   String _selectedCashAccountCode = '';
@@ -75,7 +71,6 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
   String _selectedPricingItemId = '';
   String _selectedPricingCategory = '';
   int _contextRequest = 0;
-  int _itemTaxRequest = 0;
 
   bool get _isEditing => widget.voucher != null;
 
@@ -121,16 +116,11 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
 
   Future<void> _loadProjectFinanceContext(String projectId) async {
     final request = ++_contextRequest;
-    ++_itemTaxRequest;
     final pid = projectId.trim();
     if (pid.isEmpty) {
       setState(() {
         _loadingContext = false;
-        _loadingItemTaxRate = false;
-        _projectTaxRate = 0;
         _taxRate = 0;
-        _hasItemTaxOverride = false;
-        _itemTaxRateError = null;
         _projectCashAccounts = const <ProjectCashAccount>[];
         _pricingSummary = null;
         _selectedCashAccountCode = '';
@@ -142,12 +132,7 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
     final isPayment = widget.kind == VoucherKind.payment;
     setState(() {
       _loadingContext = true;
-      _loadingItemTaxRate = isPayment && _selectedPricingItemId.isNotEmpty;
-      _itemTaxRateError = null;
-      if (isPayment) {
-        _taxRate = 0;
-        _hasItemTaxOverride = false;
-      }
+      _taxRate = 0;
       _pricingSummary = null;
       _projectCashAccounts = const [];
     });
@@ -172,39 +157,15 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
         pricingCategory = '';
       }
 
-      double? itemTaxRate;
-      String? itemTaxRateError;
-      if (isPayment && pricingItemId.isNotEmpty) {
-        try {
-          itemTaxRate = await _service.loadProjectItemTaxRateOverride(
-            projectId: pid,
-            itemId: pricingItemId,
-          );
-        } catch (error) {
-          itemTaxRateError = _itemTaxRateErrorFor(error);
-        }
-      }
-      final preserveSavedRate = widget.voucher != null &&
-          widget.voucher!.projectId == pid &&
-          widget.voucher!.pricingItemId == pricingItemId;
-      final fallbackRate = projectTaxRate > 0
+      final preserveSavedRate =
+          widget.voucher != null && widget.voucher!.projectId == pid;
+      final effectiveRate = projectTaxRate > 0
           ? projectTaxRate
           : (preserveSavedRate ? widget.voucher!.taxRate : 0.0);
-      final effectiveRate = itemTaxRateError != null ||
-              (isPayment && pricingItemId.isEmpty && widget.voucher == null)
-          ? 0.0
-          : effectiveItemTaxRate(
-              itemTaxRateOverride: itemTaxRate,
-              projectDefaultRate: fallbackRate,
-            );
 
       if (!mounted || request != _contextRequest) return;
       setState(() {
-        _projectTaxRate = projectTaxRate;
         _taxRate = effectiveRate;
-        _hasItemTaxOverride = itemTaxRate != null;
-        _itemTaxRateError = itemTaxRateError;
-        _loadingItemTaxRate = false;
         if (widget.voucher == null) {
           _applyTax = _taxRate > 0;
         }
@@ -223,73 +184,9 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
       });
     } catch (_) {
       if (mounted && request == _contextRequest) {
-        setState(() {
-          _loadingContext = false;
-          _loadingItemTaxRate = false;
-        });
+        setState(() => _loadingContext = false);
       }
     }
-  }
-
-  Future<void> _loadSelectedPricingItemTaxRate({
-    bool resetTaxChoice = true,
-  }) async {
-    final request = ++_itemTaxRequest;
-    final projectId = _projectId.trim();
-    final itemId = _selectedPricingItemId.trim();
-    if (widget.kind != VoucherKind.payment ||
-        projectId.isEmpty ||
-        itemId.isEmpty) {
-      if (!mounted) return;
-      setState(() {
-        _loadingItemTaxRate = false;
-        _hasItemTaxOverride = false;
-        _itemTaxRateError = null;
-        _taxRate = widget.kind == VoucherKind.payment ? 0 : _projectTaxRate;
-        if (resetTaxChoice) _applyTax = _taxRate > 0;
-      });
-      return;
-    }
-
-    setState(() {
-      _loadingItemTaxRate = true;
-      _itemTaxRateError = null;
-    });
-    double? itemTaxRate;
-    try {
-      itemTaxRate = await _service.loadProjectItemTaxRateOverride(
-        projectId: projectId,
-        itemId: itemId,
-      );
-    } catch (error) {
-      if (!mounted || request != _itemTaxRequest) return;
-      setState(() {
-        _loadingItemTaxRate = false;
-        _hasItemTaxOverride = false;
-        _itemTaxRateError = _itemTaxRateErrorFor(error);
-        _taxRate = 0;
-        if (resetTaxChoice) _applyTax = false;
-      });
-      return;
-    }
-    if (!mounted || request != _itemTaxRequest) return;
-
-    final preserveSavedRate = widget.voucher != null &&
-        widget.voucher!.projectId == projectId &&
-        widget.voucher!.pricingItemId == itemId;
-    final fallbackRate = _projectTaxRate > 0
-        ? _projectTaxRate
-        : (preserveSavedRate ? widget.voucher!.taxRate : 0.0);
-    setState(() {
-      _hasItemTaxOverride = itemTaxRate != null;
-      _taxRate = effectiveItemTaxRate(
-        itemTaxRateOverride: itemTaxRate,
-        projectDefaultRate: fallbackRate,
-      );
-      _itemTaxRateError = null;
-      _loadingItemTaxRate = false;
-      if (resetTaxChoice) _applyTax = _taxRate > 0;
-    });
   }
 
   @override
@@ -324,14 +221,6 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
 
     if (_loadingContext) {
       AppWidgets.showWarning(context, 'انتظر حتى يكتمل تحميل بيانات المشروع.');
-      return;
-    }
-    if (widget.kind == VoucherKind.payment && _loadingItemTaxRate) {
-      AppWidgets.showWarning(context, 'انتظر حتى يتم تحميل نسبة الضريبة للبند.');
-      return;
-    }
-    if (widget.kind == VoucherKind.payment && _itemTaxRateError != null) {
-      AppWidgets.showError(context, _itemTaxRateError!);
       return;
     }
 
@@ -459,18 +348,6 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
     }
   }
 
-  String _itemTaxRateErrorFor(Object error) {
-    if (error is AccountingException) return error.message;
-    final String text = error.toString();
-    if (text.contains('permission-denied')) {
-      return 'لا توجد صلاحية لقراءة بيانات ضريبة البند.';
-    }
-    if (text.contains('unavailable')) {
-      return 'تعذر الاتصال بالخدمة؛ تحقق من الشبكة وأعد المحاولة.';
-    }
-    return 'تعذر تحميل نسبة ضريبة البند. أعد المحاولة.';
-  }
-
   String _friendlyError(Object error) {
     final String text = error.toString();
     if (text.contains('permission-denied')) {
@@ -569,7 +446,7 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
                 },
               ),
 
-              if (_taxRate > 0 && !_loadingItemTaxRate) ...<Widget>[
+              if (_taxRate > 0) ...<Widget>[
                 AppSpacing.verticalSm,
                 AppCard(
                   color: AppColors.info.withValues(alpha: 0.06),
@@ -579,24 +456,17 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text(
-                          _hasItemTaxOverride
-                              ? 'تطبيق ضريبة البند (${_taxRate.toStringAsFixed(1)}%)'
-                              : 'تطبيق ضريبة المشروع الافتراضية (${_taxRate.toStringAsFixed(1)}%)',
+                          'تطبيق ضريبة المشروع (${_taxRate.toStringAsFixed(1)}%)',
                           style: AppTextStyles.body
                               .copyWith(fontWeight: FontWeight.w600),
                         ),
-                        subtitle: Text(
-                          _hasItemTaxOverride
-                              ? 'هذه النسبة خاصة بالبند المحدد من مدير التكلفة والإنتاج.'
-                              : widget.kind == VoucherKind.payment
-                                  ? 'لا توجد نسبة خاصة لهذا البند؛ تُستخدم نسبة المشروع الافتراضية.'
-                                  : 'تُستخدم النسبة الافتراضية المحددة للمشروع.',
+                        subtitle: const Text(
+                          'تُستخدم نسبة ضريبة السندات المحددة للمشروع، ولا تتأثر بضريبة المعدات للبند.',
                         ),
                         value: _applyTax,
-                        onChanged:
-                            _saving || _loadingContext || _loadingItemTaxRate
-                                ? null
-                                : (v) => setState(() => _applyTax = v),
+                        onChanged: _saving || _loadingContext
+                            ? null
+                            : (v) => setState(() => _applyTax = v),
                       ),
                       if (_applyTax) ...<Widget>[
                         const Divider(height: 12),
@@ -615,60 +485,6 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
                         ),
                       ],
                     ],
-                  ),
-                ),
-              ],
-
-              if (_loadingItemTaxRate) ...<Widget>[
-                AppSpacing.verticalSm,
-                const AppCard(
-                  child: Row(
-                    children: <Widget>[
-                      SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                      SizedBox(width: 10),
-                      Text('جاري تحميل نسبة ضريبة البند...'),
-                    ],
-                  ),
-                ),
-              ] else if (widget.kind == VoucherKind.payment &&
-                  _itemTaxRateError != null) ...<Widget>[
-                AppSpacing.verticalSm,
-                AppCard(
-                  color: AppColors.danger.withValues(alpha: 0.08),
-                  child: Row(
-                    children: <Widget>[
-                      const Icon(Icons.error_outline, color: AppColors.danger),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _itemTaxRateError!,
-                          style: AppTextStyles.small
-                              .copyWith(color: AppColors.danger),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: _saving || _loadingContext
-                            ? null
-                            : () => _loadSelectedPricingItemTaxRate(),
-                        child: const Text('إعادة المحاولة'),
-                      ),
-                    ],
-                  ),
-                ),
-              ] else if (widget.kind == VoucherKind.payment &&
-                  _selectedPricingItemId.isNotEmpty &&
-                  _hasItemTaxOverride &&
-                  _taxRate == 0) ...<Widget>[
-                AppSpacing.verticalSm,
-                AppCard(
-                  color: AppColors.info.withValues(alpha: 0.06),
-                  child: const Text(
-                    'نسبة ضريبة هذا البند 0%؛ لن تُضاف ضريبة على سند الصرف.',
-                    style: AppTextStyles.bodySecondary,
                   ),
                 ),
               ],
@@ -831,11 +647,7 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
                     _selectedCashAccountCode = '';
                     _selectedPricingItemId = '';
                     _selectedPricingCategory = '';
-                    _projectTaxRate = 0;
                     _taxRate = 0;
-                    _hasItemTaxOverride = false;
-                    _itemTaxRateError = null;
-                    _loadingItemTaxRate = false;
                   });
                   _loadProjectFinanceContext(id);
                 },
@@ -869,9 +681,7 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
                 icon: Icons.save_outlined,
                 expanded: true,
                 loading: _saving,
-                onPressed: _saving || _loadingContext || _loadingItemTaxRate
-                    ? null
-                    : _save,
+                onPressed: _saving || _loadingContext ? null : _save,
               ),
 
               AppSpacing.verticalMd,
@@ -968,18 +778,10 @@ class _VoucherFormPageState extends State<VoucherFormPage> {
             validator: (value) => value == null ? 'اختر بند المشروع' : null,
             onChanged: _saving || _loadingContext
                 ? null
-                : (value) {
-                    setState(() {
-                      _selectedPricingItemId = value ?? '';
-                      _selectedPricingCategory = '';
-                      _taxRate = value?.isNotEmpty == true ? _projectTaxRate : 0;
-                      _hasItemTaxOverride = false;
-                      _itemTaxRateError = null;
-                      _loadingItemTaxRate = value?.isNotEmpty == true;
-                      _applyTax = _taxRate > 0;
-                    });
-                    _loadSelectedPricingItemTaxRate();
-                  },
+                : (value) => setState(() {
+                    _selectedPricingItemId = value ?? '';
+                    _selectedPricingCategory = '';
+                  }),
           ),
           AppSpacing.verticalSm,
           DropdownButtonFormField<String>(

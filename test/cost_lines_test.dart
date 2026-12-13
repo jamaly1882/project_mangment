@@ -238,6 +238,105 @@ void main() {
       expect(data['costsLineCount'], 6);
     });
 
+    test('ضريبة البند تُضاف مرة واحدة إلى المعدات المخططة لا الفعلية', () {
+      final lines = CostLines(<CostLineKind, List<Map<String, dynamic>>>{
+        CostLineKind.rawMaterial: [
+          rawMaterialLine(unitPrice: 100, quantity: 2),
+        ],
+        CostLineKind.equipment: [
+          <String, dynamic>{
+            'equipmentType': 'حفار',
+            'count': 2,
+            'unit': 'ساعة',
+            'unitPrice': 100,
+            'quantity': 1,
+          },
+          <String, dynamic>{
+            'equipmentType': 'قلاب',
+            'count': 1,
+            'unit': 'ساعة',
+            'unitPrice': 50,
+            'quantity': 2,
+          },
+        ],
+      });
+
+      final planned = lines.toSaveData(
+        contractQuantity: 10,
+        equipmentTaxRate: 15,
+      );
+      expect(lines.equipmentTaxAmount(15), 45);
+      expect(lines.totalOf(CostLineKind.equipment, equipmentTaxRate: 15), 345);
+      expect(lines.grandTotalWithEquipmentTax(15), 545);
+      expect(
+        lines
+            .diff(CostLines(), equipmentTaxRate: 15)
+            .linesOf(CostLineKind.equipment)
+            .map((row) => row.planned)
+            .toList(),
+        <double>[230, 115],
+      );
+      expect(planned['equipmentTaxAmount'], 45);
+      expect(planned['equipmentCost'], 345);
+      expect(planned['equipmentUnitCost'], 30);
+      expect(planned[ProjectCosts.totalField], 545);
+      expect(ProjectCosts.totalOf(planned), 545);
+      // تكلفة المنفذ تعتمد على تكلفة الوحدة قبل الضريبة المخططة.
+      expect(ProjectCosts.totalUnitCost(planned), 50);
+
+      final actual = lines.toSaveData(
+        actual: true,
+        contractQuantity: 10,
+        equipmentTaxRate: 15,
+      );
+      expect(actual['equipmentActualCost'], 300);
+      expect(actual[ProjectCosts.actualTotalField], 500);
+      expect(actual, isNot(contains(ProjectCosts.equipmentTaxAmountField)));
+    });
+
+    test('ضريبة المشروع لا تُطبق على المعدات ولا تُستخدم كضريبة بند', () {
+      expect(
+        ProjectCosts.totalOf(<String, dynamic>{
+          'projectId': 'p1',
+          'equipmentCost': 100,
+          'taxRate': 15,
+        }),
+        100,
+      );
+      expect(
+        ProjectCosts.totalOf(<String, dynamic>{
+          'projectId': 'p1',
+          'contractQuantity': 10,
+          'equipmentCost': 100,
+          'taxRate': 15,
+        }),
+        115,
+      );
+      expect(
+        ProjectCosts.totalOf(<String, dynamic>{
+          'equipmentCost': 115,
+          'equipmentTaxAmount': 15,
+          'equipmentTaxRate': 15,
+        }),
+        115,
+      );
+
+      final restored = CostLines.fromData(<String, dynamic>{
+        'contractQuantity': 10,
+        'equipmentCost': 345,
+        'equipmentTaxAmount': 45,
+        'equipmentTaxRate': 15,
+      });
+      expect(restored.totalOf(CostLineKind.equipment), 300);
+      expect(
+        restored.totalOf(
+          CostLineKind.equipment,
+          equipmentTaxRate: 15,
+        ),
+        345,
+      );
+    });
+
     test('toSaveData بوضع الفعلي يكتب حقول Actual', () {
       final data = sample().toSaveData(actual: true, contractQuantity: 10);
 

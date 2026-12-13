@@ -32,6 +32,23 @@ void main() {
       expect(totals.displayTotal, 420.0);
     });
 
+    test('يدخل صافي ضريبة المعدات في بند المشروع وإجماليه المخطط', () {
+      final totals = ProjectCostTotals.fromItems([
+        <String, dynamic>{
+          'itemId': 'i1',
+          'contractQuantity': 10,
+          'equipmentCost': 345.0,
+          'equipmentTaxRate': 15.0,
+          'equipmentTaxAmount': 45.0,
+          'totalCost': 545.0,
+        },
+      ]);
+
+      expect(totals.breakdown[ProjectCosts.equipment], 345.0);
+      expect(totals.total, 545.0);
+      expect(totals.grandPlannedTotal, 545.0);
+    });
+
     test('يدعم الحقول القديمة materialsCost و fuelCost عند التجميع', () {
       final totals = ProjectCostTotals.fromItems([
         <String, dynamic>{'materialsCost': 100.0, 'fuelCost': 25.0},

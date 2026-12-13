@@ -195,6 +195,17 @@ void main() {
         'executedQuantity': 40,
         'unit': 'م²',
         'rawMaterialsCost': 1000000,
+        'equipmentLines': [
+          _line(
+            kind: CostLineKind.equipment,
+            label: 'حفار',
+            price: 1000,
+            quantity: 1,
+          ),
+        ],
+        'equipmentCost': 1150,
+        'equipmentTaxRate': 15,
+        'equipmentTaxAmount': 150,
         ...actualLines,
         ...saved,
       };
@@ -264,7 +275,8 @@ void main() {
       // 2 × 420000 + 2 × 3 × 10000 = 900000 (وليس 1800000 ولا مخطط البند).
       expect(record.actualTotal, 900000);
       expect(report.actualTotal, 900000);
-      expect(record.plannedTotal, 1000000);
+      expect(record.plannedTotal, 1001150);
+      expect(report.plannedByCategory['equipment'], 1150);
       expect(record.supervisorName, 'أحمد المشرف');
       expect(record.hasSupervisorStamp, isTrue);
       expect(record.dayChange, 880000);

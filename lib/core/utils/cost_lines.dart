@@ -837,24 +837,38 @@ class CostLines {
     }
   }
 
-  double totalOf(CostLineKind kind) {
+  double totalOf(
+    CostLineKind kind, {
+    double equipmentTaxRate = 0,
+  }) {
     final schema = CostLineSchema.of(kind);
 
     double sum = 0;
 
     for (final line in this[kind]) {
-      sum += schema.costOf(line);
+      final baseAmount = schema.costOf(line);
+      sum += kind == CostLineKind.equipment
+          ? ProjectCosts.equipmentCostWithTax(baseAmount, equipmentTaxRate)
+          : baseAmount;
     }
 
     return sum;
   }
 
+  /// قيمة ضريبة المعدات وحدها، بجمع ضريبة كل سطر بعد التقريب النقدي.
+  double equipmentTaxAmount(double equipmentTaxRate) =>
+      totalOf(
+        CostLineKind.equipment,
+        equipmentTaxRate: equipmentTaxRate,
+      ) -
+      totalOf(CostLineKind.equipment);
+
   /// مجاميع الأقسام بمفاتيح ProjectCosts الستة.
-  Map<String, double> categoryTotals() {
+  Map<String, double> categoryTotals({double equipmentTaxRate = 0}) {
     // المفتاح من القسم نفسه حتى لا ينفصل الاسم عن قسمه عند أي تعديل.
     return <String, double>{
       for (final kind in CostLineKind.values)
-        kind.categoryKey: totalOf(kind),
+        kind.categoryKey: totalOf(kind, equipmentTaxRate: equipmentTaxRate),
     };
   }
 
@@ -863,6 +877,20 @@ class CostLines {
 
     for (final schema in CostLineSchema.ordered) {
       sum += totalOf(schema.kind);
+    }
+
+    return sum;
+  }
+
+  /// الإجمالي المخطط، شامل ضريبة المعدات على البند إن حُددت.
+  double grandTotalWithEquipmentTax(double equipmentTaxRate) {
+    double sum = 0;
+
+    for (final schema in CostLineSchema.ordered) {
+      sum += totalOf(
+        schema.kind,
+        equipmentTaxRate: equipmentTaxRate,
+      );
     }
 
     return sum;
@@ -896,7 +924,10 @@ class CostLines {
   }
 
   /// مقارنة سطرًا بسطر مع حزمة أخرى (المخطط مقابل الفعلي).
-  CostLinesDiff diff(CostLines? other) {
+  CostLinesDiff diff(
+    CostLines? other, {
+    double equipmentTaxRate = 0,
+  }) {
     final counterpart = other ?? CostLines();
 
     final rows = <CostDiffRow>[];
@@ -910,7 +941,10 @@ class CostLines {
 
       if (plannedLines.isEmpty && actualLines.isEmpty) continue;
 
-      final plannedTotal = totalOf(schema.kind);
+      final plannedTotal = totalOf(
+        schema.kind,
+        equipmentTaxRate: equipmentTaxRate,
+      );
       final actualTotal = counterpart.totalOf(schema.kind);
 
       plannedByKind[schema.kind] = plannedTotal;
@@ -940,7 +974,14 @@ class CostLines {
             kind: schema.kind,
             index: i,
             label: schema.describe(plannedLine ?? actualLine!),
-            planned: plannedLine == null ? 0 : schema.costOf(plannedLine),
+            planned: plannedLine == null
+                ? 0
+                : schema.kind == CostLineKind.equipment
+                    ? ProjectCosts.equipmentCostWithTax(
+                        schema.costOf(plannedLine),
+                        equipmentTaxRate,
+                      )
+                    : schema.costOf(plannedLine),
             actual: actualLine == null ? 0 : schema.costOf(actualLine),
           ),
         );
@@ -949,7 +990,7 @@ class CostLines {
 
     return CostLinesDiff(
       rows: rows,
-      plannedTotal: grandTotal,
+      plannedTotal: grandTotalWithEquipmentTax(equipmentTaxRate),
       actualTotal: counterpart.grandTotal,
       plannedByKind: plannedByKind,
       actualByKind: actualByKind,
@@ -959,6 +1000,7 @@ class CostLines {
   Map<String, dynamic> toSaveData({
     bool actual = false,
     double contractQuantity = 0,
+    double equipmentTaxRate = 0,
   }) {
     final data = <String, dynamic>{};
 
@@ -969,13 +1011,25 @@ class CostLines {
 
       data[schema.linesFieldFor(actual: actual)] = lines;
 
-      final total = totalOf(schema.kind);
+      final baseTotal = totalOf(schema.kind);
+      final taxAmount = !actual && schema.kind == CostLineKind.equipment
+          ? equipmentTaxAmount(equipmentTaxRate)
+          : 0.0;
+      final total = schema.kind == CostLineKind.equipment && !actual
+          ? totalOf(schema.kind, equipmentTaxRate: equipmentTaxRate)
+          : baseTotal;
 
       data[schema.totalFieldFor(actual: actual)] = total;
+      if (!actual && schema.kind == CostLineKind.equipment) {
+        // وجود الحقل حتى بقيمة صفر يمنع إعادة تطبيق الضريبة على إجمالي مخطط
+        // حُفظ بالفعل شاملًا لها عند قراءته لاحقًا.
+        data[ProjectCosts.equipmentTaxAmountField] = taxAmount;
+      }
 
-      // مرايا تكلفة الوحدة حتى تستمر حسابات «تكلفة المنفذ» والعرض القديم.
+      // تكلفة الوحدة الأساسية بلا ضريبة؛ تُستخدم أيضًا لحساب تكلفة التنفيذ،
+      // ولا يجوز نقل ضريبة المخطط إلى مبالغ التنفيذ أو الفعلي.
       data[schema.unitFieldFor(actual: actual)] =
-          contractQuantity > 0 ? total / contractQuantity : total;
+          contractQuantity > 0 ? baseTotal / contractQuantity : baseTotal;
 
       grand += total;
     }
@@ -1058,6 +1112,18 @@ class CostLines {
         legacyTotal = ProjectCosts.nonNegative(
           data[schema.totalFieldFor(actual: actual)],
         );
+        if (!actual &&
+            schema.kind == CostLineKind.equipment &&
+            data[ProjectCosts.equipmentTaxAmountField] != null) {
+          // الإجمالي المحفوظ حديثًا شامل الضريبة؛ حوّله إلى أساس غير شامل
+          // كيلا تُطبق النسبة مرة ثانية على السطر التوافقي المُنشأ هنا.
+          legacyTotal = (legacyTotal -
+                  ProjectCosts.nonNegative(
+                    data[ProjectCosts.equipmentTaxAmountField],
+                  ))
+              .clamp(0.0, double.infinity)
+              .toDouble();
+        }
         if (legacyTotal <= 0 &&
             schema.kind == CostLineKind.rawMaterial &&
             data['nonRawMaterialsCost'] == null &&

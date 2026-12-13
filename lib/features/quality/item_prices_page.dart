@@ -702,7 +702,11 @@ class _ItemPriceEditorPageState extends State<ItemPriceEditorPage> {
   // العرض
   // ============================================================
 
-  double get _plannedTotal => _planned.grandTotal;
+  double get _equipmentTaxRate =>
+      ProjectCosts.equipmentTaxRateOf(_item);
+
+  double get _plannedTotal =>
+      _planned.grandTotalWithEquipmentTax(_equipmentTaxRate);
 
   double get _actualTotal => _actual.grandTotal;
 
@@ -711,6 +715,7 @@ class _ItemPriceEditorPageState extends State<ItemPriceEditorPage> {
       schema: CostLineSchema.of(kind),
       controller: _priceEditors[kind]!,
       accent: accent,
+      equipmentTaxRate: _equipmentTaxRate,
       // مدير التكلفة والإنتاج يعدّل السعر من الجدول مباشرة، والتعليم يعني
       // «السطر مُدرج» بلا كميات (الكميات يدخلها المشرف).
       priceEditable: true,
@@ -788,7 +793,9 @@ class _ItemPriceEditorPageState extends State<ItemPriceEditorPage> {
                       AppPageHeader(
                         title: name.isEmpty ? 'بند' : name,
                         subtitle: 'السعر الجديد يحلّ محل القديم '
-                            '${unit.isEmpty ? '' : '— الوحدة: $unit'}',
+                            '${unit.isEmpty ? '' : '— الوحدة: $unit'}'
+                            ' · ضريبة المعدات لهذا البند: '
+                            '${ProjectCosts.formatNumber(_equipmentTaxRate)}%',
                         icon: Icons.price_change_outlined,
                       ),
                       AppSpacing.verticalMd,

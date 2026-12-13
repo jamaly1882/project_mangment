@@ -917,25 +917,6 @@ class TaxBreakdown {
   final double totalAmount;
 }
 
-/// نسبة الضريبة الخاصة بالبند إن كانت محفوظة عليه؛ null تعني استخدام
-/// النسبة الافتراضية للمشروع. وجود taxRate بقيمة 0 يعفي البند صراحةً.
-double? itemTaxRateOverrideOf(Map<String, dynamic> itemData) {
-  if (!itemData.containsKey('taxRate')) return null;
-  final rate = _double(itemData['taxRate']);
-  if (!rate.isFinite || rate < 0) return 0;
-  return rate.clamp(0.0, 100.0).toDouble();
-}
-
-/// يطبق تجاوز البند على النسبة الافتراضية، مع الحفاظ على 0% كإعفاء صريح.
-double effectiveItemTaxRate({
-  required double? itemTaxRateOverride,
-  required double projectDefaultRate,
-}) {
-  final rate = itemTaxRateOverride ?? projectDefaultRate;
-  if (!rate.isFinite || rate < 0) return 0;
-  return rate.clamp(0.0, 100.0).toDouble();
-}
-
 /// يحسب مبلغ الضريبة والإجمالي من المبلغ الأساسي ونسبة الضريبة (%) التي
 /// حددها مدير التكلفة والإنتاج.
 TaxBreakdown computeTaxBreakdown({

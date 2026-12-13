@@ -91,8 +91,14 @@ class _ItemOverviewPageState extends State<ItemOverviewPage> {
         '${date.month.toString().padLeft(2, '0')}/${date.year}';
   }
 
+  Map<String, dynamic> get _plannedSource =>
+      _details.isNotEmpty ? _details : _item;
+
+  double get _equipmentTaxRate =>
+      ProjectCosts.equipmentTaxRateOf(_plannedSource);
+
   CostLines get _planned => CostLines.fromData(
-        _details.isNotEmpty ? _details : _item,
+        _plannedSource,
         contractQuantity: _quantity,
         unit: _text(_item['unit']),
       );
@@ -109,7 +115,12 @@ class _ItemOverviewPageState extends State<ItemOverviewPage> {
     return executed > 0 ? executed : _number(_item['contractQuantity']);
   }
 
-  Widget _buildLinesCard(CostLines lines, String title, String emptyMessage) {
+  Widget _buildLinesCard(
+    CostLines lines,
+    String title,
+    String emptyMessage, {
+    double equipmentTaxRate = 0,
+  }) {
     if (lines.isEmpty) {
       return AppCard(
         padding: const EdgeInsets.all(16),
@@ -130,7 +141,8 @@ class _ItemOverviewPageState extends State<ItemOverviewPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           AppSectionTitle(
-            title: '$title — ${ProjectCosts.formatMoney(lines.grandTotal)}',
+            title: '$title — '
+                '${ProjectCosts.formatMoney(lines.grandTotalWithEquipmentTax(equipmentTaxRate))}',
             icon: Icons.receipt_long_outlined,
           ),
           AppSpacing.verticalSm,
@@ -149,7 +161,12 @@ class _ItemOverviewPageState extends State<ItemOverviewPage> {
                       ),
                     ),
                     Text(
-                      ProjectCosts.formatMoney(lines.totalOf(schema.kind)),
+                      ProjectCosts.formatMoney(
+                        lines.totalOf(
+                          schema.kind,
+                          equipmentTaxRate: equipmentTaxRate,
+                        ),
+                      ),
                       style: AppTextStyles.small,
                     ),
                   ],
@@ -170,7 +187,14 @@ class _ItemOverviewPageState extends State<ItemOverviewPage> {
                         ),
                       ),
                       Text(
-                        ProjectCosts.formatMoney(schema.costOf(line)),
+                        ProjectCosts.formatMoney(
+                          schema.kind == CostLineKind.equipment
+                              ? ProjectCosts.equipmentCostWithTax(
+                                  schema.costOf(line),
+                                  equipmentTaxRate,
+                                )
+                              : schema.costOf(line),
+                        ),
                         style: AppTextStyles.small.copyWith(
                           color: AppColors.textSecondary,
                         ),
@@ -194,7 +218,7 @@ class _ItemOverviewPageState extends State<ItemOverviewPage> {
         ? 0.0
         : (executed / contract).clamp(0.0, 1.0).toDouble();
 
-    final plannedTotal = ProjectCosts.totalOf(_details.isNotEmpty ? _details : _item);
+    final plannedTotal = ProjectCosts.totalOf(_plannedSource);
     final actualTotal = ProjectCosts.actualTotalOf(
       _details.isNotEmpty ? _details : _item,
     );
@@ -333,6 +357,8 @@ class _ItemOverviewPageState extends State<ItemOverviewPage> {
                         _planned,
                         'أسطر المخطط',
                         'لم يسجّل مدير التكلفة والإنتاج أسطر تكلفة مخططة لهذا البند.',
+                        equipmentTaxRate:
+                            _equipmentTaxRate,
                       ),
                       AppSpacing.verticalMd,
                       _buildLinesCard(
