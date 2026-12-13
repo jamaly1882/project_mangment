@@ -723,8 +723,8 @@ class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
           for (final row in summary.fuel)
             <String>[
               row.label,
-              _numberIn(row.detail),
-              _numberIn(row.value),
+              ProjectCosts.formatNumber(_numberIn(row.detail)),
+              ProjectCosts.formatNumber(_numberIn(row.value)),
               ProjectCosts.formatNumber(
                 _numberIn(row.detail) + _numberIn(row.value),
               ),
