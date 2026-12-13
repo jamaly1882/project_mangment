@@ -1,7 +1,9 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/services/item_approvals.dart';
+import '../../core/services/need_requests_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
@@ -39,6 +41,7 @@ class ApprovalsPage extends StatefulWidget {
 
 class _ApprovalsPageState extends State<ApprovalsPage> {
   final FirebaseAuth _auth = FirebaseAuth.instance;
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
   bool get _isExtra => widget.kind == ApprovalKind.extraQuantity;
 
@@ -189,6 +192,12 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
                         : 0,
                   )}%)',
               icon: Icons.warning_amber_outlined,
+            ),
+            AppSpacing.verticalXs,
+            AppInfoRow(
+              label: 'طلب الاحتياج المرتبط',
+              value: 'أُنشئ تلقائيًا عند التجاوز — أُوقف الحفظ',
+              icon: Icons.assignment_turned_in_outlined,
             ),
             AppSpacing.verticalXs,
             AppInfoRow(
@@ -366,20 +375,52 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
         percent: percent,
         decidedBy: user?.uid ?? '',
       );
-
-      if (!mounted) return;
-      AppWidgets.showSuccess(
-        context,
-        'تمت الموافقة: يرتفع السقف المسموح للبند إلى '
-        '${ProjectCosts.formatMoney(planned + amount)} '
-        '(${ProjectCosts.formatNumber(percent)}%)، '
-        'ويستطيع المشرف حفظ تكاليفه.',
-      );
-      setState(() {});
     } catch (e) {
       if (!mounted) return;
       AppWidgets.showError(context, 'تعذر اعتماد تجاوز التكاليف:\n$e');
+      return;
     }
+
+    // تحويل طلب الاحتياج المرتبط إلى المشتريات المركزية حتى يكتمل مساره:
+    // السقف رُفع في البند، والطلب يصبح طلب احتياج عادي لدى المشتريات.
+    // تعذّر ذلك لا يُبطل الموافقة على السقف، لكنه يُذكر صراحةً.
+    bool needTransferred = false;
+    try {
+      final linked = await _firestore
+          .collection('need_requests')
+          .where('itemId', isEqualTo: approval.itemId)
+          .get();
+
+      for (final doc in linked.docs) {
+        final data = doc.data();
+        final status = (data['status'] ?? '').toString().trim();
+        if (status != NeedRequestStatus.costOverrunCostMgr) continue;
+        if ((data['requestKind'] ?? '').toString() != 'cost_overrun') {
+          continue;
+        }
+
+        await NeedRequestsService.approveCostOverrunToPurchasing(
+          requestId: doc.id,
+          decidedBy: user?.uid ?? '',
+          approvedExcess: amount,
+        );
+        needTransferred = true;
+        break;
+      }
+    } catch (e) {
+      debugPrint('تعذر تحويل طلب الاحتياج إلى المشتريات: $e');
+    }
+
+    if (!mounted) return;
+    AppWidgets.showSuccess(
+      context,
+      'تمت الموافقة: يرتفع السقف المسموح للبند إلى '
+      '${ProjectCosts.formatMoney(planned + amount)} '
+      '(${ProjectCosts.formatNumber(percent)}%)، '
+      'ويستطيع المشرف حفظ تكاليفه.'
+      '${needTransferred ? ' وحُوّل طلب الاحتياج إلى المشتريات المركزية.' : ''}',
+    );
+    setState(() {});
   }
 
   Future<void> _approveTime(ItemApproval approval) async {

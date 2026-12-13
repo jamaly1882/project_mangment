@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/need_requests_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
@@ -34,14 +35,18 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
   bool _saving = false;
 
   static const Map<String, String> _statusLabels = <String, String>{
-    'sent_to_purchasing': 'لدى المشتريات',
-    'quoted_to_supervisor': 'مسعّر لدى المشرف',
-    'sent_to_admin': 'بانتظار قرار المشرف الرئيسي',
-    'non_matching_cost_mgr': 'محال لمدير التكلفة والإنتاج',
-    'pending': 'قيد الانتظار',
-    'approved': 'معتمد',
-    'fulfilled': 'تم الصرف / التوريد',
-    'rejected': 'مرفوض',
+    NeedRequestStatus.sentToPurchasing: 'لدى المشتريات',
+    NeedRequestStatus.quotedToSupervisor: 'مسعّر لدى المشرف',
+    NeedRequestStatus.sentToAdmin: 'بانتظار قرار المشرف الرئيسي',
+    NeedRequestStatus.nonMatchingCostMgr: 'محال لمدير التكلفة والإنتاج',
+    // حالتا بوابة تجاوز التكاليف: الأولى تنتظر قرار مدير التكلفة،
+    // والثانية تظهر هنا بعد الموافقة كطلب احتياج عادي لدى المشتريات.
+    NeedRequestStatus.costOverrunCostMgr: 'تجاوز تكاليف — بانتظار المدير',
+    NeedRequestStatus.costOverrunPurchasing: 'تجاوز معتمد — لدى المشتريات',
+    NeedRequestStatus.pending: 'قيد الانتظار',
+    NeedRequestStatus.approved: 'معتمد',
+    NeedRequestStatus.fulfilled: 'تم الصرف / التوريد',
+    NeedRequestStatus.rejected: 'مرفوض',
   };
 
   String _text(dynamic v, {String fallback = ''}) {
@@ -57,7 +62,10 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
         return AppColors.success;
       case 'rejected':
       case 'non_matching_cost_mgr':
+      case 'cost_overrun_mgr':
         return AppColors.danger;
+      case 'cost_overrun_purchasing':
+        return AppColors.success;
       case 'sent_to_admin':
       case 'quoted_to_supervisor':
         return AppColors.primary;

@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/need_requests_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/app_tap_feedback.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -9,6 +10,7 @@ import '../admin/issues_page.dart';
 import 'assignment_details_page.dart';
 import 'daily_report_launcher_page.dart';
 import 'project_site_photos_page.dart';
+import 'supervisor_cost_overrun_need_page.dart';
 import 'supervisor_need_responses_page.dart';
 
 /// صفحة العمل المشتركة لمشرفي البنود (ولوحة السائق القديمة).
@@ -856,8 +858,9 @@ class _Info extends StatelessWidget {
 // أيقونات واجهة مشرف المشروع:
 //   1) الكميات والتكاليف (عرض البنود المسندة أدناه)
 //   2) الإشكاليات
-//   3) الرد على طلبات الاحتياج
-//   4) التقارير اليومية
+//   3) طلب الاحتياج (تجاوز التكاليف: الحالة وقرار المدير)
+//   4) الرد على طلبات الاحتياج
+//   5) التقارير اليومية
 // =============================================================
 
 class _SupervisorMenuBar extends StatelessWidget {
@@ -875,7 +878,7 @@ class _SupervisorMenuBar extends StatelessWidget {
         builder: (context, constraints) {
           final isWide = constraints.maxWidth >= 680;
           final tileWidth = isWide
-              ? (constraints.maxWidth - 32) / 5
+              ? (constraints.maxWidth - 40) / 6
               : (constraints.maxWidth - 8) / 2;
 
           return Wrap(
@@ -927,6 +930,54 @@ class _SupervisorMenuBar extends StatelessWidget {
                       ),
                     ),
                   ),
+                ),
+              ),
+              SizedBox(
+                width: tileWidth,
+                child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: FirebaseFirestore.instance
+                      .collection('need_requests')
+                      .snapshots(),
+                  builder: (context, snap) {
+                    // طلبات تجاوز التكاليف التي لم يبتّ فيها المدير بعد:
+                    // هي إشعار المشرف بأن حفظه متوقف بانتظار القرار.
+                    final overrunCount =
+                        (snap.data?.docs ?? const []).where((doc) {
+                      final d = doc.data();
+                      // العدد = ما ينتظر قرار المدير فقط؛ بعد القرار
+                      // يبقى الطلب في الصفحة للمتابعة بلا شارة.
+                      if (!NeedRequestStatus.isWaitingForCostManager(
+                        (d['status'] ?? '').toString().trim(),
+                      )) {
+                        return false;
+                      }
+
+                      final pid = (d['projectId'] ?? '').toString().trim();
+                      final owner = (d['createdBy'] ?? '').toString().trim();
+                      return projectIds.isEmpty
+                          ? owner == uid
+                          : projectIds.contains(pid) || owner == uid;
+                    }).length;
+
+                    return _menuTile(
+                      context,
+                      title: 'طلب الاحتياج',
+                      subtitle: overrunCount > 0
+                          ? '$overrunCount تجاوز بانتظار المدير'
+                          : 'حالة طلبات تجاوز التكاليف',
+                      icon: Icons.assignment_outlined,
+                      color: AppColors.danger,
+                      badgeCount: overrunCount,
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => SupervisorCostOverrunNeedPage(
+                            projectIds: projectIds,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
               SizedBox(

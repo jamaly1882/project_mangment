@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants/roles.dart';
 import '../../core/services/cost_prices.dart';
 import '../../core/services/item_approvals.dart';
+import '../../core/services/need_requests_service.dart';
 import '../../core/services/project_cost_sync.dart';
 import '../../core/services/supervisor_cost_lines.dart';
 import '../../core/theme/app_colors.dart';
@@ -50,7 +51,8 @@ class AssignmentDetailsPage extends StatefulWidget {
       _AssignmentDetailsPageState();
 }
 
-class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
+class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
+    with WidgetsBindingObserver {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
@@ -100,11 +102,47 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadExecutionData();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state != AppLifecycleState.resumed) return;
+
+    // المدير قد يعتمد تجاوز التكاليف والمشرف في صفحة البند؛ إعادة القراءة
+    // عند العودة تجعل السقف الجديد ظاهرًا بلا حاجة لإعادة تشغيل الصفحة.
+    if (_saving || _savingQuantity) return;
+
+    _refreshCostOverrunState();
+  }
+
+  Future<void> _refreshCostOverrunState() async {
+    try {
+      final pending = await ItemApprovals.pendingFor(
+        itemId: widget.itemId,
+        kind: ApprovalKind.costOverrun,
+      );
+      final fresh = await _firestore.collection('items').doc(widget.itemId).get();
+      final data = fresh.data();
+
+      if (!mounted) return;
+      setState(() {
+        if (fresh.exists && data != null) {
+          _itemData = <String, dynamic>{...?_itemData, ...data};
+        }
+        _pendingCost = pending;
+      });
+    } catch (e) {
+      debugPrint('تعذر تحديث حالة تجاوز التكاليف: $e');
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+
     for (final editor in _costEditors.values) {
       editor.dispose();
     }
@@ -511,12 +549,29 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
 
       if (plan.needsRequest) {
         // طلب سابق لا يزال عند المدير: لا نكرر الطلب، ولا نحفظ شيئًا.
-        if (_pendingCost != null) {
-          AppWidgets.showWarning(
-            context,
-            'طلب تجاوز التكاليف لا يزال قيد مراجعة مدير التكلفة '
-            'والإنتاج. لن تُحفظ التكاليف حتى تتم الموافقة.',
-          );
+        // القراءة من Firestore لا من الذاكرة: الطلب قد يكون أُرسل من
+        // جهاز آخر أو من جلسة سابقة.
+        ItemApproval? existing = _pendingCost;
+        if (existing == null) {
+          try {
+            existing = await ItemApprovals.pendingFor(
+              itemId: widget.itemId,
+              kind: ApprovalKind.costOverrun,
+            );
+          } catch (e) {
+            debugPrint('تعذر فحص طلب التجاوز المعلّق: $e');
+          }
+        }
+
+        if (existing != null) {
+          if (mounted) {
+            setState(() => _pendingCost = existing);
+            AppWidgets.showWarning(
+              context,
+              'طلب تجاوز التكاليف لا يزال قيد مراجعة مدير التكلفة '
+              'والإنتاج. لن تُحفظ التكاليف حتى تتم الموافقة.',
+            );
+          }
           return;
         }
         await _showCostOverrunDialog(plan: plan);
@@ -876,6 +931,8 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
 
     final item = _itemData ?? const <String, dynamic>{};
 
+    String? needRequestId;
+
     try {
       await ItemApprovals.request(
         itemId: widget.itemId,
@@ -910,6 +967,35 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
       return;
     }
 
+    // ==========================================================
+    // طلب الاحتياج: يصل إشعاره إلى مدير التكلفة والإنتاج في أيقونة
+    // «تجاوزت التكاليف»، ويظهر للمشرف في أيقونة «طلب الاحتياج».
+    // ==========================================================
+    // فشل إنشائه لا يُلغي طلب الموافقة المرسل أصلًا، لكنه يُخبر المشرف
+    // صراحةً حتى لا يظن أن الطلب لم يصل.
+    try {
+      needRequestId = await NeedRequestsService.createCostOverrun(
+        projectId: widget.projectId,
+        projectCode: _stringValue(item['projectCode']),
+        projectName: _stringValue(item['projectName'], fallback: widget.projectId),
+        itemId: widget.itemId,
+        itemName: _itemName(item),
+        plannedCost: plan.plannedCost,
+        actualCost: plan.actualCost,
+        enteredCost: plan.plannedCost + input.extra,
+        requestedExcess: input.extra,
+        unit: _stringValue(item['unit']),
+        categoryKey: _stringValue(item['categoryKey']),
+        categoryLabel: _stringValue(item['categoryLabel']),
+        note: input.note.isEmpty
+            ? 'تجاوزت التكاليف الفعلية التكلفة المخططة للبند'
+            : input.note,
+        createdBy: user.uid,
+      );
+    } catch (e) {
+      debugPrint('تعذر إنشاء طلب احتياج التجاوز: $e');
+    }
+
     if (!mounted) return;
 
     // إعادة قراءة الطلب المعلّق ليظهر شريط «قيد المراجعة» فورًا
@@ -930,8 +1016,9 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
 
     AppWidgets.showSuccess(
       context,
-      'تم إرسال طلب تجاوز التكاليف '
+      'تم إيقاف الحفظ وإرسال طلب تجاوز التكاليف '
       '${ProjectCosts.formatMoney(input.extra)} إلى مدير التكلفة والإنتاج. '
+      '${needRequestId != null ? 'وأُنشئ طلب احتياج في صفحتك لمتابعة الحالة. ' : ''}'
       'لن تُحفظ التكاليف حتى تتم الموافقة.',
     );
   }
@@ -2638,25 +2725,21 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage> {
     try {
       final categoryLabel =
           ProjectCosts.categoryByKey(categoryKey)?.label ?? '';
-      await _firestore.collection('need_requests').add(<String, dynamic>{
-        'projectId': widget.projectId,
-        'projectCode': _stringValue(item['projectCode']),
-        'projectName': _stringValue(item['projectName'], fallback: widget.projectId),
-        'itemId': widget.itemId,
-        'itemName': _itemName(item),
-        'categoryKey': categoryKey,
-        'categoryLabel': categoryLabel,
-        'title': titleCtrl.text.trim(),
-        'quantity': ProjectCosts.parseNumber(qtyCtrl.text),
-        'unit': unitCtrl.text.trim().isEmpty ? 'وحدة' : unitCtrl.text.trim(),
-        'plannedUnitPrice': ProjectCosts.parseNumber(plannedPriceCtrl.text),
-        'note': noteCtrl.text.trim(),
-        'status': 'sent_to_purchasing',
-        'decisionNote': '',
-        'createdBy': user.uid,
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      await NeedRequestsService.sendToPurchasing(
+        projectId: widget.projectId,
+        projectCode: _stringValue(item['projectCode']),
+        projectName: _stringValue(item['projectName'], fallback: widget.projectId),
+        itemId: widget.itemId,
+        itemName: _itemName(item),
+        categoryKey: categoryKey,
+        categoryLabel: categoryLabel,
+        title: titleCtrl.text.trim(),
+        quantity: ProjectCosts.parseNumber(qtyCtrl.text),
+        unit: unitCtrl.text.trim(),
+        plannedUnitPrice: ProjectCosts.parseNumber(plannedPriceCtrl.text),
+        note: noteCtrl.text.trim(),
+        createdBy: user.uid,
+      );
 
       if (!mounted) return;
       AppWidgets.showSuccess(
