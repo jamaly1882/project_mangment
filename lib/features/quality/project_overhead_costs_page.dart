@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/services/project_cost_sync.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
@@ -24,11 +25,13 @@ class ProjectOverheadCostsPage extends StatefulWidget {
     this.projectIds = const <String>[],
     this.fixedProjectId,
     this.readOnly = false,
+    this.access,
   });
 
   final List<String> projectIds;
   final String? fixedProjectId;
   final bool readOnly;
+  final ProjectAccess? access;
 
   @override
   State<ProjectOverheadCostsPage> createState() =>
@@ -67,12 +70,27 @@ class _ProjectOverheadCostsPageState extends State<ProjectOverheadCostsPage> {
     return s.isEmpty ? fallback : s;
   }
 
+  bool _allowsProject(String projectId) {
+    final String fixedId = (widget.fixedProjectId ?? '').trim();
+    if (fixedId.isNotEmpty && fixedId != projectId) return false;
+    if (widget.projectIds.isNotEmpty &&
+        !widget.projectIds.contains(projectId)) {
+      return false;
+    }
+    final ProjectAccess? access = widget.access;
+    if (access == null) return fixedId.isNotEmpty;
+    return access.isResolved && access.scope.isValid && access.allows(projectId);
+  }
+
   Future<void> _openForm({
     String? docId,
     Map<String, dynamic>? existing,
   }) async {
     final projectId = _selectedProjectId;
-    if (projectId == null || projectId.isEmpty) return;
+    if (projectId == null || !_allowsProject(projectId)) {
+      AppWidgets.showError(context, 'المشروع خارج نطاق المحافظة أو الإسناد.');
+      return;
+    }
 
     final titleController =
         TextEditingController(text: _text(existing?['title']));
@@ -236,7 +254,10 @@ class _ProjectOverheadCostsPageState extends State<ProjectOverheadCostsPage> {
 
   Future<void> _deleteItem(String docId) async {
     final projectId = _selectedProjectId;
-    if (projectId == null || projectId.isEmpty) return;
+    if (projectId == null || !_allowsProject(projectId)) {
+      AppWidgets.showError(context, 'المشروع خارج نطاق المحافظة أو الإسناد.');
+      return;
+    }
 
     final confirmed = await AppWidgets.showConfirmDialog(
       context: context,
@@ -261,6 +282,53 @@ class _ProjectOverheadCostsPageState extends State<ProjectOverheadCostsPage> {
     }
   }
 
+  Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+      _projectsStream() {
+    final ProjectAccess? access = widget.access;
+    final Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> source;
+    if (access != null) {
+      source = access.projectsStream(_firestore.collection('projects'));
+    } else {
+      final String fixedId = (widget.fixedProjectId ?? '').trim();
+      if (fixedId.isEmpty) {
+        return Stream.value(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
+      }
+      source = _firestore
+          .collection('projects')
+          .where(FieldPath.documentId, isEqualTo: fixedId)
+          .snapshots()
+          .map((snapshot) => snapshot.docs);
+    }
+    return source.map((documents) => documents.where((doc) {
+          final String fixedId = (widget.fixedProjectId ?? '').trim();
+          if (fixedId.isNotEmpty && doc.id != fixedId) return false;
+          return widget.projectIds.isEmpty || widget.projectIds.contains(doc.id);
+        }).toList(growable: false));
+  }
+
+  Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+      _overheadCostsStream() {
+    final String projectId = (_selectedProjectId ?? '').trim();
+    if (projectId.isEmpty) {
+      return Stream.value(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
+    }
+    final ProjectAccess? access = widget.access;
+    if (access != null) {
+      if (!access.isResolved || !access.allows(projectId)) {
+        return Stream.value(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
+      }
+      return access.recordsStream(_firestore.collection('project_overhead_costs'))
+          .map((documents) => documents
+              .where((doc) => doc.data()['projectId']?.toString() == projectId)
+              .toList(growable: false));
+    }
+    return _firestore
+        .collection('project_overhead_costs')
+        .where('projectId', isEqualTo: projectId)
+        .snapshots()
+        .map((snapshot) => snapshot.docs);
+  }
+
   @override
   Widget build(BuildContext context) {
     final linkedOnly = widget.projectIds.isNotEmpty;
@@ -277,8 +345,8 @@ class _ProjectOverheadCostsPageState extends State<ProjectOverheadCostsPage> {
           : null,
       child: AppPage(
         scrollable: false,
-        child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: _firestore.collection('projects').snapshots(),
+        child: StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+          stream: _projectsStream(),
           builder: (context, projSnap) {
             if (projSnap.connectionState == ConnectionState.waiting) {
               return const AppLoading(message: 'جاري تحميل المشاريع...');
@@ -287,7 +355,8 @@ class _ProjectOverheadCostsPageState extends State<ProjectOverheadCostsPage> {
               return AppError(message: 'تعذر تحميل المشاريع:\n${projSnap.error}');
             }
 
-            final projects = (projSnap.data?.docs ?? const [])
+            final projects = (projSnap.data ??
+                    <QueryDocumentSnapshot<Map<String, dynamic>>>[])
                 .where((d) {
                   if (widget.fixedProjectId != null &&
                       widget.fixedProjectId!.isNotEmpty) {
@@ -349,11 +418,9 @@ class _ProjectOverheadCostsPageState extends State<ProjectOverheadCostsPage> {
                   AppSpacing.verticalMd,
                 ],
                 Expanded(
-                  child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                    stream: _firestore
-                        .collection('project_overhead_costs')
-                        .where('projectId', isEqualTo: _selectedProjectId)
-                        .snapshots(),
+                  child: StreamBuilder<
+                      List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+                    stream: _overheadCostsStream(),
                     builder: (context, snap) {
                       if (snap.connectionState == ConnectionState.waiting) {
                         return const AppLoading(
@@ -364,7 +431,8 @@ class _ProjectOverheadCostsPageState extends State<ProjectOverheadCostsPage> {
                             message: 'تعذر تحميل البيانات:\n${snap.error}');
                       }
 
-                      final docs = snap.data?.docs ?? const [];
+                      final docs = snap.data ??
+                          <QueryDocumentSnapshot<Map<String, dynamic>>>[];
                       double totalPlanned = 0;
                       double totalActual = 0;
                       for (final doc in docs) {

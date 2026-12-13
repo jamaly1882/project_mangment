@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -29,6 +30,27 @@ class _IssuesPageState extends State<IssuesPage> {
   String _projectFilter = 'all';
   String _statusFilter = 'all';
   bool _saving = false;
+
+  /// المشاريع المسموحة للمستخدم: مشاريع محافظته، أو مشاريعه المحددة
+  /// إن كان مشرف مشروع. المشرف الرئيسي العام يرى الكل.
+  ProjectAccess _access = ProjectAccess.pending;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAccess();
+  }
+
+  Future<void> _loadAccess() async {
+    final access = await ProjectAccess.resolve(
+      userProjectIds: widget.projectIds,
+    );
+    if (!mounted) return;
+    setState(() => _access = access);
+  }
+
+  /// هل يُعرض هذا المشروع للمستخدم؟
+  bool _allowed(String? projectId) => _access.allows(projectId);
 
   static const Map<String, String> _statusLabels = <String, String>{
     'open': 'مفتوحة',
@@ -173,6 +195,15 @@ class _IssuesPageState extends State<IssuesPage> {
       descCtrl.dispose();
       return;
     }
+    if (!_allowed(selectedProjectId) ||
+        projects.every((project) => project.id != selectedProjectId)) {
+      titleCtrl.dispose();
+      descCtrl.dispose();
+      if (mounted) {
+        AppWidgets.showError(context, 'المشروع خارج نطاق محافظتك.');
+      }
+      return;
+    }
 
     setState(() => _saving = true);
     try {
@@ -183,6 +214,10 @@ class _IssuesPageState extends State<IssuesPage> {
         'projectId': selectedProjectId,
         'projectCode': _text(projectDoc.data()['code']),
         'projectName': _text(projectDoc.data()['name']),
+        if (_access.scope.isScoped) ...<String, dynamic>{
+          'governorateId': _access.scope.governorateId,
+          'governorateName': _access.scope.governorateName,
+        },
         'title': titleCtrl.text.trim(),
         'description': descCtrl.text.trim(),
         'severity': severity,
@@ -209,6 +244,10 @@ class _IssuesPageState extends State<IssuesPage> {
     Map<String, dynamic> data,
     String nextStatus,
   ) async {
+    if (!_allowed(data['projectId']?.toString())) {
+      AppWidgets.showError(context, 'الإشكالية خارج نطاق محافظتك.');
+      return;
+    }
     final noteCtrl = TextEditingController(text: _text(data['resolutionNote']));
     final ok = await showDialog<bool>(
       context: context,
@@ -272,7 +311,13 @@ class _IssuesPageState extends State<IssuesPage> {
     if (!confirmed) return;
 
     try {
-      await _firestore.collection('project_issues').doc(docId).delete();
+      final ref = _firestore.collection('project_issues').doc(docId);
+      final existing = await ref.get();
+      if (!_allowed(existing.data()?['projectId']?.toString())) {
+        AppWidgets.showError(context, 'الإشكالية خارج نطاق محافظتك.');
+        return;
+      }
+      await ref.delete();
       if (!mounted) return;
       AppWidgets.showSuccess(context, 'تم حذف الإشكالية.');
     } catch (e) {
@@ -283,16 +328,26 @@ class _IssuesPageState extends State<IssuesPage> {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _firestore.collection('projects').snapshots(),
+    if (!_access.isResolved) {
+      return AppScaffold(
+        title: 'الإشكاليات',
+        showBackButton: true,
+        child: const AppLoading(message: 'جاري التحقق من نطاق المحافظة...'),
+      );
+    }
+
+    if (!_access.scope.isValid) {
+      return const AppScaffold(
+        title: 'الإشكاليات',
+        showBackButton: true,
+        child: AppError(message: 'تعذر التحقق من صلاحية المحافظة والمشاريع.'),
+      );
+    }
+
+    return StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+      stream: _access.projectsStream(_firestore.collection('projects')),
       builder: (context, projSnap) {
-        final projects = (projSnap.data?.docs ?? const [])
-            .where((d) {
-              if (widget.projectIds.isNotEmpty) {
-                return widget.projectIds.contains(d.id);
-              }
-              return true;
-            })
+        final projects = (projSnap.data ?? const <QueryDocumentSnapshot<Map<String, dynamic>>>[])
             .toList()
           ..sort((a, b) =>
               _text(a.data()['name']).compareTo(_text(b.data()['name'])));
@@ -301,7 +356,9 @@ class _IssuesPageState extends State<IssuesPage> {
           title: 'الإشكاليات',
           showBackButton: true,
           floatingActionButton: FloatingActionButton.extended(
-            onPressed: _saving ? null : () => _openCreateDialog(projects),
+            onPressed: _saving || projects.isEmpty
+                ? null
+                : () => _openCreateDialog(projects),
             icon: const Icon(Icons.add_alert_outlined),
             label: const Text('تسجيل إشكالية'),
           ),
@@ -366,9 +423,10 @@ class _IssuesPageState extends State<IssuesPage> {
                 ),
                 AppSpacing.verticalMd,
                 Expanded(
-                  child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                    stream:
-                        _firestore.collection('project_issues').snapshots(),
+                  child: StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+                    stream: _access.recordsStream(
+                      _firestore.collection('project_issues'),
+                    ),
                     builder: (context, snap) {
                       if (snap.connectionState == ConnectionState.waiting) {
                         return const AppLoading(
@@ -379,10 +437,10 @@ class _IssuesPageState extends State<IssuesPage> {
                             message: 'تعذر التحميل:\n${snap.error}');
                       }
 
-                      final docs = (snap.data?.docs ?? const []).where((doc) {
+                      final docs = (snap.data ?? const <QueryDocumentSnapshot<Map<String, dynamic>>>[]).where((doc) {
                         final data = doc.data();
-                        if (widget.projectIds.isNotEmpty &&
-                            !widget.projectIds.contains(data['projectId'])) {
+                        // سجل خارج مشاريع محافظة المستخدم لا يُعرض.
+                        if (!_allowed(data['projectId']?.toString())) {
                           return false;
                         }
                         if (_projectFilter != 'all' &&

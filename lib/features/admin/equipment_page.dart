@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../core/constants/roles.dart';
+import '../../core/services/project_access.dart';
 import '../../core/widgets/app_widgets.dart';
 
 /// صفحة حصر المعدات لمسؤول النظام.
@@ -14,7 +15,10 @@ import '../../core/widgets/app_widgets.dart';
 /// collection: equipment
 /// collection: users
 class EquipmentPage extends StatefulWidget {
-  const EquipmentPage({super.key});
+  const EquipmentPage({super.key, this.access});
+
+  /// تمرير نطاق الحركة يقيّد المعدات والمشرفين بالمحافظة.
+  final ProjectAccess? access;
 
   @override
   State<EquipmentPage> createState() => _EquipmentPageState();
@@ -74,22 +78,23 @@ class _EquipmentPageState extends State<EquipmentPage> {
   // جلب مشرفي البنود (مع حسابات السائقين القديمة)
   // =========================================================
 
-  Stream<QuerySnapshot<Map<String, dynamic>>>
+  Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
       _driversStream() {
-    return _users
-        .where(
-          'role',
-          whereIn: [
-            AppRoles.supervisor,
-            AppRoles.driver,
-            AppRoles.projectSupervisor,
-          ],
-        )
-        .where(
-          'active',
-          isEqualTo: true,
-        )
-        .snapshots();
+    final ProjectAccess? access = widget.access;
+    final Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> source =
+        access == null
+            ? _users.snapshots().map((snapshot) => snapshot.docs)
+            : access.usersStream(_users);
+    return source.map((docs) => docs.where((doc) {
+          final data = doc.data();
+          final String role = AppRoles.normalize(data['role']?.toString());
+          return data['active'] != false &&
+              <String>{
+                AppRoles.supervisor,
+                AppRoles.driver,
+                AppRoles.projectSupervisor,
+              }.contains(role);
+        }).toList());
   }
 
   // =========================================================
@@ -165,8 +170,19 @@ class _EquipmentPageState extends State<EquipmentPage> {
     DocumentSnapshot<Map<String, dynamic>>?
         document,
   }) async {
-    final data =
-        document?.data() ?? <String, dynamic>{};
+    final ProjectAccess? access = widget.access;
+    if (access != null &&
+        (!access.isResolved ||
+            !access.scope.isValid ||
+            (document != null &&
+                !access.allowsEquipment(
+                  document.data()?['currentProjectId']?.toString(),
+                  document.data()?['governorateId']?.toString(),
+                )))) {
+      _showMessage('المعدة خارج نطاق محافظتك.', error: true);
+      return;
+    }
+    final data = document?.data() ?? <String, dynamic>{};
 
     final formKey =
         GlobalKey<FormState>();
@@ -351,11 +367,8 @@ class _EquipmentPageState extends State<EquipmentPage> {
                         ),
 
                         StreamBuilder<
-                            QuerySnapshot<
-                                Map<String,
-                                    dynamic>>>(
-                          stream:
-                              _driversStream(),
+                            List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+                          stream: _driversStream(),
                           builder: (
                             context,
                             snapshot,
@@ -414,9 +427,8 @@ class _EquipmentPageState extends State<EquipmentPage> {
                               );
                             }
 
-                            final driverDocs =
-                                snapshot.data?.docs ??
-                                    [];
+                            final driverDocs = snapshot.data ??
+                                <QueryDocumentSnapshot<Map<String, dynamic>>>[];
 
                             // ---------------------------------
                             // إذا كان المشرف السابق غير نشط
@@ -963,6 +975,11 @@ class _EquipmentPageState extends State<EquipmentPage> {
                               'updatedAt':
                                   FieldValue
                                       .serverTimestamp(),
+                              if (document == null &&
+                                  widget.access?.scope.isScoped == true) ...<String, dynamic>{
+                                'governorateId': widget.access!.scope.governorateId,
+                                'governorateName': widget.access!.scope.governorateName,
+                              },
                             };
 
                             // ===================================
@@ -1133,8 +1150,16 @@ class _EquipmentPageState extends State<EquipmentPage> {
     DocumentSnapshot<Map<String, dynamic>>
         doc,
   ) async {
-    final data =
-        doc.data() ?? {};
+    final ProjectAccess? access = widget.access;
+    if (access != null &&
+        !access.allowsEquipment(
+          doc.data()?['currentProjectId']?.toString(),
+          doc.data()?['governorateId']?.toString(),
+        )) {
+      _showMessage('المعدة خارج نطاق محافظتك.', error: true);
+      return;
+    }
+    final data = doc.data() ?? {};
 
     final name =
         '${data['name'] ?? data['type'] ?? data['code'] ?? 'المعدة'}';
@@ -1221,8 +1246,10 @@ class _EquipmentPageState extends State<EquipmentPage> {
 
         floatingActionButton:
             FloatingActionButton.extended(
-          onPressed: () =>
-              _openEditor(),
+          onPressed: widget.access != null &&
+                  (!widget.access!.isResolved || !widget.access!.scope.isValid)
+              ? null
+              : () => _openEditor(),
           icon:
               const Icon(Icons.add),
           label:
@@ -1350,10 +1377,15 @@ class _EquipmentPageState extends State<EquipmentPage> {
                   // Documents
                   // =============================================
 
-                  final allDocs =
-                      snapshot.data
-                              ?.docs ??
-                          [];
+                  final allDocs = (snapshot.data?.docs ?? []).where((doc) {
+                    final ProjectAccess? access = widget.access;
+                    if (access == null) return true;
+                    final data = doc.data();
+                    return access.allowsEquipment(
+                      data['currentProjectId']?.toString(),
+                      data['governorateId']?.toString(),
+                    );
+                  }).toList();
 
                   // =============================================
                   // ترتيب محليًا بالكود

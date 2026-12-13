@@ -1,121 +1,1056 @@
 rules_version = '2';
 
-// ============================================================
-// قواعد Firestore لتطبيق azal
-// ============================================================
-//
-// الطبقة المفعّلة هنا بسيطة وآمنة: أي مستخدم مسجّل الدخول يقرأ ويكتب،
-// وغير المسجّل مرفوض كليًا. هذا يُغلق وضع «Test mode» (المتاح للعامة)
-// دون أن يقفل أي شاشة من شاشات التطبيق:
-//
-// • صفحة الدخول تقرأ users/{uid} بعد نجاح تسجيل الدخول ✓
-// • إنشاء الحسابات يتم من صفحات المسؤول (مستخدم مسجّل) ✓
-// • تكاليف المشروع تُحدَّث من كود التطبيق (ProjectCostSync) بكتابة
-//   حقول المجاميع في وثيقة المشروع ✓ لذلك يجب أن تبقى مسموحة
-//   لـ project_manager و supervisor إن شدّدت القواعد لاحقًا.
-//
-// كل ما عدا ذلك (قواعد الأدوار) معلّق بالأسفل كخطوة تالية جاهزة.
-
+// Firestore is the authorization boundary.  The UI's ProjectAccess filters are
+// useful for UX, but never grant access by themselves.  Every project record
+// must resolve to a project in the caller's governorate and, for bound roles,
+// to a project explicitly assigned to the caller.  Missing profiles, roles,
+// governorates, project IDs, or parent projects fail closed.
 service cloud.firestore {
   match /databases/{database}/documents {
-
     function signedIn() {
       return request.auth != null;
     }
 
-    // كل مجموعات التطبيق: projects، items، item_details،
-    // item_supervisors، item_drivers، item_executions، users،
-    // materials، equipment، types، item_definitions، districts،
-    // governorates، additional_works وغيرها.
-    // ومجموعات الحركة والديزل والورشة: diesel_consumption_logs،
-    // maintenance_logs، equipment_assignments، project_fuel_daily
-    // (يكتبها EquipmentService بمستخدم مسجّل الدخول ✓).
-    // ومجموعات الوحدة المالية: vouchers، journal_entries،
-    // finance_counters، finance_settings
-    // (يكتبها المحاسب فقط في الواجهة، والقراءة للمدير المالي أيضًا ✓).
-    // الرصيد الافتتاحي: finance_settings/opening للوحدة، و
-    // finance_settings/opening_<projectId> لكل مشروع مربوط بمحاسب.
-    match /{document=**} {
-      allow read, write: if signedIn();
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
     }
 
-    // ==========================================================
-    // الخطوة التالية (اختيارية): قواعد بالأدوار.
-    // احذف قاعدة match /{document=**} المفعّلة فوق، ثم أزل التعليق.
-    // القواعد تُجمَّع بالـ OR، فإبقاء العمومية يجعل التقييد بلا أثر.
-    // ==========================================================
-    //
-    // function me() {
-    //   return get(/databases/$(database)/documents/users/$(request.auth.uid));
-    // }
-    // function role() {
-    //   return me().data.role;
-    // }
-    // function isAdmin() {
-    //   return role() == 'admin';
-    // }
-    // function isManager() {
-    //   return isAdmin() || role() == 'project_manager';
-    // }
-    //
-    // // حقول المجاميع التي يكتبها التطبيق في وثيقة المشروع:
-    // // مخطط + فعلي + معتمد + العدّادات، ولا يدخلها أي مستخدم يدويًا.
-    // function costFields() {
-    //   return ['materialsCost', 'laborCost', 'equipmentCost', 'fuelCost',
-    //           'materialsUnitCost', 'laborUnitCost', 'equipmentUnitCost',
-    //           'fuelUnitCost', 'materialsActualCost', 'laborActualCost',
-    //           'equipmentActualCost', 'fuelActualCost',
-    //           'materialsActualUnitCost', 'laborActualUnitCost',
-    //           'equipmentActualUnitCost', 'fuelActualUnitCost',
-    //           'totalCost', 'actualTotalCost', 'effectiveTotalCost',
-    //           'costsSource', 'costsItemCount', 'costsActualItemCount',
-    //           'costsProjectItemCount', 'costsLineCount',
-    //           'actualCostsLineCount', 'costsModel', 'actualCostsModel',
-    //           'costsUpdatedAt'];
-    // }
-    // function onlyChangesTo(allowed) {
-    //   return request.resource.data.diff(resource.data)
-    //       .affectedKeys().hasOnly(allowed);
-    // }
-    //
-    // match /users/{userId} {
-    //   allow read: if signedIn();
-    //   allow create, delete: if isAdmin();
-    //   allow update: if isAdmin() || request.auth.uid == userId;
-    // }
-    //
-    // match /projects/{projectId} {
-    //   allow read: if signedIn();
-    //   allow create, delete: if isAdmin();
-    //   // المشروع نفسه للمشرف والمدير، وحقول التكاليف للتطبيق فقط.
-    //   allow update: if isAdmin()
-    //       || isManager()
-    //       || (role() == 'supervisor'
-    //           && onlyChangesTo(costFields()));
-    // }
-    //
-    // match /items/{itemId} {
-    //   allow read: if signedIn();
-    //   allow create, delete: if isManager();
-    //   // المشرف يحدّث بندًا هو مشرفه فقط (أسطر التكلفة الفعلية).
-    //   allow update: if isManager()
-    //       || (role() == 'supervisor'
-    //           && resource.data.supervisorId == request.auth.uid);
-    // }
-    //
-    // match /item_details/{itemId} {
-    //   allow read: if signedIn();
-    //   allow write: if isManager()
-    //       || (role() == 'supervisor'
-    //           && get(/databases/$(database)/documents/items/$(itemId))
-    //               .data.supervisorId == request.auth.uid);
-    // }
-    //
-    // // بقية المجموعات (المواد، المعدات، الأنواع، البنود الجاهزة،
-    // // القطاعات والمحافظات): يقرأها الجميع ويكتبها المسؤول أو المدير.
-    // match /{collection}/{docId} {
-    //   allow read: if signedIn();
-    //   allow write: if isAdmin() || isManager();
-    // }
+    function projectPath(projectId) {
+      return /databases/$(database)/documents/projects/$(projectId);
+    }
+
+    function hasUserProfile() {
+      return signedIn() && exists(userPath(request.auth.uid));
+    }
+
+    function userData() {
+      return get(userPath(request.auth.uid)).data;
+    }
+
+    function currentRole() {
+      return hasUserProfile() ? userData().get('role', '') : '';
+    }
+
+    function nonEmptyString(value) {
+      return value is string && value.size() > 0 && !value.matches('.*/.*');
+    }
+
+    function isProjectEngineer() {
+      return currentRole() in ['project_engineer', 'project_manager', 'engineer'];
+    }
+
+    function isProjectSupervisor() {
+      return currentRole() in ['project_supervisor', 'supervisor', 'driver'];
+    }
+
+    function isProjectAccountant() {
+      return currentRole() in ['project_accountant', 'accountant', 'accounts_manager'];
+    }
+
+    function isBoundProjectRole() {
+      return isProjectEngineer() || isProjectSupervisor() ||
+        isProjectAccountant() || currentRole() == 'movement_monitor';
+    }
+
+    function isLocalRole() {
+      return currentRole() in [
+        'governorate_manager',
+        'projects_dept_manager',
+        'quality_cost_manager',
+        'project_engineer',
+        'project_manager',
+        'engineer',
+        'project_supervisor',
+        'supervisor',
+        'driver',
+        'movement_dept_manager',
+        'fuel_manager',
+        'movement_monitor',
+        'workshop_manager',
+        'financial_manager',
+        'project_accountant',
+        'accountant',
+        'accounts_manager',
+        'central_purchasing',
+        'warehouses',
+        'accounts_audit'
+      ];
+    }
+
+    function enabledProfile() {
+      return hasUserProfile() && userData().get('active', true) != false;
+    }
+
+    // Matches the one legacy root account used by the application, which
+    // intentionally has no users/{uid} document. A profile cannot grant this
+    // exception merely by omitting its governorate.
+    function isGeneralManager() {
+      return signedIn() && (
+        request.auth.token.get('email', '') == 'ahmedul2020@gmail.com' ||
+        (enabledProfile() && currentRole() in ['general_manager', 'admin'])
+      );
+    }
+
+    function hasLocalScope() {
+      return enabledProfile() && isLocalRole() &&
+        nonEmptyString(userData().get('governorateId', ''));
+    }
+
+    function currentGovernorateId() {
+      return userData().get('governorateId', '');
+    }
+
+    function isGovernorateManager() {
+      return hasLocalScope() && currentRole() == 'governorate_manager';
+    }
+
+    function isProjectsDepartmentManager() {
+      return hasLocalScope() && currentRole() == 'projects_dept_manager';
+    }
+
+    function isQualityCostManager() {
+      return hasLocalScope() && currentRole() == 'quality_cost_manager';
+    }
+
+    function isMovementDepartmentManager() {
+      return hasLocalScope() && currentRole() == 'movement_dept_manager';
+    }
+
+    function isFuelRole() {
+      return hasLocalScope() &&
+        currentRole() in ['fuel_manager', 'movement_monitor'];
+    }
+
+    function isWorkshopManager() {
+      return hasLocalScope() && currentRole() == 'workshop_manager';
+    }
+
+    function isFinancialManager() {
+      return hasLocalScope() && currentRole() == 'financial_manager';
+    }
+
+    function isAccountsAudit() {
+      return hasLocalScope() && currentRole() == 'accounts_audit';
+    }
+
+    function isCentralPurchasing() {
+      return hasLocalScope() && currentRole() == 'central_purchasing';
+    }
+
+    function isWarehouseRole() {
+      return hasLocalScope() && currentRole() == 'warehouses';
+    }
+
+    function isAccountant() {
+      return hasLocalScope() && isProjectAccountant();
+    }
+
+    function canReadSharedData() {
+      return isGeneralManager() || hasLocalScope();
+    }
+
+    function hasProjectAssignment(projectId) {
+      let profile = userData();
+      let projectIds = profile.get('projectIds', []);
+      return profile.get('projectId', '') == projectId ||
+        (projectIds is list && projectIds.hasAny([projectId])) ||
+        (projectIds is string && projectIds == projectId);
+    }
+
+    function projectExists(projectId) {
+      return nonEmptyString(projectId) && exists(projectPath(projectId));
+    }
+
+    function canAccessProject(projectId) {
+      return isGeneralManager() || (
+        hasLocalScope() && nonEmptyString(projectId) &&
+        projectExists(projectId) &&
+        get(projectPath(projectId)).data.get('governorateId', '') == currentGovernorateId() &&
+        (!isBoundProjectRole() || hasProjectAssignment(projectId))
+      );
+    }
+
+    function canReadProject(projectId, data) {
+      return isGeneralManager() || (
+        hasLocalScope() &&
+        nonEmptyString(data.get('governorateId', '')) &&
+        data.get('governorateId', '') == currentGovernorateId() &&
+        (!isBoundProjectRole() || hasProjectAssignment(projectId))
+      );
+    }
+
+    // Project-less provincial records (for example central warehouse stock)
+    // are permitted only to non-project-bound accounts and only with an
+    // explicit matching governorateId. A non-empty projectId always takes
+    // precedence and must pass the project+assignment check.
+    function canAccessGovernorateRecord(governorateId) {
+      return isGeneralManager()
+        ? nonEmptyString(governorateId)
+        : (hasLocalScope() && !isBoundProjectRole() &&
+            governorateId == currentGovernorateId());
+    }
+
+    function canAccessScopedRecord(data) {
+      let projectId = data.get('projectId', '');
+      return isGeneralManager() || (
+        nonEmptyString(projectId)
+          ? canAccessProject(projectId)
+          : canAccessGovernorateRecord(data.get('governorateId', ''))
+      );
+    }
+
+    function canCreateScopedRecord(data) {
+      let projectId = data.get('projectId', '');
+      return nonEmptyString(projectId)
+        ? (projectExists(projectId) && canAccessProject(projectId))
+        : canAccessGovernorateRecord(data.get('governorateId', ''));
+    }
+
+    function scopeUnchanged() {
+      return request.resource.data.get('projectId', '') == resource.data.get('projectId', '') &&
+        request.resource.data.get('governorateId', '') == resource.data.get('governorateId', '');
+    }
+
+    function canReadFinanceProject(projectId) {
+      return isGeneralManager() || (
+        hasLocalScope() &&
+        currentRole() in [
+          'governorate_manager', 'financial_manager', 'accounts_audit',
+          'project_accountant', 'accountant', 'accounts_manager'
+        ] && canAccessProject(projectId)
+      );
+    }
+
+    function canWriteFinanceProject(projectId) {
+      return isGeneralManager() || (isAccountant() && canAccessProject(projectId));
+    }
+
+    function firstAssignedProject() {
+      let profile = userData();
+      let projectId = profile.get('projectId', '');
+      let projectIds = profile.get('projectIds', []);
+      return nonEmptyString(projectId)
+        ? projectId
+        : (projectIds is list && projectIds.size() > 0
+            ? projectIds[0]
+            : (projectIds is string ? projectIds : ''));
+    }
+
+    function hasValidAccountantAssignment() {
+      return isAccountant() && nonEmptyString(firstAssignedProject()) &&
+        canAccessProject(firstAssignedProject());
+    }
+
+    function projectCostSummaryFields() {
+      return [
+        'rawMaterialsCost', 'nonRawMaterialsCost', 'equipmentCost', 'laborCost',
+        'driversSupervisorsCost', 'otherExpensesCost', 'totalCost',
+        'rawMaterialsActualCost', 'nonRawMaterialsActualCost',
+        'equipmentActualCost', 'laborActualCost', 'driversSupervisorsActualCost',
+        'otherExpensesActualCost', 'actualTotalCost', 'effectiveTotalCost',
+        'projectOverheadPlannedCost', 'projectOverheadActualCost',
+        'projectOverheadEffectiveCost', 'projectGrandPlannedCost',
+        'projectGrandActualCost', 'projectGrandEffectiveCost', 'costsSource',
+        'costsItemCount', 'costsActualItemCount', 'costsProjectItemCount',
+        'costsLineCount', 'actualCostsLineCount', 'costsModel',
+        'actualCostsModel', 'costsUpdatedAt'
+      ];
+    }
+
+    function supervisorActualFields() {
+      return [
+        'rawMaterialActualLines', 'rawMaterialsActualCost', 'rawMaterialsActualUnitCost',
+        'nonRawMaterialActualLines', 'nonRawMaterialsActualCost', 'nonRawMaterialsActualUnitCost',
+        'equipmentActualLines', 'equipmentActualCost', 'equipmentActualUnitCost',
+        'laborActualLines', 'laborActualCost', 'laborActualUnitCost',
+        'driversSupervisorsActualLines', 'driversSupervisorsActualCost',
+        'driversSupervisorsActualUnitCost', 'otherExpenseActualLines',
+        'otherExpensesActualCost', 'otherExpensesActualUnitCost', 'actualTotalCost',
+        'actualCostsModel', 'actualCostsLineCount', 'actualCostsBy',
+        'actualCostsUpdatedAt', 'executedQuantity', 'executedCost',
+        'executionStartDate', 'executionEndDate', 'updatedAt', 'updatedBy'
+      ];
+    }
+
+    function engineerExecutionFields() {
+      return [
+        'executedQuantity', 'executionStartDate', 'executionEndDate',
+        'updatedAt'
+      ];
+    }
+
+    function movementFuelFields() {
+      return [
+        'totalDieselLiters', 'totalFuelCost', 'totalWorkUnits',
+        'dieselRecordsCount', 'lastFuelDate', 'currentMeter', 'updatedAt'
+      ];
+    }
+
+    function workshopEquipmentFields() {
+      return [
+        'totalMaintenanceCost', 'maintenanceRecordsCount', 'totalDowntimeHours',
+        'lastMaintenanceDate', 'breakdownCostTotal', 'tiresCostTotal',
+        'partsCostTotal', 'serviceCostTotal', 'breakdownCount',
+        'openBreakdownCount', 'condition', 'currentCondition', 'updatedAt'
+      ];
+    }
+
+    function equipmentProjectId(data) {
+      let currentId = data.get('currentProjectId', '');
+      return nonEmptyString(currentId) ? currentId : data.get('projectId', '');
+    }
+
+    function canAccessEquipment(data) {
+      let projectId = equipmentProjectId(data);
+      return isGeneralManager() || (
+        nonEmptyString(projectId)
+          ? canAccessProject(projectId)
+          : canAccessGovernorateRecord(data.get('governorateId', ''))
+      );
+    }
+
+    function canCreateEquipment(data) {
+      let projectId = equipmentProjectId(data);
+      return nonEmptyString(data.get('governorateId', '')) &&
+        (isGeneralManager()
+          ? (nonEmptyString(projectId)
+              ? projectExists(projectId)
+              : true)
+          : (hasLocalScope() && isMovementDepartmentManager() &&
+              data.get('governorateId', '') == currentGovernorateId() &&
+              (nonEmptyString(projectId)
+                  ? canAccessProject(projectId)
+                  : true)));
+    }
+
+    function targetUserHasProjectInCommon(data) {
+      let actor = userData();
+      let actorProject = actor.get('projectId', '');
+      let actorProjects = actor.get('projectIds', []);
+      let targetProject = data.get('projectId', '');
+      let targetProjects = data.get('projectIds', []);
+      return (nonEmptyString(targetProject) &&
+          (targetProject == actorProject ||
+           (actorProjects is list && actorProjects.hasAny([targetProject])) ||
+           (actorProjects is string && actorProjects == targetProject))) ||
+        (nonEmptyString(actorProject) &&
+          ((targetProjects is list && targetProjects.hasAny([actorProject])) ||
+           (targetProjects is string && targetProjects == actorProject))) ||
+        (actorProjects is list && targetProjects is list &&
+          actorProjects.hasAny(targetProjects)) ||
+        (actorProjects is string && targetProjects is list &&
+          targetProjects.hasAny([actorProjects])) ||
+        (actorProjects is list && targetProjects is string &&
+          actorProjects.hasAny([targetProjects]));
+    }
+
+    function canReadUser(userId, data) {
+      return isGeneralManager() ||
+        (signedIn() && userId == request.auth.uid) ||
+        (hasLocalScope() &&
+          data.get('governorateId', '') == currentGovernorateId() &&
+          (!isBoundProjectRole() ||
+            (targetUserHasProjectInCommon(data) &&
+             canAccessProject(data.get('projectId', '')))));
+    }
+
+    function canManageUsers() {
+      return isGeneralManager() || isGovernorateManager() ||
+        isProjectsDepartmentManager() || isMovementDepartmentManager() ||
+        isFinancialManager();
+    }
+
+    function canCreateRole(targetRole) {
+      return isGeneralManager() ||
+        (isGovernorateManager() && targetRole in [
+          'projects_dept_manager', 'movement_dept_manager', 'financial_manager'
+        ]) ||
+        (isProjectsDepartmentManager() && targetRole in [
+          'quality_cost_manager', 'project_engineer', 'project_manager', 'engineer',
+          'project_supervisor', 'supervisor', 'driver'
+        ]) ||
+        (isMovementDepartmentManager() && targetRole in [
+          'fuel_manager', 'movement_monitor', 'workshop_manager'
+        ]) ||
+        (isFinancialManager() && targetRole in [
+          'project_accountant', 'accountant', 'accounts_manager',
+          'central_purchasing', 'warehouses', 'accounts_audit'
+        ]);
+    }
+
+    function userRoleNeedsProject(role) {
+      return role in [
+        'project_engineer', 'project_manager', 'engineer',
+        'project_supervisor', 'supervisor', 'driver',
+        'project_accountant', 'accountant', 'accounts_manager',
+        'movement_monitor'
+      ];
+    }
+
+    function userHasAnyProject(data) {
+      let projectId = data.get('projectId', '');
+      let projectIds = data.get('projectIds', []);
+      return nonEmptyString(projectId) ||
+        (projectIds is list && projectIds.size() > 0) ||
+        nonEmptyString(projectIds);
+    }
+
+    function canManageTargetUser(data) {
+      return isGeneralManager() || (
+        hasLocalScope() && canManageUsers() &&
+        data.get('governorateId', '') == currentGovernorateId()
+      );
+    }
+
+    function requestHasProjectScope(data) {
+      return nonEmptyString(data.get('projectId', '')) &&
+        canAccessProject(data.get('projectId', ''));
+    }
+
+    function canUpdateNeedDecision() {
+      return (isGeneralManager() || isGovernorateManager()) &&
+        resource.data.get('status', '') in [
+          'pending', 'sent_to_admin', 'quoted_to_supervisor', 'non_matching_cost_mgr'
+        ] && request.resource.data.get('status', '') in [
+          'approved', 'rejected', 'fulfilled', 'non_matching_cost_mgr'
+        ] && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'decisionNote', 'decidedBy', 'updatedAt'
+        ]);
+    }
+
+    function canUpdateNeedQuote() {
+      return isCentralPurchasing() &&
+        resource.data.get('status', '') in ['pending', 'sent_to_purchasing'] &&
+        request.resource.data.get('status', '') == 'quoted_to_supervisor' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'quoteSupplier', 'quoteUnitPrice', 'quoteTotalPrice', 'sampleDetails',
+          'quoteNotes', 'quotedBy', 'quotedAt', 'status', 'updatedAt'
+        ]);
+    }
+
+    function canUpdateNeedSupervisorResponse() {
+      return isProjectSupervisor() &&
+        resource.data.get('status', '') == 'quoted_to_supervisor' &&
+        request.resource.data.get('status', '') == 'sent_to_admin' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'supervisorMatch', 'supervisorDecisionNote',
+          'supervisorConfirmedBy', 'supervisorConfirmedAt', 'updatedAt'
+        ]);
+    }
+
+    function canUpdateNeedCostDecision() {
+      return isQualityCostManager() &&
+        resource.data.get('status', '') == 'non_matching_cost_mgr' &&
+        request.resource.data.get('status', '') in [
+          'approved', 'sent_to_purchasing', 'rejected'
+        ] && request.resource.data.get('nonMatchingResolved', false) == true &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'nonMatchingResolved', 'costManagerNote', 'costManagerId',
+          'costManagerDecidedAt', 'updatedAt'
+        ]);
+    }
+
+    function canUpdatePurchaseOrderStatus() {
+      return isCentralPurchasing() &&
+        request.resource.data.get('status', '') in [
+          'pending', 'approved', 'delivered', 'cancelled'
+        ] && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'updatedBy', 'updatedAt'
+        ]);
+    }
+
+    function canUpdatePurchaseOrderQuote() {
+      return isCentralPurchasing() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'quoteSupplier', 'quoteUnitPrice', 'quoteTotalPrice', 'sampleDetails',
+          'quoteNotes', 'quotedBy', 'quotedAt', 'status', 'updatedAt'
+        ]);
+    }
+
+    // User profiles: users may read their own profile; staff lists must be
+    // constrained by governorate or a shared, explicitly assigned project.
+    match /users/{userId} {
+      allow get: if canReadUser(userId, resource.data);
+      allow list: if isGeneralManager() || (
+        hasLocalScope() &&
+        currentRole() in [
+          'governorate_manager', 'projects_dept_manager', 'quality_cost_manager',
+          'movement_dept_manager', 'financial_manager'
+        ] && resource.data.get('governorateId', '') == currentGovernorateId()
+      ) || (
+        hasLocalScope() && isBoundProjectRole() &&
+        resource.data.get('governorateId', '') == currentGovernorateId() &&
+        targetUserHasProjectInCommon(resource.data)
+      );
+
+      allow create: if signedIn() && canCreateRole(request.resource.data.get('role', '')) &&
+        nonEmptyString(request.resource.data.get('governorateId', '')) &&
+        (isGeneralManager() ||
+          request.resource.data.get('governorateId', '') == currentGovernorateId()) &&
+        (!userRoleNeedsProject(request.resource.data.get('role', '')) ||
+          userHasAnyProject(request.resource.data));
+
+      allow update: if canManageTargetUser(resource.data) &&
+        request.resource.data.get('role', '') == resource.data.get('role', '') &&
+        request.resource.data.get('governorateId', '') == resource.data.get('governorateId', '') &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'active', 'updatedAt', 'projectId', 'projectCode', 'projectName',
+          'projectIds', 'projectNames', 'mustChangePassword'
+        ]);
+
+      allow delete: if canManageTargetUser(resource.data);
+    }
+
+    // Project documents are the authority for the governorate relationship.
+    match /projects/{projectId} {
+      allow read: if canReadProject(projectId, resource.data);
+      allow create: if isGeneralManager()
+        ? nonEmptyString(request.resource.data.get('governorateId', ''))
+        : ((isGovernorateManager() || isProjectsDepartmentManager()) &&
+            request.resource.data.get('governorateId', '') == currentGovernorateId());
+
+      allow update: if isGeneralManager()
+        ? nonEmptyString(request.resource.data.get('governorateId', ''))
+        : (((isGovernorateManager() || isProjectsDepartmentManager()) &&
+              canReadProject(projectId, resource.data) &&
+              request.resource.data.get('governorateId', '') == resource.data.get('governorateId', '') &&
+              request.resource.data.get('governorateId', '') == currentGovernorateId()) ||
+            (canAccessProject(projectId) &&
+              (isQualityCostManager() || isProjectEngineer() || isProjectSupervisor()) &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(projectCostSummaryFields())) ||
+            (canAccessProject(projectId) && isQualityCostManager() &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'taxRate', 'taxUpdatedBy', 'taxUpdatedAt'
+              ])));
+
+      allow delete: if isGeneralManager() ||
+        ((isGovernorateManager() || isProjectsDepartmentManager()) &&
+          canReadProject(projectId, resource.data));
+    }
+
+    // Shared catalog/master data. These collections are not project records,
+    // but an absent/disabled profile still cannot use them.
+    match /item_definitions/{definitionId} {
+      allow read: if canReadSharedData();
+      allow create, update, delete: if isGeneralManager() ||
+        isProjectsDepartmentManager() || isQualityCostManager();
+
+      match /types/{typeId} {
+        allow read: if canReadSharedData();
+        allow create, update, delete: if isGeneralManager() ||
+          isProjectsDepartmentManager() || isQualityCostManager();
+      }
+    }
+
+    match /materials/{materialId} {
+      allow read: if canReadSharedData();
+      allow create, update, delete: if isGeneralManager() ||
+        isProjectsDepartmentManager() || isQualityCostManager();
+
+      match /types/{typeId} {
+        allow read: if canReadSharedData();
+        allow create, update, delete: if isGeneralManager() ||
+          isProjectsDepartmentManager() || isQualityCostManager();
+      }
+    }
+
+    // A legacy top-level types collection is not used by the current UI.
+    match /types/{typeId} {
+      allow read: if canReadSharedData();
+      allow write: if false;
+    }
+
+    match /governorates/{governorateId} {
+      allow read: if isGeneralManager() ||
+        (hasLocalScope() && governorateId == currentGovernorateId());
+      allow write: if isGeneralManager();
+    }
+
+    match /districts/{districtId} {
+      allow read: if isGeneralManager() ||
+        (hasLocalScope() && resource.data.get('governorateId', '') == currentGovernorateId());
+      allow create: if isGeneralManager() ||
+        (isGovernorateManager() &&
+          request.resource.data.get('governorateId', '') == currentGovernorateId());
+      allow update: if isGeneralManager() ||
+        (isGovernorateManager() &&
+          resource.data.get('governorateId', '') == currentGovernorateId() &&
+          request.resource.data.get('governorateId', '') == currentGovernorateId());
+      allow delete: if isGeneralManager() ||
+        (isGovernorateManager() &&
+          resource.data.get('governorateId', '') == currentGovernorateId());
+    }
+
+    // Project-scoped operational data.
+    match /items/{itemId} {
+      allow read: if isGeneralManager() || canAccessProject(resource.data.get('projectId', ''));
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        (isGeneralManager() || isProjectsDepartmentManager() ||
+          isQualityCostManager() || isProjectEngineer());
+      allow update: if isGeneralManager() || (
+        canAccessProject(resource.data.get('projectId', '')) &&
+        request.resource.data.get('projectId', '') == resource.data.get('projectId', '') &&
+        (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer() ||
+          (isProjectSupervisor() && request.resource.data.diff(resource.data)
+            .affectedKeys().hasOnly(supervisorActualFields())) ||
+          (isProjectEngineer() && request.resource.data.diff(resource.data)
+            .affectedKeys().hasOnly(engineerExecutionFields())))
+      );
+      allow delete: if isGeneralManager() ||
+        (canAccessProject(resource.data.get('projectId', '')) &&
+          (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer()));
+    }
+
+    match /item_details/{itemId} {
+      allow read: if isGeneralManager() || (
+        exists(/databases/$(database)/documents/items/$(itemId)) &&
+        canAccessProject(get(/databases/$(database)/documents/items/$(itemId)).data.get('projectId', ''))
+      );
+      allow create: if isGeneralManager() || (
+        exists(/databases/$(database)/documents/items/$(itemId)) &&
+        canAccessProject(get(/databases/$(database)/documents/items/$(itemId)).data.get('projectId', '')) &&
+        request.resource.data.get(
+          'projectId',
+          get(/databases/$(database)/documents/items/$(itemId)).data.get('projectId', '')
+        ) == get(/databases/$(database)/documents/items/$(itemId)).data.get('projectId', '') &&
+        (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer())
+      );
+      allow update: if isGeneralManager() || (
+        exists(/databases/$(database)/documents/items/$(itemId)) &&
+        canAccessProject(get(/databases/$(database)/documents/items/$(itemId)).data.get('projectId', '')) &&
+        (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer() ||
+          (isProjectSupervisor() && request.resource.data.diff(resource.data)
+            .affectedKeys().hasOnly(supervisorActualFields())))
+      );
+      allow delete: if isGeneralManager() || (
+        exists(/databases/$(database)/documents/items/$(itemId)) &&
+        canAccessProject(get(/databases/$(database)/documents/items/$(itemId)).data.get('projectId', '')) &&
+        (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer())
+      );
+    }
+
+    match /item_supervisors/{assignmentId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        (isGeneralManager() || isProjectsDepartmentManager() ||
+          isQualityCostManager() || isProjectEngineer());
+      allow update: if isGeneralManager() || (
+        canAccessScopedRecord(resource.data) && canAccessScopedRecord(request.resource.data) &&
+        scopeUnchanged() &&
+        (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer())
+      );
+      allow delete: if isGeneralManager() ||
+        (canAccessScopedRecord(resource.data) &&
+          (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer()));
+    }
+
+    match /item_drivers/{assignmentId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        (isGeneralManager() || isProjectsDepartmentManager() ||
+          isQualityCostManager() || isProjectEngineer());
+      allow update: if isGeneralManager() || (
+        canAccessScopedRecord(resource.data) && canAccessScopedRecord(request.resource.data) &&
+        scopeUnchanged() &&
+        (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer())
+      );
+      allow delete: if isGeneralManager() ||
+        (canAccessScopedRecord(resource.data) &&
+          (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer()));
+    }
+
+    match /item_executions/{executionId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        (isGeneralManager() || isProjectEngineer() || isProjectSupervisor());
+      allow update, delete: if isGeneralManager();
+    }
+
+    match /additional_works/{workId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        (isGeneralManager() || isProjectEngineer());
+      allow update: if isGeneralManager() || (
+        canAccessScopedRecord(resource.data) && canAccessScopedRecord(request.resource.data) &&
+        scopeUnchanged() && isProjectEngineer()
+      );
+      allow delete: if isGeneralManager() ||
+        (canAccessScopedRecord(resource.data) && isProjectEngineer());
+    }
+
+    match /item_approvals/{approvalId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        isProjectSupervisor() &&
+        request.resource.data.get('requestedBy', '') == request.auth.uid;
+      allow update: if isGeneralManager() || (
+        isQualityCostManager() &&
+        canAccessScopedRecord(resource.data) && canAccessScopedRecord(request.resource.data) &&
+        scopeUnchanged() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'approvedPercent', 'approvedQuantity', 'approvedDays',
+          'decidedBy', 'decidedAt', 'decisionNote'
+        ])
+      );
+      allow delete: if isGeneralManager();
+    }
+
+    match /need_requests/{requestId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        request.resource.data.get('createdBy', '') == request.auth.uid &&
+        ((isProjectSupervisor() && request.resource.data.get('status', '') in [
+            'pending', 'sent_to_purchasing'
+          ]) ||
+          ((isGeneralManager() || isGovernorateManager()) &&
+            request.resource.data.get('status', '') == 'pending'));
+      allow update: if isGeneralManager() || (
+        canAccessScopedRecord(resource.data) && canAccessScopedRecord(request.resource.data) &&
+        scopeUnchanged() &&
+        (canUpdateNeedDecision() || canUpdateNeedQuote() ||
+          canUpdateNeedSupervisorResponse() || canUpdateNeedCostDecision() ||
+          (isCentralPurchasing() &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'purchaseOrderCreated', 'updatedAt'
+            ])))
+      );
+      allow delete: if isGeneralManager() ||
+        (isGovernorateManager() && canAccessScopedRecord(resource.data));
+    }
+
+    match /project_issues/{issueId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        (isGeneralManager() || isGovernorateManager()) &&
+        request.resource.data.get('createdBy', '') == request.auth.uid;
+      allow update: if isGeneralManager() || (
+        isGovernorateManager() && canAccessScopedRecord(resource.data) &&
+        canAccessScopedRecord(request.resource.data) && scopeUnchanged() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'resolutionNote', 'updatedBy', 'updatedAt', 'resolvedAt'
+        ])
+      );
+      allow delete: if isGeneralManager() ||
+        (isGovernorateManager() && canAccessScopedRecord(resource.data));
+    }
+
+    match /daily_site_reports/{reportId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        isProjectSupervisor() &&
+        request.resource.data.get('createdBy', '') == request.auth.uid;
+      allow update, delete: if isGeneralManager();
+    }
+
+    match /daily_project_photos/{photoId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        isProjectSupervisor() &&
+        request.resource.data.get('createdBy', '') == request.auth.uid;
+      allow update, delete: if isGeneralManager();
+    }
+
+    match /item_cost_changes/{changeId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        (isGeneralManager() || isQualityCostManager() || isProjectSupervisor()) &&
+        request.resource.data.get('createdBy', '') == request.auth.uid;
+      allow update, delete: if isGeneralManager();
+    }
+
+    match /quality_price_updates/{changeId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        (isGeneralManager() || isQualityCostManager()) &&
+        request.resource.data.get('updatedBy', '') == request.auth.uid;
+      allow update, delete: if isGeneralManager();
+    }
+
+    match /project_overhead_costs/{costId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        (isGeneralManager() || isQualityCostManager());
+      allow update: if isGeneralManager() || (
+        isQualityCostManager() && canAccessScopedRecord(resource.data) &&
+        canAccessScopedRecord(request.resource.data) && scopeUnchanged()
+      );
+      allow delete: if isGeneralManager() ||
+        (isQualityCostManager() && canAccessScopedRecord(resource.data));
+    }
+
+    match /project_tax_settings/{projectId} {
+      allow read: if isGeneralManager() || canReadFinanceProject(projectId) ||
+        (isQualityCostManager() && canAccessProject(projectId));
+      allow create: if canAccessProject(projectId) &&
+        (isGeneralManager() || isQualityCostManager()) &&
+        request.resource.data.get('projectId', '') == projectId;
+      allow update: if canAccessProject(projectId) &&
+        (isGeneralManager() || isQualityCostManager()) &&
+        request.resource.data.get('projectId', '') == projectId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'projectName', 'taxRate', 'note', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isGeneralManager() ||
+        (isQualityCostManager() && canAccessProject(projectId));
+    }
+
+    match /project_planning_budgets/{projectId} {
+      allow read: if isGeneralManager() || canAccessProject(projectId);
+      allow create, update: if canAccessProject(projectId) &&
+        (isGeneralManager() || isQualityCostManager() || isFinancialManager()) &&
+        request.resource.data.get('projectId', '') == projectId;
+      allow delete: if isGeneralManager() ||
+        (isQualityCostManager() && canAccessProject(projectId));
+    }
+
+    // Finance collections always require a project scope except the explicit
+    // global opening balance, which only the system-wide manager can access.
+    match /vouchers/{voucherId} {
+      allow read: if isGeneralManager() ||
+        (canReadFinanceProject(resource.data.get('projectId', '')));
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        canWriteFinanceProject(request.resource.data.get('projectId', '')) &&
+        request.resource.data.get('createdBy', '') == request.auth.uid;
+      allow update: if canWriteFinanceProject(resource.data.get('projectId', '')) &&
+        canWriteFinanceProject(request.resource.data.get('projectId', '')) &&
+        request.resource.data.get('projectId', '') == resource.data.get('projectId', '');
+      allow delete: if canWriteFinanceProject(resource.data.get('projectId', ''));
+    }
+
+    match /journal_entries/{entryId} {
+      allow read: if isGeneralManager() ||
+        canReadFinanceProject(resource.data.get('projectId', ''));
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        canWriteFinanceProject(request.resource.data.get('projectId', '')) &&
+        request.resource.data.get('createdBy', '') == request.auth.uid;
+      allow update: if canWriteFinanceProject(resource.data.get('projectId', '')) &&
+        canWriteFinanceProject(request.resource.data.get('projectId', '')) &&
+        request.resource.data.get('projectId', '') == resource.data.get('projectId', '');
+      allow delete: if canWriteFinanceProject(resource.data.get('projectId', ''));
+    }
+
+    match /finance_settings/{settingId} {
+      allow get: if isGeneralManager() || (
+        settingId != 'opening' &&
+        canReadFinanceProject(resource.data.get('projectId', ''))
+      );
+      allow list: if isGeneralManager();
+      allow create: if (isGeneralManager() && settingId == 'opening') ||
+        (canWriteFinanceProject(request.resource.data.get('projectId', '')) &&
+          nonEmptyString(request.resource.data.get('projectId', '')) &&
+          settingId == 'opening_' + request.resource.data.get('projectId', '') &&
+          request.resource.data.keys().hasOnly([
+            'cash', 'bank', 'projectId', 'projectCode', 'projectName',
+            'updatedBy', 'updatedByName', 'updatedAt'
+          ]));
+      allow update: if (isGeneralManager() && settingId == 'opening') ||
+        (canWriteFinanceProject(resource.data.get('projectId', '')) &&
+          canWriteFinanceProject(request.resource.data.get('projectId', '')) &&
+          nonEmptyString(resource.data.get('projectId', '')) &&
+          request.resource.data.get('projectId', '') == resource.data.get('projectId', '') &&
+          settingId == 'opening_' + resource.data.get('projectId', '') &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'cash', 'bank', 'projectId', 'projectCode', 'projectName',
+            'updatedBy', 'updatedByName', 'updatedAt'
+          ]));
+      allow delete: if (isGeneralManager() && settingId == 'opening') ||
+        (canWriteFinanceProject(resource.data.get('projectId', '')) &&
+          settingId == 'opening_' + resource.data.get('projectId', ''));
+    }
+
+    match /finance_counters/{counterId} {
+      allow get: if isGeneralManager() ||
+        (counterId == 'main' && hasValidAccountantAssignment());
+      allow list: if isGeneralManager();
+      allow create, update: if isGeneralManager() ||
+        (counterId == 'main' && hasValidAccountantAssignment());
+      allow delete: if isGeneralManager();
+    }
+
+    match /project_cash_accounts/{accountId} {
+      allow read: if isGeneralManager() ||
+        canReadFinanceProject(resource.data.get('projectId', ''));
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        canWriteFinanceProject(request.resource.data.get('projectId', ''));
+      allow update: if canWriteFinanceProject(resource.data.get('projectId', '')) &&
+        canWriteFinanceProject(request.resource.data.get('projectId', '')) &&
+        request.resource.data.get('projectId', '') == resource.data.get('projectId', '');
+      allow delete: if canWriteFinanceProject(resource.data.get('projectId', ''));
+    }
+
+    match /purchase_orders/{orderId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        (isGeneralManager() || isCentralPurchasing()) &&
+        request.resource.data.get('createdBy', '') == request.auth.uid;
+      allow update: if isGeneralManager() || (
+        isCentralPurchasing() && canAccessScopedRecord(resource.data) &&
+        canAccessScopedRecord(request.resource.data) && scopeUnchanged() &&
+        (canUpdatePurchaseOrderStatus() || canUpdatePurchaseOrderQuote())
+      );
+      allow delete: if isGeneralManager() ||
+        (isCentralPurchasing() && canAccessScopedRecord(resource.data));
+    }
+
+    match /warehouse_items/{itemId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        (isGeneralManager() || isWarehouseRole()) &&
+        (!nonEmptyString(request.resource.data.get('projectId', '')) ||
+          canAccessProject(request.resource.data.get('projectId', '')));
+      allow update: if isGeneralManager() || (
+        isWarehouseRole() && canAccessScopedRecord(resource.data) &&
+        canAccessScopedRecord(request.resource.data) && scopeUnchanged()
+      );
+      allow delete: if isGeneralManager() ||
+        (isWarehouseRole() && canAccessScopedRecord(resource.data));
+    }
+
+    match /warehouse_movements/{movementId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        (isGeneralManager() || isWarehouseRole()) &&
+        request.resource.data.get('createdBy', '') == request.auth.uid;
+      allow update, delete: if isGeneralManager();
+    }
+
+    // Movement records follow the equipment's current project, or its
+    // governorate while it is unassigned. Project-bound monitors cannot see
+    // an unassigned vehicle or a project that is not explicitly assigned.
+    match /equipment/{equipmentId} {
+      allow read: if canAccessEquipment(resource.data);
+      allow create: if canCreateEquipment(request.resource.data) &&
+        (isGeneralManager() || isMovementDepartmentManager());
+      allow update: if isGeneralManager() || (
+        canAccessEquipment(resource.data) &&
+        (isMovementDepartmentManager() && canAccessEquipment(request.resource.data) ||
+          (isFuelRole() && canAccessEquipment(request.resource.data) &&
+            equipmentProjectId(resource.data) == equipmentProjectId(request.resource.data) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(movementFuelFields())) ||
+          (isWorkshopManager() && canAccessEquipment(request.resource.data) &&
+            equipmentProjectId(resource.data) == equipmentProjectId(request.resource.data) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(workshopEquipmentFields())))
+      );
+      allow delete: if isGeneralManager() ||
+        (isMovementDepartmentManager() && canAccessEquipment(resource.data));
+    }
+
+    match /equipment_assignments/{assignmentId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        (isGeneralManager() || isMovementDepartmentManager());
+      allow update: if isGeneralManager() || (
+        isMovementDepartmentManager() && canAccessScopedRecord(resource.data) &&
+        canAccessScopedRecord(request.resource.data) && scopeUnchanged() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'toDate', 'updatedAt'
+        ])
+      );
+      allow delete: if isGeneralManager();
+    }
+
+    match /diesel_consumption_logs/{logId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        nonEmptyString(request.resource.data.get('projectId', '')) && isFuelRole() &&
+        request.resource.data.get('recordedByUid', '') == request.auth.uid;
+      allow update: if isGeneralManager();
+      allow delete: if isGeneralManager() ||
+        (isFuelRole() && canAccessScopedRecord(resource.data));
+    }
+
+    match /maintenance_logs/{logId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        isWorkshopManager() &&
+        request.resource.data.get('recordedByUid', '') == request.auth.uid;
+      allow update: if isGeneralManager() || (
+        isWorkshopManager() && canAccessScopedRecord(resource.data) &&
+        canAccessScopedRecord(request.resource.data) && scopeUnchanged() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'closedAt', 'updatedAt'
+        ])
+      );
+      allow delete: if isGeneralManager() ||
+        (isWorkshopManager() && canAccessScopedRecord(resource.data));
+    }
+
+    match /project_fuel_daily/{recordId} {
+      allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
+      allow create: if canCreateScopedRecord(request.resource.data) &&
+        nonEmptyString(request.resource.data.get('projectId', '')) && isFuelRole();
+      allow update: if isGeneralManager() || (
+        isFuelRole() && canAccessScopedRecord(resource.data) &&
+        canAccessScopedRecord(request.resource.data) && scopeUnchanged() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'totalLiters', 'totalCost', 'totalWorkUnits', 'recordsCount',
+          'equipmentIds', 'updatedAt'
+        ])
+      );
+      allow delete: if isGeneralManager() ||
+        (isFuelRole() && canAccessScopedRecord(resource.data));
+    }
+
+    // Legacy shared lookup tables have no project/governorate fields. They
+    // remain usable only by an enabled, scoped application account.
+    match /equipment_consumption_rules/{recordId} {
+      allow read: if canReadSharedData();
+      allow write: if isGeneralManager() || isMovementDepartmentManager();
+    }
+    match /diesel_consumption_rules/{recordId} {
+      allow read: if canReadSharedData();
+      allow write: if isGeneralManager() || isMovementDepartmentManager();
+    }
+    match /equipment_costs/{recordId} {
+      allow read: if canReadSharedData();
+      allow write: if isGeneralManager() || isMovementDepartmentManager();
+    }
+    match /reference_data/{recordId} {
+      allow read: if canReadSharedData();
+      allow write: if isGeneralManager() || isMovementDepartmentManager();
+    }
+
+    // Older imported tables are not used by the current project workflow.
+    // Keep authenticated, correctly-scoped staff able to read them, but do
+    // not grant anonymous or profile-less access.
+    match /mahfth/{recordId} {
+      allow read: if canReadSharedData();
+      allow write: if isGeneralManager() || isProjectsDepartmentManager();
+    }
+    match /erea/{recordId} {
+      allow read: if canReadSharedData();
+      allow write: if isGeneralManager() || isProjectsDepartmentManager();
+    }
+    match /gaha/{recordId} {
+      allow read: if canReadSharedData();
+      allow write: if isGeneralManager() || isProjectsDepartmentManager();
+    }
+    match /albnd/{recordId} {
+      allow read: if canReadSharedData();
+      allow write: if isGeneralManager() || isProjectsDepartmentManager();
+    }
+    match /almode/{recordId} {
+      allow read: if canReadSharedData();
+      allow write: if isGeneralManager() || isProjectsDepartmentManager();
+    }
+    match /project/{recordId} {
+      allow read: if canReadSharedData();
+      allow write: if isGeneralManager() || isProjectsDepartmentManager();
+    }
+    match /table_cama/{recordId} {
+      allow read: if canReadSharedData();
+      allow write: if isGeneralManager() || isProjectsDepartmentManager();
+    }
+    match /anjaze_cama/{recordId} {
+      allow read: if canReadSharedData();
+      allow write: if isGeneralManager() || isProjectsDepartmentManager();
+    }
+
+    // No collection omitted above is readable or writable from a client.
+    // Firestore grants are ORed across match blocks, so keep this deny-all
+    // catch-all and never add a signed-in wildcard allow beside it.
+    match /{document=**} {
+      allow read, write: if false;
+    }
   }
 }

@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
@@ -28,6 +29,19 @@ class WarehousesPage extends StatefulWidget {
 class _WarehousesPageState extends State<WarehousesPage> {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
+  ProjectAccess _access = ProjectAccess.pending;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAccess();
+  }
+
+  Future<void> _loadAccess() async {
+    final access = await ProjectAccess.resolve();
+    if (!mounted) return;
+    setState(() => _access = access);
+  }
 
   String _search = '';
   bool _saving = false;
@@ -44,6 +58,10 @@ class _WarehousesPageState extends State<WarehousesPage> {
   }
 
   Future<void> _openNewItemDialog() async {
+    if (!_access.isResolved || !_access.scope.isValid) {
+      AppWidgets.showError(context, 'تعذر التحقق من نطاق المحافظة.');
+      return;
+    }
     final nameCtrl = TextEditingController();
     final unitCtrl = TextEditingController(text: 'وحدة');
     final qtyCtrl = TextEditingController(text: '0');
@@ -174,6 +192,10 @@ class _WarehousesPageState extends State<WarehousesPage> {
             ? 'المخزن الرئيسي'
             : locCtrl.text.trim(),
         'createdBy': _auth.currentUser?.uid ?? '',
+        if (_access.scope.isScoped) ...<String, dynamic>{
+          'governorateId': _access.scope.governorateId,
+          'governorateName': _access.scope.governorateName,
+        },
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
@@ -198,8 +220,17 @@ class _WarehousesPageState extends State<WarehousesPage> {
     required Map<String, dynamic> itemData,
     required bool isIncoming,
   }) async {
-    final projectsSnap = await _firestore.collection('projects').get();
-    final projects = projectsSnap.docs;
+    if (!_access.isResolved || !_access.scope.isValid ||
+        !_access.allowsRecord(
+          itemData['projectId']?.toString(),
+          itemData['governorateId']?.toString(),
+        )) {
+      AppWidgets.showError(context, 'الصنف المخزني خارج نطاق محافظتك.');
+      return;
+    }
+    final projects = await _access
+        .projectsStream(_firestore.collection('projects'))
+        .first;
 
     String selectedProjectId =
         !isIncoming && projects.isNotEmpty ? projects.first.id : '';
@@ -293,6 +324,16 @@ class _WarehousesPageState extends State<WarehousesPage> {
       noteCtrl.dispose();
       return;
     }
+    if (!isIncoming &&
+        (selectedProjectId.isEmpty ||
+            projects.every((project) => project.id != selectedProjectId) ||
+            (_access.assignmentRestricted &&
+                !_access.allows(selectedProjectId)))) {
+      qtyCtrl.dispose();
+      noteCtrl.dispose();
+      AppWidgets.showError(context, 'المشروع خارج نطاق محافظتك أو غير مسند إليك.');
+      return;
+    }
 
     setState(() => _saving = true);
     try {
@@ -334,6 +375,10 @@ class _WarehousesPageState extends State<WarehousesPage> {
           'unitCost': ProjectCosts.nonNegative(itemData['unitCost']),
           'projectId': selectedProjectId,
           'projectName': projectName,
+          if (_access.scope.isScoped) ...<String, dynamic>{
+            'governorateId': _access.scope.governorateId,
+            'governorateName': _access.scope.governorateName,
+          },
           'note': noteCtrl.text.trim(),
           'createdBy': _auth.currentUser?.uid ?? '',
           'createdAt': FieldValue.serverTimestamp(),
@@ -357,6 +402,20 @@ class _WarehousesPageState extends State<WarehousesPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_access.isResolved) {
+      return AppScaffold(
+        title: 'المخازن',
+        showBackButton: !widget.isHome,
+        child: const AppLoading(message: 'جاري التحقق من نطاق المحافظة...'),
+      );
+    }
+    if (!_access.scope.isValid) {
+      return AppScaffold(
+        title: 'المخازن',
+        showBackButton: !widget.isHome,
+        child: const AppError(message: 'تعذر التحقق من محافظة الحساب.'),
+      );
+    }
     return AppScaffold(
       title: 'المخازن',
       showBackButton: !widget.isHome,
@@ -395,8 +454,10 @@ class _WarehousesPageState extends State<WarehousesPage> {
             ),
             AppSpacing.verticalSm,
             Expanded(
-              child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: _firestore.collection('warehouse_items').snapshots(),
+              child: StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+                stream: _access.recordsStream(
+                  _firestore.collection('warehouse_items'),
+                ),
                 builder: (context, snap) {
                   if (snap.connectionState == ConnectionState.waiting) {
                     return const AppLoading(message: 'جاري تحميل المخازن...');
@@ -405,7 +466,8 @@ class _WarehousesPageState extends State<WarehousesPage> {
                     return AppError(message: 'تعذر التحميل:\n${snap.error}');
                   }
 
-                  final allItems = snap.data?.docs ?? const [];
+                  final allItems = snap.data ??
+                      <QueryDocumentSnapshot<Map<String, dynamic>>>[];
                   final filtered = allItems.where((doc) {
                     if (_search.isEmpty) return true;
                     final n = _text(doc.data()['name']).toLowerCase();

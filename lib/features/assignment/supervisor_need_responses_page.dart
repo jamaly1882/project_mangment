@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
@@ -35,6 +36,21 @@ class _SupervisorNeedResponsesPageState
 
   String _filter = 'quoted'; // quoted | all
   bool _saving = false;
+  ProjectAccess _access = ProjectAccess.pending;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAccess();
+  }
+
+  Future<void> _loadAccess() async {
+    final ProjectAccess access = await ProjectAccess.resolve(
+      userProjectIds: widget.projectIds,
+    );
+    if (!mounted) return;
+    setState(() => _access = access);
+  }
 
   String _text(dynamic v, {String fallback = ''}) {
     final s = (v ?? '').toString().trim();
@@ -94,6 +110,15 @@ class _SupervisorNeedResponsesPageState
     required Map<String, dynamic> data,
     required bool isMatching,
   }) async {
+    final String projectId = _text(data['projectId']);
+    if (!_access.isResolved ||
+        !_access.scope.isValid ||
+        !_access.allowsRecord(projectId, _text(data['governorateId'])) ||
+        (widget.projectIds.isNotEmpty &&
+            !widget.projectIds.contains(projectId))) {
+      AppWidgets.showError(context, 'الطلب خارج نطاق المحافظة أو الإسناد.');
+      return;
+    }
     final noteCtrl = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
@@ -175,7 +200,21 @@ class _SupervisorNeedResponsesPageState
 
   @override
   Widget build(BuildContext context) {
-    final uid = _auth.currentUser?.uid ?? '';
+    if (!_access.isResolved) {
+      return const AppScaffold(
+        title: 'الرد على طلبات الاحتياج',
+        child: AppLoading(message: 'جاري التحقق من نطاق المشاريع...'),
+      );
+    }
+    if (!_access.scope.isValid ||
+        (!_access.unrestricted && !_access.projectIds.containsAll(
+          widget.projectIds.map((id) => id.trim()).where((id) => id.isNotEmpty),
+        ))) {
+      return const AppScaffold(
+        title: 'الرد على طلبات الاحتياج',
+        child: AppError(message: 'تعذر التحقق من نطاق المحافظة أو الإسناد.'),
+      );
+    }
 
     return AppScaffold(
       title: 'الرد على طلبات الاحتياج',
@@ -212,8 +251,11 @@ class _SupervisorNeedResponsesPageState
             ),
             AppSpacing.verticalMd,
             Expanded(
-              child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: _firestore.collection('need_requests').snapshots(),
+              child: StreamBuilder<
+                  List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+                stream: _access.recordsStream(
+                  _firestore.collection('need_requests'),
+                ),
                 builder: (context, snap) {
                   if (snap.connectionState == ConnectionState.waiting) {
                     return const AppLoading(
@@ -223,14 +265,24 @@ class _SupervisorNeedResponsesPageState
                     return AppError(message: 'تعذر التحميل:\n${snap.error}');
                   }
 
-                  final docs = (snap.data?.docs ?? const []).where((doc) {
+                  final Set<String> requested = widget.projectIds
+                      .map((id) => id.trim())
+                      .where((id) => id.isNotEmpty)
+                      .toSet();
+                  final docs = (snap.data ??
+                          <QueryDocumentSnapshot<Map<String, dynamic>>>[])
+                      .where((doc) {
                     final d = doc.data();
-                    final pid = _text(d['projectId']);
-                    final inProject = widget.projectIds.isEmpty
-                        ? _text(d['createdBy']) == uid
-                        : widget.projectIds.contains(pid) ||
-                            _text(d['createdBy']) == uid;
-                    if (!inProject) return false;
+                    final String projectId = _text(d['projectId']);
+                    final bool inScope = _access.unrestricted
+                        ? requested.isEmpty || requested.contains(projectId)
+                        : _access.allowsRecord(
+                                projectId,
+                                _text(d['governorateId']),
+                              ) &&
+                              (requested.isEmpty ||
+                                  requested.contains(projectId));
+                    if (!inScope) return false;
                     if (_filter == 'quoted') {
                       return _text(d['status']) == 'quoted_to_supervisor';
                     }

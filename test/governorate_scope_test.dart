@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azal/core/constants/roles.dart';
 import 'package:azal/core/services/governorate_scope.dart';
+import 'package:azal/core/services/project_access.dart';
 
 // ============================================================
 // هيكل المحافظات: الأدوار والنطاق
@@ -43,6 +44,10 @@ void main() {
 
     test('مشرف المحافظة نفسه مقيَّد بمحافظة', () {
       expect(AppRoles.isGovernorateScoped(AppRoles.governorateManager), isTrue);
+    });
+
+    test('المحاسب لا يدخل دون إسناد مشروع صريح', () {
+      expect(AppRoles.requiresProjectBinding(AppRoles.projectAccountant), isTrue);
     });
 
     test('المشرف الرئيسي العام غير مقيَّد بمحافظة', () {
@@ -145,6 +150,26 @@ void main() {
         2,
       );
     });
+
+    test('نطاق المحافظة بلا معرّف غير صالح ولا يتحول إلى نطاق عام', () {
+      const scope = GovernorateScope(
+        role: AppRoles.governorateManager,
+        governorateId: '',
+        governorateName: '',
+      );
+
+      expect(scope.isValid, isFalse);
+      expect(scope.includes(<String, dynamic>{'governorateId': 'sanaa'}), isFalse);
+      expect(scope.filter(<Map<String, dynamic>>[
+        <String, dynamic>{'governorateId': 'sanaa'},
+      ], (row) => row), isEmpty);
+    });
+
+    test('النطاق غير المحسوم يمنع العرض بدل منح كل المحافظات', () {
+      expect(GovernorateScope.unresolved.isResolved, isFalse);
+      expect(GovernorateScope.unresolved.isValid, isFalse);
+      expect(GovernorateScope.unresolved.includes(const <String, dynamic>{}), isFalse);
+    });
   });
 
   group('GovernorateFields — حقول التسجيل على الحساب', () {
@@ -179,6 +204,72 @@ void main() {
         AppRoles.parentOf(AppRoles.projectSupervisor),
         AppRoles.qualityCostManager,
       );
+    });
+  });
+
+  group('ProjectAccess — المحافظة ∩ الإسناد', () {
+    test('النطاق المؤقت/المرفوض لا يسمح بقراءة أي مشروع', () {
+      expect(ProjectAccess.pending.isLoading, isTrue);
+      expect(ProjectAccess.pending.allows('p1'), isFalse);
+      expect(ProjectAccess.denied.unrestricted, isFalse);
+      expect(ProjectAccess.denied.allows('p1'), isFalse);
+    });
+
+    test('الحساب المقيّد يرى المشروع المسند داخل المحافظة فقط', () {
+      const access = ProjectAccess(
+        scope: GovernorateScope(
+          role: AppRoles.projectEngineer,
+          governorateId: 'sanaa',
+          governorateName: 'صنعاء',
+        ),
+        projectIds: <String>{'p-sanaa-1'},
+        isRestricted: true,
+        assignmentRestricted: true,
+      );
+
+      expect(access.allows('p-sanaa-1'), isTrue);
+      expect(access.allows('p-sanaa-2'), isFalse);
+      expect(access.allows('p-aden-1'), isFalse);
+      expect(access.allows(null), isFalse);
+    });
+
+    test('الإسناد لا يتجاوز المحافظة حتى عند ورود مشروع مخالف', () {
+      // قائمة projectIds المحسوبة هي تقاطع المحافظة والإسناد، لا الإسناد وحده.
+      const access = ProjectAccess(
+        scope: GovernorateScope(
+          role: AppRoles.projectSupervisor,
+          governorateId: 'sanaa',
+          governorateName: 'صنعاء',
+        ),
+        projectIds: <String>{'p-sanaa-1'},
+        isRestricted: true,
+        assignmentRestricted: true,
+      );
+
+      expect(access.allows('p-aden-1'), isFalse);
+      expect(access.allowsRecord('', 'sanaa'), isFalse);
+    });
+
+    test('مدير المحافظة يرى سجلًا بلا مشروع إذا ورث governorateId فقط', () {
+      const access = ProjectAccess(
+        scope: GovernorateScope(
+          role: AppRoles.financialManager,
+          governorateId: 'sanaa',
+          governorateName: 'صنعاء',
+        ),
+        projectIds: <String>{'p-sanaa-1'},
+        isRestricted: true,
+      );
+
+      expect(access.allowsRecord('', 'sanaa'), isTrue);
+      expect(access.allowsRecord('', 'aden'), isFalse);
+      expect(access.allowsRecord('p-aden-1', 'sanaa'), isFalse);
+      expect(access.allowsRecord('p-sanaa-1', 'aden'), isTrue);
+    });
+
+    test('النطاق العام محصور بالمشرف الرئيسي', () {
+      expect(ProjectAccess.all.unrestricted, isTrue);
+      expect(ProjectAccess.all.allows('any-project'), isTrue);
     });
   });
 }

@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -11,7 +12,10 @@ import 'engineer_item_page.dart';
 class EngineerPage extends StatelessWidget {
   const EngineerPage({
     super.key,
+    required this.access,
   });
+
+  final ProjectAccess access;
 
   // ============================================================
   // Firestore
@@ -24,25 +28,23 @@ class EngineerPage extends StatelessWidget {
   // جلب البنود المسندة للمهندس الحالي
   // ============================================================
 
-  Stream<QuerySnapshot<Map<String, dynamic>>> itemsStream() {
-    final User? currentUser =
-        FirebaseAuth.instance.currentUser;
+  Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> itemsStream() {
+    final User? currentUser = FirebaseAuth.instance.currentUser;
 
-    if (currentUser == null) {
-      return const Stream.empty();
+    if (currentUser == null ||
+        !access.isResolved ||
+        !access.scope.isValid ||
+        access.projectIds.isEmpty) {
+      return Stream.value(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
     }
 
-    return _firestore
-        .collection('items')
-        .where(
-          'engineerId',
-          isEqualTo: currentUser.uid,
-        )
-        .where(
-          'status',
-          isEqualTo: 'active',
-        )
-        .snapshots();
+    return access.recordsStream(_firestore.collection('items')).map(
+      (documents) => documents
+          .where((doc) =>
+              doc.data()['engineerId']?.toString() == currentUser.uid &&
+              doc.data()['status']?.toString() == 'active')
+          .toList(growable: false),
+    );
   }
 
   // ============================================================
@@ -161,7 +163,7 @@ class EngineerPage extends StatelessWidget {
       child: currentUser == null
           ? const _NotLoggedInView()
           : StreamBuilder<
-              QuerySnapshot<Map<String, dynamic>>>(
+              List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
               stream: itemsStream(),
               builder: (
                 context,
@@ -198,7 +200,7 @@ class EngineerPage extends StatelessWidget {
                         QueryDocumentSnapshot<
                             Map<String, dynamic>>>
                     documents =
-                    snapshot.data?.docs ?? [];
+                    snapshot.data ?? [];
 
                 // ==================================================
                 // لا توجد بنود

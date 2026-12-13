@@ -41,12 +41,14 @@ class ProjectsPage extends StatefulWidget {
   const ProjectsPage({
     super.key,
     this.governorateId,
+    this.governorateName,
   });
 
   /// تقييد الصفحة بمحافظة (يُمرَّر من شاشة مشرف المحافظة أو مديرها).
   ///
   /// فارغ = كل المحافظات (المشرف الرئيسي العام).
   final String? governorateId;
+  final String? governorateName;
 
   @override
   State<ProjectsPage> createState() => _ProjectsPageState();
@@ -156,7 +158,13 @@ class _ProjectsPageState extends State<ProjectsPage> {
     try {
       // Normal updates arrive through the listener; only an explicit pull
       // requests the server again.
-      await _firestore.collection('projects').get(const GetOptions(source: Source.server));
+      final String governorateId = (widget.governorateId ?? '').trim();
+      final query = governorateId.isEmpty
+          ? _firestore.collection('projects')
+          : _firestore
+              .collection('projects')
+              .where('governorateId', isEqualTo: governorateId);
+      await query.get(const GetOptions(source: Source.server));
     } catch (e) {
       if (mounted) AppWidgets.showError(context, 'تعذر تحديث المشاريع. تحقق من الاتصال.');
     }
@@ -170,9 +178,10 @@ class _ProjectsPageState extends State<ProjectsPage> {
     await showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (_) {
-        return const ProjectFormDialog();
-      },
+      builder: (_) => ProjectFormDialog(
+        governorateId: widget.governorateId,
+        governorateName: widget.governorateName,
+      ),
     );
   }
 
@@ -191,6 +200,8 @@ class _ProjectsPageState extends State<ProjectsPage> {
         return ProjectFormDialog(
           projectId: projectId,
           existingData: data,
+          governorateId: widget.governorateId,
+          governorateName: widget.governorateName,
         );
       },
     );
@@ -1202,11 +1213,15 @@ class ProjectFormDialog
   final String? projectId;
   final Map<String, dynamic>?
       existingData;
+  final String? governorateId;
+  final String? governorateName;
 
   const ProjectFormDialog({
     super.key,
     this.projectId,
     this.existingData,
+    this.governorateId,
+    this.governorateName,
   });
 
   @override
@@ -1279,10 +1294,14 @@ class _ProjectFormDialogState
 
 
     _selectedGovernorateId =
-        data?['governorateId']?.toString();
+        (widget.governorateId?.trim().isNotEmpty == true
+            ? widget.governorateId
+            : data?['governorateId']?.toString());
 
     _selectedGovernorateName =
-        data?['governorateName']?.toString();
+        (widget.governorateName?.trim().isNotEmpty == true
+            ? widget.governorateName
+            : data?['governorateName']?.toString());
 
     _selectedDistrictId =
         data?['districtId']?.toString();
@@ -1406,6 +1425,22 @@ class _ProjectFormDialogState
         'اختر المحافظة',
       );
 
+      return;
+    }
+
+    final String scopedGovernorateId =
+        (widget.governorateId ?? '').trim();
+    if (scopedGovernorateId.isNotEmpty &&
+        (_selectedGovernorateId != scopedGovernorateId ||
+            (_isEditing &&
+                (widget.existingData?['governorateId'] ?? '')
+                        .toString()
+                        .trim() !=
+                    scopedGovernorateId))) {
+      AppWidgets.showError(
+        context,
+        'لا يمكن إضافة أو تعديل مشروع خارج نطاق محافظتك.',
+      );
       return;
     }
 
@@ -1650,13 +1685,21 @@ class _ProjectFormDialogState
     return StreamBuilder<
         QuerySnapshot<
             Map<String, dynamic>>>(
-      stream: _firestore
-          .collection('governorates')
-          .where(
-            'active',
-            isEqualTo: true,
-          )
-          .snapshots(),
+      stream: (() {
+        final String scopedGovernorateId =
+            (widget.governorateId ?? '').trim();
+        Query<Map<String, dynamic>> query =
+            _firestore.collection('governorates');
+        if (scopedGovernorateId.isNotEmpty) {
+          query = query.where(
+            FieldPath.documentId,
+            isEqualTo: scopedGovernorateId,
+          );
+        } else {
+          query = query.where('active', isEqualTo: true);
+        }
+        return query.snapshots();
+      })(),
       builder:
           (context, snapshot) {
         if (snapshot.connectionState ==
@@ -1678,8 +1721,9 @@ class _ProjectFormDialogState
           );
         }
 
-        final docs =
-            snapshot.data?.docs ?? [];
+        final docs = (snapshot.data?.docs ?? const [])
+            .where((doc) => doc.data()['active'] != false)
+            .toList();
 
         if (docs.isEmpty) {
           return const AppEmpty(
@@ -1732,7 +1776,7 @@ class _ProjectFormDialogState
             },
           ).toList(),
           onChanged:
-              _loading
+              _loading || widget.governorateId?.trim().isNotEmpty == true
                   ? null
                   : (value) {
                       if (value == null) {
@@ -1873,31 +1917,21 @@ class _ProjectFormDialogState
               );
             },
           ).toList(),
-          onChanged:
-              _loading
-                  ? null
-                  : (value) {
-                      if (value == null) {
-                        return;
-                      }
+          onChanged: _loading
+              ? null
+              : (value) {
+                  if (value == null) return;
 
-                      final doc =
-                          sortedDocs.firstWhere(
-                        (element) =>
-                            element.id == value,
-                      );
+                  final doc = sortedDocs.firstWhere(
+                    (element) => element.id == value,
+                  );
+                  final data = doc.data();
 
-                      final data =
-                          doc.data();
-
-                      setState(() {
-                        _selectedDistrictId =
-                            value;
-
-                        _selectedDistrictName =
-                            data['name']?.toString();
-                      });
-                    },
+                  setState(() {
+                    _selectedDistrictId = value;
+                    _selectedDistrictName = data['name']?.toString();
+                  });
+                },
         );
       },
     );

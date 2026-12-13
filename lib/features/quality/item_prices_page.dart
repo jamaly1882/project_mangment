@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants/unit_analysis_prices.dart';
 import '../../core/services/cost_prices.dart';
 import '../../core/services/unit_analysis_import.dart';
+import '../../core/services/project_access.dart';
 import '../../core/services/project_cost_sync.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
@@ -26,12 +27,14 @@ import 'price_import_dialog.dart';
 ///
 /// المشرف يرى الأسعار في صفحته للقراءة فقط: يقفلها مدير التكلفة والإنتاج.
 class ItemPricesPage extends StatefulWidget {
-  /// المشاريع المرتبطة بالمدير (فارغة = كل المشاريع).
+  /// المشاريع المرتبطة بالمدير، بعد تقاطعها مع نطاق الوصول الموثوق.
   final List<String> projectIds;
+  final ProjectAccess access;
 
   const ItemPricesPage({
     super.key,
     this.projectIds = const <String>[],
+    required this.access,
   });
 
   @override
@@ -76,7 +79,12 @@ class _ItemPricesPageState extends State<ItemPricesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final linkedOnly = widget.projectIds.isNotEmpty;
+    if (!widget.access.isResolved || !widget.access.scope.isValid) {
+      return const AppScaffold(
+        title: 'أسعار التكاليف',
+        child: AppError(message: 'تعذر التحقق من نطاق المحافظة والمشاريع.'),
+      );
+    }
 
     return AppScaffold(
       title: 'أسعار التكاليف',
@@ -106,8 +114,11 @@ class _ItemPricesPageState extends State<ItemPricesPage> {
             ),
             AppSpacing.verticalMd,
             Expanded(
-              child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: _firestore.collection('items').snapshots(),
+              child: StreamBuilder<
+                  List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+                stream: widget.access.recordsStream(
+                  _firestore.collection('items'),
+                ),
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
                     return AppError(
@@ -120,13 +131,13 @@ class _ItemPricesPageState extends State<ItemPricesPage> {
                     return const AppLoading(message: 'جاري تحميل البنود...');
                   }
 
-                  final docs = (snapshot.data?.docs ??
+                  final docs = (snapshot.data ??
                           <QueryDocumentSnapshot<Map<String, dynamic>>>[])
                       .where(
-                        (doc) => linkedOnly
-                            ? widget.projectIds
-                                .contains(_text(doc.data()['projectId']))
-                            : true,
+                        (doc) => widget.access.unrestricted ||
+                            widget.projectIds.contains(
+                              _text(doc.data()['projectId']),
+                            ),
                       )
                       .where((doc) => _matches(doc.data()))
                       .toList();

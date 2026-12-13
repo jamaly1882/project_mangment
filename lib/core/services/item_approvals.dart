@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'project_access.dart';
+
 // ============================================================
 // طلبات الكميات الإضافية وتمديد وقت البند
 // ============================================================
@@ -625,18 +627,30 @@ class ItemApprovals {
     String? projectId,
     String? kind,
     String? status,
+    ProjectAccess? access,
   }) {
-    Query<Map<String, dynamic>> query = _collection;
-
-    if (projectId != null && projectId.isNotEmpty) {
-      query = query.where('projectId', isEqualTo: projectId);
+    final Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> source;
+    if (access != null) {
+      source = access.recordsStream(_collection);
+    } else {
+      Query<Map<String, dynamic>> query = _collection;
+      if (projectId != null && projectId.isNotEmpty) {
+        query = query.where('projectId', isEqualTo: projectId);
+      }
+      source = query.snapshots().map((snapshot) => snapshot.docs);
     }
 
-    return query.snapshots().map((snapshot) {
+    return source.map((documents) {
       final List<ItemApproval> approvals = <ItemApproval>[];
 
-      for (final doc in snapshot.docs) {
+      for (final doc in documents) {
         final ItemApproval approval = ItemApproval.fromDoc(doc);
+        if (projectId != null &&
+            projectId.isNotEmpty &&
+            approval.projectId != projectId) {
+          continue;
+        }
+        if (access != null && !access.allows(approval.projectId)) continue;
 
         if (kind != null && kind.isNotEmpty && approval.kind != kind) {
           continue;
@@ -667,20 +681,28 @@ class ItemApprovals {
   /// في صفحة المشرف ومنع تكرار الطلب.
   static Future<ItemApproval?> pendingFor({
     required String itemId,
+    required String projectId,
     String kind = ApprovalKind.extraQuantity,
   }) async {
-    if (itemId.isEmpty) return null;
+    if (itemId.isEmpty || projectId.isEmpty) return null;
 
     try {
-      final snapshot =
-          await _collection.where('itemId', isEqualTo: itemId).get();
+      // Read only this project's approval queue; itemId is filtered locally
+      // to avoid an unscoped collection query that Firestore rules must deny.
+      final snapshot = await _collection
+          .where('projectId', isEqualTo: projectId)
+          .get();
 
       ItemApproval? latest;
 
       for (final doc in snapshot.docs) {
         final ItemApproval approval = ItemApproval.fromDoc(doc);
 
-        if (approval.kind != kind || !approval.isPending) continue;
+        if (approval.itemId != itemId ||
+            approval.kind != kind ||
+            !approval.isPending) {
+          continue;
+        }
 
         if (latest == null ||
             (approval.createdAt ?? DateTime(2000))
@@ -730,10 +752,10 @@ class ItemApprovals {
     }
 
     try {
-      // حقل واحد فقط: الفلاتر الثلاثة معًا تحتاج فهرسًا مركّبًا،
-      // وغيابه كان يجعل الطلب يفشل بصمت فلا يصل إلى مدير التكلفة والإنتاج.
-      final existing =
-          await _collection.where('itemId', isEqualTo: itemId).get();
+      // Project ID is the authorization boundary; filter by item locally.
+      final existing = await _collection
+          .where('projectId', isEqualTo: projectId)
+          .get();
 
       for (final doc in existing.docs) {
         final data = doc.data();
@@ -743,8 +765,9 @@ class ItemApprovals {
                 ApprovalStatus.pending;
         final bool sameProject =
             (data['projectId'] ?? '').toString() == projectId;
+        final bool sameItem = (data['itemId'] ?? '').toString() == itemId;
 
-        if (sameKind && sameStatus && sameProject) return doc.id;
+        if (sameKind && sameStatus && sameProject && sameItem) return doc.id;
       }
 
       final safePercent =

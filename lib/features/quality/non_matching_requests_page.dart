@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
@@ -20,9 +21,11 @@ class NonMatchingRequestsPage extends StatefulWidget {
   const NonMatchingRequestsPage({
     super.key,
     this.projectIds = const <String>[],
+    required this.access,
   });
 
   final List<String> projectIds;
+  final ProjectAccess access;
 
   @override
   State<NonMatchingRequestsPage> createState() =>
@@ -49,6 +52,18 @@ class _NonMatchingRequestsPageState extends State<NonMatchingRequestsPage> {
     required String dialogTitle,
     required String successMessage,
   }) async {
+    final String projectId = _text(data['projectId']);
+    if (!widget.access.isResolved ||
+        !widget.access.scope.isValid ||
+        !widget.access.allowsRecord(
+          projectId,
+          _text(data['governorateId']),
+        ) ||
+        (!widget.access.unrestricted &&
+            !widget.projectIds.contains(projectId))) {
+      AppWidgets.showError(context, 'الطلب خارج نطاق المحافظة أو الإسناد.');
+      return;
+    }
     final noteCtrl = TextEditingController(
       text: _text(data['costManagerNote']),
     );
@@ -105,7 +120,12 @@ class _NonMatchingRequestsPageState extends State<NonMatchingRequestsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final linkedOnly = widget.projectIds.isNotEmpty;
+    if (!widget.access.isResolved || !widget.access.scope.isValid) {
+      return const AppScaffold(
+        title: 'الطلبات غير المطابقة',
+        child: AppError(message: 'تعذر التحقق من نطاق المحافظة والمشاريع.'),
+      );
+    }
 
     return AppScaffold(
       title: 'الطلبات غير المطابقة',
@@ -124,8 +144,11 @@ class _NonMatchingRequestsPageState extends State<NonMatchingRequestsPage> {
             ),
             AppSpacing.verticalMd,
             Expanded(
-              child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: _firestore.collection('need_requests').snapshots(),
+              child: StreamBuilder<
+                  List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+                stream: widget.access.recordsStream(
+                  _firestore.collection('need_requests'),
+                ),
                 builder: (context, snap) {
                   if (snap.connectionState == ConnectionState.waiting) {
                     return const AppLoading(
@@ -135,10 +158,13 @@ class _NonMatchingRequestsPageState extends State<NonMatchingRequestsPage> {
                     return AppError(message: 'تعذر التحميل:\n${snap.error}');
                   }
 
-                  final docs = (snap.data?.docs ?? const []).where((doc) {
+                  final docs = (snap.data ??
+                          <QueryDocumentSnapshot<Map<String, dynamic>>>[])
+                      .where((doc) {
                     final d = doc.data();
-                    if (linkedOnly &&
-                        !widget.projectIds.contains(_text(d['projectId']))) {
+                    final projectId = _text(d['projectId']);
+                    if (!widget.access.unrestricted &&
+                        !widget.projectIds.contains(projectId)) {
                       return false;
                     }
                     return _text(d['status']) == 'non_matching_cost_mgr' ||

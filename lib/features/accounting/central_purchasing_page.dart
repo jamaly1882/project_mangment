@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
@@ -28,6 +29,19 @@ class CentralPurchasingPage extends StatefulWidget {
 class _CentralPurchasingPageState extends State<CentralPurchasingPage> {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
+  ProjectAccess _access = ProjectAccess.pending;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAccess();
+  }
+
+  Future<void> _loadAccess() async {
+    final access = await ProjectAccess.resolve();
+    if (!mounted) return;
+    setState(() => _access = access);
+  }
 
   String _statusFilter = 'all';
   bool _saving = false;
@@ -69,8 +83,21 @@ class _CentralPurchasingPageState extends State<CentralPurchasingPage> {
     Map<String, dynamic>? fromNeedRequest,
     String? needRequestId,
   }) async {
-    final projects = projectsList ??
-        (await _firestore.collection('projects').get()).docs;
+    if (!_access.isResolved || !_access.scope.isValid) {
+      AppWidgets.showError(context, 'تعذر التحقق من نطاق المحافظة.');
+      return;
+    }
+    final projects = projectsList ?? await _access
+        .projectsStream(_firestore.collection('projects'))
+        .first;
+    if (fromNeedRequest != null &&
+        !_access.allowsRecord(
+          fromNeedRequest['projectId']?.toString(),
+          fromNeedRequest['governorateId']?.toString(),
+        )) {
+      AppWidgets.showError(context, 'طلب الاحتياج خارج نطاق محافظتك.');
+      return;
+    }
 
     String selectedProjectId =
         _text(fromNeedRequest?['projectId']).isNotEmpty
@@ -231,6 +258,19 @@ class _CentralPurchasingPageState extends State<CentralPurchasingPage> {
       noteCtrl.dispose();
       return;
     }
+    if (selectedProjectId.isNotEmpty &&
+        (projects.every((project) => project.id != selectedProjectId) ||
+            (_access.assignmentRestricted &&
+                !_access.allows(selectedProjectId)))) {
+      itemCtrl.dispose();
+      supplierCtrl.dispose();
+      qtyCtrl.dispose();
+      unitCtrl.dispose();
+      unitPriceCtrl.dispose();
+      noteCtrl.dispose();
+      AppWidgets.showError(context, 'المشروع خارج نطاق محافظتك.');
+      return;
+    }
 
     setState(() => _saving = true);
     try {
@@ -249,6 +289,10 @@ class _CentralPurchasingPageState extends State<CentralPurchasingPage> {
       await _firestore.collection('purchase_orders').add(<String, dynamic>{
         'projectId': selectedProjectId,
         'projectName': projectName,
+        if (_access.scope.isScoped) ...<String, dynamic>{
+          'governorateId': _access.scope.governorateId,
+          'governorateName': _access.scope.governorateName,
+        },
         'categoryKey': categoryKey,
         'categoryLabel': ProjectCosts.categoryByKey(categoryKey)?.label ?? '',
         'itemName': itemCtrl.text.trim(),
@@ -293,7 +337,16 @@ class _CentralPurchasingPageState extends State<CentralPurchasingPage> {
 
   Future<void> _updateStatus(String docId, String status) async {
     try {
-      await _firestore.collection('purchase_orders').doc(docId).set(
+      final ref = _firestore.collection('purchase_orders').doc(docId);
+      final existing = await ref.get();
+      if (!_access.allowsRecord(
+        existing.data()?['projectId']?.toString(),
+        existing.data()?['governorateId']?.toString(),
+      )) {
+        AppWidgets.showError(context, 'أمر الشراء خارج نطاق محافظتك.');
+        return;
+      }
+      await ref.set(
         <String, dynamic>{
           'status': status,
           'updatedBy': _auth.currentUser?.uid ?? '',
@@ -313,6 +366,13 @@ class _CentralPurchasingPageState extends State<CentralPurchasingPage> {
     String docId,
     Map<String, dynamic> data,
   ) async {
+    if (!_access.allowsRecord(
+      data['projectId']?.toString(),
+      data['governorateId']?.toString(),
+    )) {
+      AppWidgets.showError(context, 'طلب الاحتياج خارج نطاق محافظتك.');
+      return;
+    }
     final qty = ProjectCosts.nonNegative(data['quantity']);
     final supplierCtrl = TextEditingController(
       text: _text(data['quoteSupplier']),
@@ -485,6 +545,20 @@ class _CentralPurchasingPageState extends State<CentralPurchasingPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_access.isResolved) {
+      return AppScaffold(
+        title: 'مشتريات مركزية',
+        showBackButton: !widget.isHome,
+        child: const AppLoading(message: 'جاري التحقق من نطاق المحافظة...'),
+      );
+    }
+    if (!_access.scope.isValid) {
+      return AppScaffold(
+        title: 'مشتريات مركزية',
+        showBackButton: !widget.isHome,
+        child: const AppError(message: 'تعذر التحقق من محافظة الحساب.'),
+      );
+    }
     return AppScaffold(
       title: 'مشتريات مركزية',
       showBackButton: !widget.isHome,
@@ -505,8 +579,10 @@ class _CentralPurchasingPageState extends State<CentralPurchasingPage> {
             ),
       child: AppPage(
         scrollable: false,
-        child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: _firestore.collection('purchase_orders').snapshots(),
+        child: StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+          stream: _access.recordsStream(
+            _firestore.collection('purchase_orders'),
+          ),
           builder: (context, snap) {
             if (snap.connectionState == ConnectionState.waiting) {
               return const AppLoading(message: 'جاري تحميل المشتريات المركزية...');
@@ -515,7 +591,8 @@ class _CentralPurchasingPageState extends State<CentralPurchasingPage> {
               return AppError(message: 'تعذر التحميل:\n${snap.error}');
             }
 
-            final allOrders = snap.data?.docs ?? const [];
+            final allOrders = snap.data ??
+                <QueryDocumentSnapshot<Map<String, dynamic>>>[];
             final filteredOrders = allOrders.where((doc) {
               if (_statusFilter == 'all') return true;
               return _text(doc.data()['status'], fallback: 'pending') ==
@@ -593,12 +670,13 @@ class _CentralPurchasingPageState extends State<CentralPurchasingPage> {
                     padding: const EdgeInsets.only(bottom: 84),
                     children: [
                       if (!widget.readOnly)
-                        StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                          stream: _firestore
-                              .collection('need_requests')
-                              .snapshots(),
+                        StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+                          stream: _access.recordsStream(
+                            _firestore.collection('need_requests'),
+                          ),
                           builder: (context, reqSnap) {
-                            final allReqs = reqSnap.data?.docs ?? const [];
+                            final allReqs = reqSnap.data ??
+                                <QueryDocumentSnapshot<Map<String, dynamic>>>[];
                             final incomingQuotes = allReqs.where((d) {
                               final st = _text(d.data()['status']);
                               return st == 'sent_to_purchasing' ||

@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/services/equipment_service.dart';
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/equipment_calculations.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -42,6 +43,19 @@ class DieselDashboardPage extends StatefulWidget {
 
 class _DieselDashboardPageState extends State<DieselDashboardPage> {
   final EquipmentService _service = EquipmentService();
+  ProjectAccess _access = ProjectAccess.pending;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAccess();
+  }
+
+  Future<void> _loadAccess() async {
+    final access = await ProjectAccess.resolve();
+    if (!mounted) return;
+    setState(() => _access = access);
+  }
 
   /// آخر سعر لتر استُخدم — يُقترح في التسجيل التالي.
   static double _lastPricePerLiter = 0;
@@ -64,7 +78,10 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
     Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => EquipmentFilePage(equipmentId: equipmentId),
+        builder: (_) => EquipmentFilePage(
+          equipmentId: equipmentId,
+          access: _access,
+        ),
       ),
     );
   }
@@ -104,20 +121,34 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
             ),
           ),
           floatingActionButton: FloatingActionButton.extended(
-            onPressed: _openRecordForm,
+            onPressed: !_access.isResolved || !_access.scope.isValid
+                ? null
+                : _openRecordForm,
             icon: const Icon(Icons.add),
             label: const Text('تسجيل صرف ديزل'),
           ),
-          body: AppContentFrame(
-            maxWidth: 1280,
-            child: TabBarView(
-              children: <Widget>[
-                _equipmentConsumptionTab(),
-                _fuelConsumptionTab(),
-                _supervisorFuelTab(),
-              ],
-            ),
-          ),
+          body: !_access.isResolved
+              ? const Center(child: CircularProgressIndicator())
+              : !_access.scope.isValid
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text(
+                          'تعذر التحقق من نطاق المحافظة أو المشاريع المسندة. أعد تسجيل الدخول أو راجع المسؤول.',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    )
+                  : AppContentFrame(
+                      maxWidth: 1280,
+                      child: TabBarView(
+                        children: <Widget>[
+                          _equipmentConsumptionTab(),
+                          _fuelConsumptionTab(),
+                          _supervisorFuelTab(),
+                        ],
+                      ),
+                    ),
         ),
       ),
     );
@@ -130,7 +161,7 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
 
   Widget _equipmentConsumptionTab() {
     return StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
-      stream: _service.dieselLogsStream(),
+      stream: _service.dieselLogsStream(access: _access),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Center(
@@ -310,6 +341,7 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
           child: ProjectDropdown(
             service: _service,
+            access: _access,
             label: 'تصفية برقم المشروع',
             isRequired: false,
             allowNoneLabel: 'كل المشاريع',
@@ -321,7 +353,7 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
         Expanded(
           child: StreamBuilder<
               List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
-            stream: _service.projectFuelDailyStream(),
+            stream: _service.projectFuelDailyStream(access: _access),
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return Center(
@@ -510,6 +542,7 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
                         children: <Widget>[
                           EquipmentDropdown(
                             service: _service,
+                            access: _access,
                             selectedId: selected?.id,
                             onChanged: (EquipmentDoc? value) {
                               setDialogState(() {
@@ -626,6 +659,17 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
                               );
                               return;
                             }
+                            if (!_access.allowsEquipment(
+                              selected!.projectId,
+                              selected!.data['governorateId']?.toString(),
+                            )) {
+                              showMovementMessage(
+                                context,
+                                'المعدة أو مشروعها خارج نطاق محافظتك.',
+                                error: true,
+                              );
+                              return;
+                            }
 
                             final double liters =
                                 parseMovementNumber(litersController.text) ??
@@ -709,8 +753,10 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
   // ==========================================================
 
   Widget _supervisorFuelTab() {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance.collection('items').snapshots(),
+    return StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+      stream: _access.recordsStream(
+        FirebaseFirestore.instance.collection('items'),
+      ),
       builder: (context, itemsSnapshot) {
         if (itemsSnapshot.hasError) {
           return Center(
@@ -731,7 +777,7 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
         final List<SupervisorItemFuel> supervisorItems =
             <SupervisorItemFuel>[];
         for (final doc
-            in itemsSnapshot.data?.docs ??
+            in itemsSnapshot.data ??
                 <QueryDocumentSnapshot<Map<String, dynamic>>>[]) {
           final SupervisorItemFuel? fuel =
               SupervisorFuel.fromItemDoc(doc.id, doc.data());
@@ -740,7 +786,7 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
 
         return StreamBuilder<
             List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
-          stream: _service.dieselLogsStream(),
+          stream: _service.dieselLogsStream(access: _access),
           builder: (context, logsSnapshot) {
             final Map<String, double> dieselLiters = <String, double>{};
             final Map<String, double> dieselCost = <String, double>{};
@@ -758,7 +804,7 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
             }
 
             return StreamBuilder<List<ProjectOption>>(
-              stream: _service.projectsStream(),
+              stream: _service.projectsStream(access: _access),
               builder: (context, projectsSnapshot) {
                 final Map<String, ProjectOption> projectsById =
                     <String, ProjectOption>{
@@ -767,17 +813,16 @@ class _DieselDashboardPageState extends State<DieselDashboardPage> {
                     project.id: project,
                 };
 
-                return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream: FirebaseFirestore.instance
-                      .collection('users')
-                      .snapshots(),
+                return StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+                  stream: _access.usersStream(
+                    FirebaseFirestore.instance.collection('users'),
+                  ),
                   builder: (context, usersSnapshot) {
                     final Map<String, String> namesByUid =
                         <String, String>{
                       for (final doc
-                          in usersSnapshot.data?.docs ??
-                              <QueryDocumentSnapshot<
-                                  Map<String, dynamic>>>[])
+                          in usersSnapshot.data ??
+                              <QueryDocumentSnapshot<Map<String, dynamic>>>[])
                         doc.id: (doc.data()['name'] ?? '').toString(),
                     };
                     return _supervisorFuelBody(

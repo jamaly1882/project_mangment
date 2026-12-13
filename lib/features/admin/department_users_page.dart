@@ -27,9 +27,8 @@ import '../../core/widgets/app_widgets.dart';
 // والتعطيل والحذف من النظام.
 //
 // ربط المشاريع حسب الدور (من AppRoles):
-// • مهندس المشروع والمحاسب: مشروع واحد (projectId/projectCode/‏
-//   projectName). المحاسب يجوز تركه بلا ربط ليعمل على كل
-//   مشاريع الوحدة.
+// • مهندس المشروع والمحاسب: مشروع واحد مطلوب (projectId/projectCode/
+//   projectName)؛ لا يفتح الحساب بلا مشروع.
 // • مشرف المشروع ومراقب الحركة: مشاريع متعددة (projectIds).
 // • بقية الأدوار: بلا ربط.
 //
@@ -91,7 +90,7 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
   /// كل حساب يُنشأ من هنا يأخذ `governorateId` الخاصة بالمُنشئ تلقائيًا،
   /// فلا يستطيع مدير حركة صنعاء إنشاء مستخدم تابع لمحافظة أخرى — وهذا
   /// نصّ طلب المستخدم: «المستخدمون الذين تحته يكونون محددين لمحافظة صنعاء».
-  GovernorateScope _scope = GovernorateScope.all;
+  GovernorateScope _scope = GovernorateScope.unresolved;
 
   @override
   void initState() {
@@ -100,17 +99,6 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
     if (widget.initialRole != null && widget.roles.isNotEmpty) {
       final idx = widget.roles.indexOf(widget.initialRole!);
       if (idx >= 0) _tabIndex = idx;
-    }
-    if (widget.openAddOnStart && widget.roles.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _showAddUserDialog(
-          _currentRole,
-          initialProjectId: widget.initialProjectId,
-          initialProjectCode: widget.initialProjectCode,
-          initialProjectName: widget.initialProjectName,
-        );
-      });
     }
   }
 
@@ -184,6 +172,17 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
     final GovernorateScope scope = await GovernorateScope.current();
     if (!mounted) return;
     setState(() => _scope = scope);
+    if (widget.openAddOnStart && widget.roles.isNotEmpty && scope.isValid) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _showAddUserDialog(
+          _currentRole,
+          initialProjectId: widget.initialProjectId,
+          initialProjectCode: widget.initialProjectCode,
+          initialProjectName: widget.initialProjectName,
+        );
+      });
+    }
   }
 
   // ==========================================================
@@ -192,6 +191,26 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_scope.isResolved) {
+      return Scaffold(
+        appBar: AppBar(title: AppBarBrandTitle(widget.title)),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (!_scope.isValid) {
+      return Scaffold(
+        appBar: AppBar(title: AppBarBrandTitle(widget.title)),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'تعذر التحقق من محافظة الحساب. أعد تسجيل الدخول أو راجع المسؤول.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+    }
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -282,7 +301,8 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
 
   Widget _usersList() {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _users.snapshots(),
+      // حقل المحافظة وحده؛ فلا تظهر حسابات الإدارات الأخرى.
+      stream: _scope.usersQuery(_users).snapshots(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Center(
@@ -490,8 +510,8 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
   // وprojectIds/projectNames للمشاريع المتعددة)، فيقرأه
   // التوجيه في role_route ويقيّد شاشات الدور بمشروعه.
   //
-  // المحاسب (project_accountant) يُربط بمشروع واحد، ويجوز
-  // تركه بلا ربط ليعمل على كل مشاريع الوحدة.
+  // المحاسب (project_accountant) يُربط بمشروع واحد إلزاميًا؛
+  // لا يوجد خيار «كل مشاريع الوحدة» حتى لا يتجاوز المحافظة والإسناد.
 
   Future<void> _bindProject(
     QueryDocumentSnapshot<Map<String, dynamic>> doc,
@@ -527,9 +547,6 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
         );
       }
     }
-
-    // المحاسب يجوز تركه بلا مشروع (يعمل على الوحدة كاملة).
-    final bool allowNoProject = role == AppRoles.projectAccountant;
 
     final String userLabel = (data['name'] ?? '').toString().trim().isEmpty
         ? (data['username'] ?? '').toString()
@@ -574,9 +591,8 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
                             final docs = _sortedProjects(snapshot.data);
                             final bool hasSelected = selectedId.isNotEmpty &&
                                 docs.any((d) => d.id == selectedId);
-                            final String? initialValue = hasSelected
-                                ? selectedId
-                                : (allowNoProject ? '' : null);
+                            final String? initialValue =
+                                hasSelected ? selectedId : null;
 
                             return DropdownButtonFormField<String>(
                               key: ValueKey<String>(
@@ -593,13 +609,6 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
                               ),
                               hint: const Text('اختر المشروع'),
                               items: <DropdownMenuItem<String>>[
-                                if (allowNoProject)
-                                  const DropdownMenuItem<String>(
-                                    value: '',
-                                    child: Text(
-                                      'كل مشاريع الوحدة (بلا ربط)',
-                                    ),
-                                  ),
                                 ...docs.map(
                                   (d) => DropdownMenuItem<String>(
                                     value: d.id,
@@ -672,9 +681,7 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
                     onPressed: loading
                         ? null
                         : () async {
-                            if (single &&
-                                selectedId.isEmpty &&
-                                !allowNoProject) {
+                            if (single && selectedId.isEmpty) {
                               _showMessage('اختر المشروع', error: true);
                               return;
                             }
@@ -979,6 +986,16 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
                                 singleProject
                                     ? <String>[selectedProjectName]
                                     : List<String>.of(selectedProjectNames);
+
+                            if (!_scope.isValid ||
+                                (AppRoles.isGovernorateScoped(role) &&
+                                    !_scope.isScoped)) {
+                              _showMessage(
+                                'تعذر التحقق من محافظة الحساب؛ لم يتم إنشاء المستخدم.',
+                                error: true,
+                              );
+                              return;
+                            }
 
                             setDialogState(() => loading = true);
                             try {

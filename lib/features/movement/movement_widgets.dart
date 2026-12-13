@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/services/equipment_service.dart';
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/equipment_calculations.dart';
@@ -205,17 +206,19 @@ class EquipmentDropdown extends StatelessWidget {
     required this.selectedId,
     required this.onChanged,
     this.label = 'المعدة',
+    this.access,
   });
 
   final EquipmentService service;
   final String? selectedId;
   final ValueChanged<EquipmentDoc?> onChanged;
   final String label;
+  final ProjectAccess? access;
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<EquipmentDoc>>(
-      stream: service.equipmentStream(),
+      stream: service.equipmentStream(access: access),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData) {
@@ -307,6 +310,7 @@ class ProjectDropdown extends StatelessWidget {
     this.label = 'المشروع',
     this.isRequired = true,
     this.allowNoneLabel,
+    this.access,
   });
 
   final EquipmentService service;
@@ -314,6 +318,7 @@ class ProjectDropdown extends StatelessWidget {
   final ValueChanged<ProjectOption?> onChanged;
   final String label;
   final bool isRequired;
+  final ProjectAccess? access;
 
   /// إن وُضعت ظهر خيار أول فارغ بهذا النص (مثل: بدون مشروع).
   final String? allowNoneLabel;
@@ -321,7 +326,7 @@ class ProjectDropdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<ProjectOption>>(
-      stream: service.projectsStream(),
+      stream: service.projectsStream(access: access),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData) {

@@ -5,6 +5,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/constants/roles.dart';
+import '../../core/services/governorate_scope.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -50,6 +52,27 @@ class _ProjectManagersPageState
 
   final FirebaseFirestore _firestore =
       FirebaseFirestore.instance;
+
+  GovernorateScope _scope = GovernorateScope.unresolved;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadScope();
+  }
+
+  Future<void> _loadScope() async {
+    final GovernorateScope scope = await GovernorateScope.current();
+    if (!mounted) return;
+    setState(() => _scope = scope);
+  }
+
+  bool _isProjectAllowed(Map<String, dynamic>? data) =>
+      _scope.isValid &&
+      _scope.isScoped &&
+      data != null &&
+      (data['governorateId'] ?? '').toString().trim() ==
+          _scope.governorateId;
 
   // ============================================================
   // بيانات المشروع
@@ -168,6 +191,9 @@ class _ProjectManagersPageState
           'تعذر قراءة بيانات المشروع',
         );
       }
+      if (!_isProjectAllowed(projectData)) {
+        throw Exception('المشروع خارج نطاق المحافظة المرتبطة بحسابك');
+      }
 
       // ==========================================================
       // التأكد أن المشروع ليس لديه مدير
@@ -276,9 +302,13 @@ class _ProjectManagersPageState
         'username': phone,
         'phone': phone,
         'authEmail': internalEmail,
-        'role': 'project_manager',
+        'role': AppRoles.projectEngineer,
         'projectId': _selectedProjectId,
+        'projectIds': <String>[_selectedProjectId!],
         'projectName': _selectedProjectName,
+        'projectNames': <String>[_selectedProjectName ?? ''],
+        'governorateId': _scope.governorateId,
+        'governorateName': _scope.governorateName,
         'active': true,
         'isDemo': false,
         'mustChangePassword': true,
@@ -435,6 +465,9 @@ class _ProjectManagersPageState
           'تعذر قراءة بيانات المشروع',
         );
       }
+      if (!_isProjectAllowed(projectData)) {
+        throw Exception('المشروع خارج نطاق المحافظة المرتبطة بحسابك');
+      }
 
       // ==========================================================
       // التأكد أن المشروع ليس لديه مدير
@@ -523,9 +556,13 @@ class _ProjectManagersPageState
         'username': _demoUsername,
         'phone': '',
         'authEmail': _demoEmail,
-        'role': 'project_manager',
+        'role': AppRoles.projectEngineer,
         'projectId': _selectedProjectId,
+        'projectIds': <String>[_selectedProjectId!],
         'projectName': _selectedProjectName,
+        'projectNames': <String>[_selectedProjectName ?? ''],
+        'governorateId': _scope.governorateId,
+        'governorateName': _scope.governorateName,
         'active': true,
         'isDemo': true,
         'mustChangePassword': false,
@@ -1010,12 +1047,8 @@ class _ProjectManagersPageState
     return StreamBuilder<
         QuerySnapshot<
             Map<String, dynamic>>>(
-      stream: _firestore
-          .collection('projects')
-          .where(
-            'status',
-            isEqualTo: 'active',
-          )
+      stream: _scope
+          .projectsQuery(_firestore.collection('projects'))
           .snapshots(),
       builder: (
         context,
@@ -1036,8 +1069,9 @@ class _ProjectManagersPageState
           );
         }
 
-        final docs =
-            snapshot.data?.docs ?? [];
+        final docs = (snapshot.data?.docs ?? const [])
+            .where((doc) => doc.data()['status'] == 'active')
+            .toList();
 
         if (docs.isEmpty) {
           return const AppEmpty(
@@ -1352,13 +1386,8 @@ class _ProjectManagersPageState
     return StreamBuilder<
         QuerySnapshot<
             Map<String, dynamic>>>(
-      stream: _firestore
-          .collection('users')
-          .where(
-            'role',
-            isEqualTo:
-                'project_manager',
-          )
+      stream: _scope
+          .usersQuery(_firestore.collection('users'))
           .snapshots(),
       builder: (
         context,
@@ -1382,9 +1411,11 @@ class _ProjectManagersPageState
           );
         }
 
-        final allDocs =
-            snapshot.data?.docs.toList() ??
-                [];
+        final allDocs = (snapshot.data?.docs ?? const [])
+            .where((doc) =>
+                AppRoles.normalize(doc.data()['role']?.toString()) ==
+                AppRoles.projectEngineer)
+            .toList();
 
         allDocs.sort(
           (a, b) {
@@ -1820,6 +1851,21 @@ class _ProjectManagersPageState
   Widget build(
     BuildContext context,
   ) {
+    if (!_scope.isResolved) {
+      return const AppScaffold(
+        title: 'مديرو المشاريع',
+        child: AppLoading(message: 'جاري التحقق من نطاق المحافظة...'),
+      );
+    }
+    if (!_scope.isValid ||
+        !_scope.isScoped ||
+        _scope.role != AppRoles.projectsDeptManager) {
+      return const AppScaffold(
+        title: 'مديرو المشاريع',
+        child: AppError(message: 'لا يمكن فتح مديري المشاريع خارج نطاق الإدارة.'),
+      );
+    }
+
     return AppScaffold(
       title: 'مديرو المشاريع',
       showBackButton: true,

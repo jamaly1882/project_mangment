@@ -1,13 +1,13 @@
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/utils/arabic_pdf.dart';
 import '../../core/utils/cost_lines.dart';
 import '../../core/utils/costs.dart';
@@ -42,61 +42,35 @@ class _DailyCostProjectPageState extends State<DailyCostProjectPage> {
   }
 
   Future<List<_Project>> _loadProjects() async {
-    final db = FirebaseFirestore.instance;
-    final ids = widget.projectIds
+    final FirebaseFirestore db = FirebaseFirestore.instance;
+    final Set<String> requested = widget.projectIds
         .map((id) => id.trim())
         .where((id) => id.isNotEmpty)
         .toSet();
-    if (widget.supervisorMode && ids.isEmpty) {
-      final uid = FirebaseAuth.instance.currentUser?.uid;
-      if (uid == null) throw StateError('يجب تسجيل الدخول أولاً');
-      final assignments = await db
-          .collection('item_supervisors')
-          .where('supervisorId', isEqualTo: uid)
-          .get();
-      ids.addAll(
-        assignments.docs
-            .map((d) => d.data())
-            .where((d) => d['active'] != false)
-            .map((d) => (d['projectId'] ?? '').toString().trim())
-            .where((id) => id.isNotEmpty),
-      );
-      // دعم الحسابات التي أُسندت قديماً عبر سجل السائقين ثم حُوّلت إلى مشرفين.
-      if (ids.isEmpty) {
-        final legacy = await db
-            .collection('item_drivers')
-            .where('driverId', isEqualTo: uid)
-            .get();
-        ids.addAll(
-          legacy.docs
-              .map((d) => d.data())
-              .where((d) => d['active'] != false)
-              .map((d) => (d['projectId'] ?? '').toString().trim())
-              .where((id) => id.isNotEmpty),
-        );
-      }
-      if (ids.isEmpty) return [];
+    final ProjectAccess access = await ProjectAccess.resolve(
+      userProjectIds: requested.toList(growable: false),
+    );
+    if (!access.isResolved || !access.scope.isValid) {
+      throw StateError('تعذر التحقق من نطاق المحافظة والمشاريع.');
     }
-    final docs = ids.isEmpty
-        ? (await db.collection('projects').get()).docs
-            .map((d) => _Project(
-                  d.id,
-                  _name(d.data()),
-                  governorate: _governorate(d.data()),
-                ))
-            .toList()
-        : (await Future.wait(
-            ids.map((id) => db.collection('projects').doc(id).get()),
-          ))
-            .where((d) => d.exists)
-            .map((d) => _Project(
-                  d.id,
-                  _name(d.data()!),
-                  governorate: _governorate(d.data()!),
-                ))
-            .toList();
-    docs.sort((a, b) => a.name.compareTo(b.name));
-    return docs;
+    if (!access.unrestricted && !access.projectIds.containsAll(requested)) {
+      throw StateError('أحد المشاريع المطلوبة خارج نطاق المحافظة أو الإسناد.');
+    }
+
+    final documents = await access.projectsStream(db.collection('projects')).first;
+    final projects = documents
+        .where((doc) => access.unrestricted
+            ? requested.isEmpty || requested.contains(doc.id)
+            : access.allows(doc.id) &&
+                (requested.isEmpty || requested.contains(doc.id)))
+        .map((doc) => _Project(
+              doc.id,
+              _name(doc.data()),
+              governorate: _governorate(doc.data()),
+            ))
+        .toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    return projects;
   }
 
   static String _name(Map<String, dynamic> data) {

@@ -30,9 +30,24 @@ class GovernorateScope {
     required this.role,
     required this.governorateId,
     required this.governorateName,
+    this.isResolved = true,
   });
 
   final String role;
+
+  /// هل نجح تحميل وثيقة المستخدم؟ عند الفشل لا نعامل المستخدم كمشرف عام.
+  final bool isResolved;
+
+  /// الأدوار التي تملك صلاحية النطاق العام فعلًا.
+  bool get canSeeAll => role == AppRoles.generalManager || role == AppRoles.admin;
+
+  /// صلاحية إنشاء مستخدم مقيّد تحتاج محافظة صالحة، لا مجرد قراءة ناجحة.
+  bool get isValid =>
+      isResolved &&
+      role.trim().isNotEmpty &&
+      (canSeeAll ||
+          !AppRoles.isGovernorateScoped(role) ||
+          governorateId.trim().isNotEmpty);
 
   /// معرّف المحافظة (فارغ للمشرف الرئيسي العام = كل المحافظات).
   final String governorateId;
@@ -52,13 +67,27 @@ class GovernorateScope {
     governorateName: '',
   );
 
+  /// نطاق آمن مؤقت/مرفوض: لا يعرض ولا يكتب بيانات حتى تُقرأ وثيقة المستخدم.
+  static const GovernorateScope unresolved = GovernorateScope(
+    role: '',
+    governorateId: '',
+    governorateName: '',
+    isResolved: false,
+  );
+
   /// يقرأ نطاق المستخدم الحالي من وثيقة `users/{uid}`.
   ///
-  /// لا يرمي استثناءً: أي تعذّر يعني نطاقًا غير مقيّد حتى لا تُقفل
-  /// الشاشات على مستخدم سليم بسبب انقطاع قراءة.
+  /// لا يرمي استثناءً: أي تعذّر يعيد نطاقًا غير محسوم، ويُمنع عنده عرض
+  /// البيانات أو إنشاء حسابات حتى لا يتحول انقطاع القراءة إلى صلاحية عامة.
   static Future<GovernorateScope> current() async {
     final User? user = FirebaseAuth.instance.currentUser;
-    if (user == null) return all;
+    if (user == null) return unresolved;
+    // حساب المشرف الرئيسي التاريخي يمرّ بتسجيل دخول خاص بالبريد ولا
+    // يلزم أن يكون له سجل users/{uid}. الصلاحية العامة هنا محصورة بهذا
+    // البريد الثابت؛ غياب نطاق لأي حساب آخر يبقى رفضًا آمنًا.
+    if (user.email?.trim().toLowerCase() == 'ahmedul2020@gmail.com') {
+      return all;
+    }
 
     try {
       final doc = await FirebaseFirestore.instance
@@ -66,7 +95,7 @@ class GovernorateScope {
           .doc(user.uid)
           .get();
       final data = doc.data();
-      if (data == null) return all;
+      if (data == null) return unresolved;
 
       final String role = AppRoles.normalize(data['role']?.toString());
       final String governorateId = AppRoles.governorateOf(role, data);
@@ -77,7 +106,7 @@ class GovernorateScope {
         governorateName: (data['governorateName'] ?? '').toString().trim(),
       );
     } catch (_) {
-      return all;
+      return unresolved;
     }
   }
 
@@ -87,7 +116,10 @@ class GovernorateScope {
   Query<Map<String, dynamic>> projectsQuery(
     CollectionReference<Map<String, dynamic>> collection,
   ) {
-    if (!isScoped) return collection;
+    if (!isValid || (!canSeeAll && !isScoped)) {
+      return collection.where('governorateId', isEqualTo: '__scope_unresolved__');
+    }
+    if (canSeeAll) return collection;
     return collection.where('governorateId', isEqualTo: governorateId);
   }
 
@@ -95,14 +127,18 @@ class GovernorateScope {
   Query<Map<String, dynamic>> usersQuery(
     CollectionReference<Map<String, dynamic>> collection,
   ) {
-    if (!isScoped) return collection;
+    if (!isValid || (!canSeeAll && !isScoped)) {
+      return collection.where('governorateId', isEqualTo: '__scope_unresolved__');
+    }
+    if (canSeeAll) return collection;
     return collection.where('governorateId', isEqualTo: governorateId);
   }
 
   /// هل هذا العنصر داخل نطاق المحافظة؟
   bool includes(Map<String, dynamic>? data) {
-    if (!isScoped) return true;
-    if (data == null) return false;
+    if (!isValid) return false;
+    if (canSeeAll) return true;
+    if (!isScoped || data == null) return false;
     return (data['governorateId'] ?? '').toString().trim() == governorateId;
   }
 
@@ -111,7 +147,8 @@ class GovernorateScope {
     Iterable<T> docs,
     Map<String, dynamic> Function(T) dataOf,
   ) {
-    if (!isScoped) return docs.toList();
+    if (!isValid) return <T>[];
+    if (canSeeAll) return docs.toList();
     return docs.where((doc) => includes(dataOf(doc))).toList();
   }
 }
@@ -124,7 +161,7 @@ class GovernorateFields {
   GovernorateFields._();
 
   static Map<String, dynamic> of(GovernorateScope scope) {
-    if (!scope.isScoped) return const <String, dynamic>{};
+    if (!scope.isValid || !scope.isScoped) return const <String, dynamic>{};
 
     return <String, dynamic>{
       'governorateId': scope.governorateId,

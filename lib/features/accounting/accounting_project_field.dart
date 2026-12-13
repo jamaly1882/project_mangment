@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
+
 // ============================================================
 // اختيار المشروع في وثائق الوحدة المالية
 // ============================================================
@@ -29,12 +31,34 @@ class AccountingProjectOption {
   }
 }
 
-Future<List<AccountingProjectOption>> loadAccountingProjects() async {
-  final QuerySnapshot<Map<String, dynamic>> snapshot =
-      await FirebaseFirestore.instance.collection('projects').get();
+Future<List<AccountingProjectOption>> loadAccountingProjects({
+  ProjectAccess? access,
+  String projectId = '',
+}) async {
+  final String requestedProjectId = projectId.trim();
+  final ProjectAccess resolvedAccess = access ?? await ProjectAccess.resolve(
+    userProjectIds: requestedProjectId.isEmpty
+        ? const <String>[]
+        : <String>[requestedProjectId],
+  );
+  if (!resolvedAccess.isResolved || !resolvedAccess.scope.isValid) {
+    throw StateError('تعذر التحقق من نطاق المشاريع المالية.');
+  }
+  if (requestedProjectId.isNotEmpty &&
+      !resolvedAccess.allows(requestedProjectId)) {
+    throw StateError('المشروع خارج نطاق المحافظة أو الإسناد.');
+  }
 
-  final List<AccountingProjectOption> options = snapshot.docs.map((doc) {
-    final Map<String, dynamic> data = doc.data();
+  final CollectionReference<Map<String, dynamic>> projects =
+      FirebaseFirestore.instance.collection('projects');
+  final List<QueryDocumentSnapshot<Map<String, dynamic>>> documents =
+      await resolvedAccess.projectsStream(projects).first;
+
+  final List<AccountingProjectOption> options = documents
+      .where((doc) =>
+          requestedProjectId.isEmpty || doc.id == requestedProjectId)
+      .map((doc) {
+    final Map<String, dynamic> data = doc.data() ?? <String, dynamic>{};
 
     return AccountingProjectOption(
       id: doc.id,
@@ -58,6 +82,7 @@ class AccountingProjectField extends StatefulWidget {
     this.label = 'المشروع (اختياري)',
     this.enabled = true,
     this.allowNoProject = true,
+    this.access,
   });
 
   final String projectId;
@@ -70,6 +95,7 @@ class AccountingProjectField extends StatefulWidget {
   final String label;
   final bool enabled;
   final bool allowNoProject;
+  final ProjectAccess? access;
 
   @override
   State<AccountingProjectField> createState() => _AccountingProjectFieldState();
@@ -81,7 +107,22 @@ class _AccountingProjectFieldState extends State<AccountingProjectField> {
   @override
   void initState() {
     super.initState();
-    _future = loadAccountingProjects();
+    _future = _loadProjects();
+  }
+
+  Future<List<AccountingProjectOption>> _loadProjects() =>
+      loadAccountingProjects(
+        access: widget.access,
+        projectId: widget.projectId,
+      );
+
+  @override
+  void didUpdateWidget(covariant AccountingProjectField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.projectId != widget.projectId ||
+        oldWidget.access != widget.access) {
+      _future = _loadProjects();
+    }
   }
 
   @override
@@ -96,21 +137,35 @@ class _AccountingProjectFieldState extends State<AccountingProjectField> {
               labelText: widget.label,
               prefixIcon: const Icon(Icons.apartment_outlined),
             ),
-            child: const Text('جاري تحميل المشاريع...'),
+            child: const Text('جاري التحقق من نطاق المشاريع...'),
+          );
+        }
+
+        if (snapshot.hasError || !snapshot.hasData) {
+          return InputDecorator(
+            decoration: InputDecoration(
+              labelText: widget.label,
+              prefixIcon: const Icon(Icons.apartment_outlined),
+              errorText: 'تعذر التحقق من نطاق المحافظة أو الإسناد.',
+            ),
+            child: const Text('اختيار المشروع غير متاح'),
           );
         }
 
         final List<AccountingProjectOption> options =
-            <AccountingProjectOption>[...(snapshot.data ?? const <AccountingProjectOption>[])];
+            <AccountingProjectOption>[...snapshot.data!];
 
         if (widget.projectId.isNotEmpty &&
             !options.any((option) => option.id == widget.projectId)) {
-          options.add(
-            AccountingProjectOption(
-              id: widget.projectId,
-              code: widget.projectCode,
-              name: widget.projectName,
+          return InputDecorator(
+            decoration: InputDecoration(
+              labelText: widget.label,
+              prefixIcon: const Icon(Icons.apartment_outlined),
+              errorText: 'المشروع خارج النطاق أو لم يعد متاحًا.',
             ),
+            child: Text(widget.projectName.isEmpty
+                ? widget.projectId
+                : widget.projectName),
           );
         }
 

@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/utils/costs.dart';
 import 'accounting_models.dart';
 
@@ -218,17 +219,21 @@ class AccountingService {
   }) async {
     Query<Map<String, dynamic>> query = _vouchers;
 
-    if (kind != null) {
+    final String scope = projectId.trim();
+    if (scope.isNotEmpty) {
+      // projectId وحده يمنع تنزيل سندات المحافظات الأخرى.
+      query = query.where('projectId', isEqualTo: scope);
+    } else if (kind != null) {
+      // عند النطاق العام نستخدم حقلًا واحدًا فقط أيضًا.
       query = query.where('kind', isEqualTo: kind.key);
     }
 
     final QuerySnapshot<Map<String, dynamic>> snapshot = await query.get();
-    final String scope = projectId.trim();
     final List<Voucher> vouchers = snapshot.docs
         .map((doc) => Voucher.fromMap(doc.id, doc.data()))
-        // التصفية بالمشروع على العميل (كما بقية الوحدة) حتى لا
-        // يحتاج الاستعلام فهرسًا مركّبًا.
-        .where((voucher) => scope.isEmpty || voucher.projectId == scope)
+        .where((voucher) =>
+            (scope.isEmpty || voucher.projectId == scope) &&
+            (kind == null || voucher.kind == kind))
         .toList();
 
     vouchers.sort((a, b) {
@@ -251,8 +256,12 @@ class AccountingService {
   Future<List<JournalEntry>> loadJournalEntries({
     String projectId = '',
   }) async {
-    final QuerySnapshot<Map<String, dynamic>> snapshot = await _journal.get();
     final String scope = projectId.trim();
+    Query<Map<String, dynamic>> query = _journal;
+    if (scope.isNotEmpty) {
+      query = query.where('projectId', isEqualTo: scope);
+    }
+    final QuerySnapshot<Map<String, dynamic>> snapshot = await query.get();
     final List<JournalEntry> entries = snapshot.docs
         .map((doc) => JournalEntry.fromMap(doc.id, doc.data()))
         .where((entry) => scope.isEmpty || entry.projectId == scope)
@@ -285,38 +294,60 @@ class AccountingService {
     return OpeningBalance.fromMap(snapshot.data());
   }
 
-  /// كل الأرصدة الافتتاحية دفعة واحدة.
-  ///
-  /// المفتاح هو معرّف المشروع، والمفتاح الفارغ `''` هو رصيد
-  /// الوحدة كاملة (`finance_settings/opening`) — وهو رصيد
-  /// الحركات غير المرتبطة بمشروع.
-  ///
-  /// تُستخدم في «ميزانية المشاريع» لعرض ميزانية كل مشروع مع
-  /// رصيده الافتتاحي دون قراءة وثيقة لكل مشروع على حدة.
-  Future<Map<String, OpeningBalance>> loadOpeningBalances() async {
-    final QuerySnapshot<Map<String, dynamic>> snapshot =
-        await _db.collection('finance_settings').get();
+  /// الأرصدة الافتتاحية للمشاريع المسموحة فقط. الحساب العام وحده
+  /// يقرأ مجموعة الإعدادات كاملة؛ بقية الأدوار تقرأ وثيقة كل مشروع
+  /// بعد التحقق من نطاق المحافظة والإسناد.
+  Future<Map<String, OpeningBalance>> loadOpeningBalances({
+    ProjectAccess? access,
+  }) async {
+    final ProjectAccess resolvedAccess = access ?? await ProjectAccess.resolve();
+    if (!resolvedAccess.isResolved || !resolvedAccess.scope.isValid) {
+      throw StateError('تعذر التحقق من نطاق الأرصدة الافتتاحية.');
+    }
+
     final Map<String, OpeningBalance> opening = <String, OpeningBalance>{};
 
-    for (final QueryDocumentSnapshot<Map<String, dynamic>> doc
-        in snapshot.docs) {
-      final Map<String, dynamic> data = doc.data();
-      final bool looksLikeOpening = doc.id == 'opening' ||
-          doc.id.startsWith('opening_') ||
+    void addOpening(String documentId, Map<String, dynamic> data) {
+      final bool looksLikeOpening = documentId == 'opening' ||
+          documentId.startsWith('opening_') ||
           data.containsKey('cash') ||
           data.containsKey('bank');
-      if (!looksLikeOpening) continue;
+      if (!looksLikeOpening) return;
 
       String projectId = (data['projectId'] ?? '').toString().trim();
-      if (projectId.isEmpty && doc.id.startsWith('opening_')) {
-        // وثائق قديمة قد لا تحمل حقل projectId، فمعرّف الوثيقة
-        // يكون `opening_<projectId>`.
-        projectId = doc.id.substring('opening_'.length);
+      if (projectId.isEmpty && documentId.startsWith('opening_')) {
+        projectId = documentId.substring('opening_'.length);
       }
-
+      if (projectId.isEmpty) {
+        if (!resolvedAccess.unrestricted) return;
+      } else if (!resolvedAccess.allows(projectId)) {
+        return;
+      }
       opening[projectId] = OpeningBalance.fromMap(data);
     }
 
+    final CollectionReference<Map<String, dynamic>> settings =
+        _db.collection('finance_settings');
+    if (resolvedAccess.unrestricted) {
+      final QuerySnapshot<Map<String, dynamic>> snapshot =
+          await settings.get();
+      for (final doc in snapshot.docs) {
+        addOpening(doc.id, doc.data());
+      }
+      return opening;
+    }
+
+    final List<String> projectIds = resolvedAccess.projectIds.toList()..sort();
+    for (final String projectId in projectIds) {
+      if (!resolvedAccess.allows(projectId)) continue;
+      try {
+        final DocumentSnapshot<Map<String, dynamic>> doc =
+            await _openingRefFor(projectId).get();
+        if (doc.exists) addOpening(doc.id, doc.data() ?? <String, dynamic>{});
+      } catch (_) {
+        // سجل قديم أو خارج النطاق لا يوسّع الصلاحية ولا يوقف بقية المشاريع.
+      }
+    }
     return opening;
   }
 
@@ -945,8 +976,12 @@ class AccountingService {
   Future<List<ProjectCashAccount>> loadProjectCashAccounts({
     String projectId = '',
   }) async {
-    final snapshot = await _db.collection('project_cash_accounts').get();
-    final scope = projectId.trim();
+    final String scope = projectId.trim();
+    Query<Map<String, dynamic>> query = _db.collection('project_cash_accounts');
+    if (scope.isNotEmpty) {
+      query = query.where('projectId', isEqualTo: scope);
+    }
+    final snapshot = await query.get();
     return snapshot.docs
         .map((d) => ProjectCashAccount.fromMap(d.id, d.data()))
         .where((acc) => scope.isEmpty || acc.projectId == scope)

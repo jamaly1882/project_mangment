@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/services/equipment_service.dart';
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/equipment_calculations.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -24,9 +25,14 @@ import 'movement_widgets.dart';
 // ============================================================
 
 class EquipmentFilePage extends StatefulWidget {
-  const EquipmentFilePage({super.key, required this.equipmentId});
+  const EquipmentFilePage({
+    super.key,
+    required this.equipmentId,
+    this.access,
+  });
 
   final String equipmentId;
+  final ProjectAccess? access;
 
   @override
   State<EquipmentFilePage> createState() => _EquipmentFilePageState();
@@ -47,8 +53,13 @@ class _EquipmentFilePageState extends State<EquipmentFilePage> {
           title: const AppBarBrandTitle('ملف المعدة'),
           centerTitle: true,
         ),
-        body: StreamBuilder<EquipmentDoc?>(
-          stream: _service.equipmentDocStream(widget.equipmentId),
+        body: widget.access != null && !widget.access!.isResolved
+            ? const Center(child: CircularProgressIndicator())
+            : StreamBuilder<EquipmentDoc?>(
+          stream: _service.equipmentDocStream(
+            widget.equipmentId,
+            access: widget.access,
+          ),
           builder: (context, equipmentSnapshot) {
             if (equipmentSnapshot.hasError) {
               return Center(
@@ -76,22 +87,38 @@ class _EquipmentFilePageState extends State<EquipmentFilePage> {
                     'وصيانتها السابقة محفوظة كسجل تاريخي.',
               );
             }
+            if (widget.access != null &&
+                !widget.access!.allowsEquipment(
+                  equipment.projectId,
+                  equipment.data['governorateId']?.toString(),
+                )) {
+              return const MovementEmpty(
+                icon: Icons.lock_outline,
+                message: 'المعدة خارج نطاق محافظتك',
+                hint: 'تُعرض ملفات المعدات التابعة لمشاريع محافظتك فقط.',
+              );
+            }
 
             return StreamBuilder<
                 List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
               stream: _service.dieselLogsStream(
                 equipmentId: widget.equipmentId,
+                access: widget.access,
               ),
               builder: (context, dieselSnapshot) {
                 return StreamBuilder<
                     List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
                   stream: _service.maintenanceLogsStream(
                     equipmentId: widget.equipmentId,
+                    access: widget.access,
                   ),
                   builder: (context, maintenanceSnapshot) {
                     return StreamBuilder<
                         List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
-                      stream: _service.assignmentsStream(widget.equipmentId),
+                      stream: _service.assignmentsStream(
+                        widget.equipmentId,
+                        access: widget.access,
+                      ),
                       builder: (context, assignmentsSnapshot) {
                         final bool loading =
                             (dieselSnapshot.connectionState ==

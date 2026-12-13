@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
@@ -18,9 +19,11 @@ class ProjectTaxSettingsPage extends StatefulWidget {
   const ProjectTaxSettingsPage({
     super.key,
     this.projectIds = const <String>[],
+    required this.access,
   });
 
   final List<String> projectIds;
+  final ProjectAccess access;
 
   @override
   State<ProjectTaxSettingsPage> createState() => _ProjectTaxSettingsPageState();
@@ -37,12 +40,34 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
     return s.isEmpty ? fallback : s;
   }
 
+  bool _allowsProject(String projectId) =>
+      widget.access.isResolved &&
+      widget.access.scope.isValid &&
+      widget.access.allows(projectId) &&
+      (widget.projectIds.isEmpty || widget.projectIds.contains(projectId));
+
+  Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+      _taxSettingsStream() {
+    final settings = _firestore.collection('project_tax_settings');
+    if (widget.access.unrestricted) {
+      return settings.snapshots().map((snapshot) => snapshot.docs);
+    }
+    return ProjectAccess.documentsByIdStream(
+      settings,
+      widget.access.projectIds,
+    );
+  }
+
   Future<void> _editTax({
     required String projectId,
     required String projectName,
     required double currentRate,
     required String currentNote,
   }) async {
+    if (!_allowsProject(projectId)) {
+      AppWidgets.showError(context, 'المشروع خارج نطاق المحافظة أو الإسناد.');
+      return;
+    }
     final rateCtrl = TextEditingController(
       text: currentRate > 0 ? ProjectCosts.toEditText(currentRate) : '0',
     );
@@ -156,7 +181,12 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final linkedOnly = widget.projectIds.isNotEmpty;
+    if (!widget.access.isResolved || !widget.access.scope.isValid) {
+      return const AppScaffold(
+        title: 'إعدادات الضريبة (%)',
+        child: AppError(message: 'تعذر التحقق من نطاق المحافظة والمشاريع.'),
+      );
+    }
 
     return AppScaffold(
       title: 'إعدادات الضريبة (%)',
@@ -175,8 +205,11 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
             ),
             AppSpacing.verticalMd,
             Expanded(
-              child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: _firestore.collection('projects').snapshots(),
+              child: StreamBuilder<
+                  List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+                stream: widget.access.projectsStream(
+                  _firestore.collection('projects'),
+                ),
                 builder: (context, projSnap) {
                   if (projSnap.connectionState == ConnectionState.waiting) {
                     return const AppLoading(message: 'جاري تحميل المشاريع...');
@@ -186,9 +219,11 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
                         message: 'تعذر التحميل:\n${projSnap.error}');
                   }
 
-                  final projects = (projSnap.data?.docs ?? const [])
+                  final projects = (projSnap.data ??
+                          <QueryDocumentSnapshot<Map<String, dynamic>>>[])
                       .where((p) =>
-                          !linkedOnly || widget.projectIds.contains(p.id))
+                          widget.access.unrestricted ||
+                          widget.projectIds.contains(p.id))
                       .toList()
                     ..sort((a, b) => _text(a.data()['name'])
                         .compareTo(_text(b.data()['name'])));
@@ -200,14 +235,22 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
                     );
                   }
 
-                  return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                    stream: _firestore
-                        .collection('project_tax_settings')
-                        .snapshots(),
+                  return StreamBuilder<
+                      List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+                    stream: _taxSettingsStream(),
                     builder: (context, taxSnap) {
+                      if (taxSnap.hasError) {
+                        return AppError(
+                          message: 'تعذر تحميل إعدادات الضريبة: ${taxSnap.error}',
+                        );
+                      }
+                      if (!taxSnap.hasData) {
+                        return const AppLoading(
+                          message: 'جاري تحميل إعدادات الضريبة...',
+                        );
+                      }
                       final taxByProject = <String, Map<String, dynamic>>{
-                        for (final d in taxSnap.data?.docs ?? const [])
-                          d.id: d.data(),
+                        for (final d in taxSnap.data!) d.id: d.data(),
                       };
 
                       return ListView.separated(

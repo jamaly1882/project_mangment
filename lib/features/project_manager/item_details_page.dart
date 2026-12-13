@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/services/project_cost_sync.dart';
 import '../../core/services/item_approvals.dart';
 import '../../core/services/project_team.dart';
@@ -390,23 +391,19 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
     }
   }
 
-  /// حسابات مشرفي البنود في النظام؛ يُفلترون على المشروع داخل
-  /// الواجهة حتى يُقبل الربط عبر `projectIds` أو `projectId` المفرد.
-  /// (الاستعلام الثلاثي السابق كان يُسقط المشرفين المرتبطين بحقل
-  /// مفرد أو بحسابات قديمة بلا حقل `active`.)
-  Stream<QuerySnapshot<Map<String, dynamic>>> _supervisorsStream() {
-    return _firestore
-        .collection('users')
-        .where(
-          'role',
-          whereIn: <String>[
-            AppRoles.supervisor,
-            AppRoles.projectSupervisor,
-            AppRoles.driver,
-          ],
-        )
-        .snapshots();
-  }
+  /// يقرأ المستخدمين المرتبطين بالمشروع فقط؛ قواعد Firestore تفرض
+  /// projectId/projectIds نفسها ولا تسمح باستعلام عام على users.
+  Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+      _supervisorsStream() =>
+          ProjectAccess.usersForProjects(
+            _firestore.collection('users'),
+            <String>[widget.projectId],
+          ).map((documents) => documents
+              .where((doc) =>
+                  AppRoles.normalize(doc.data()['role']?.toString()) ==
+                      AppRoles.projectSupervisor &&
+                  _supervisorBelongsToProject(doc.data()))
+              .toList(growable: false));
 
   /// هل مشرف البند [data] مرتبط بالمشروع الحالي؟
   bool _supervisorBelongsToProject(Map<String, dynamic> data) {
@@ -432,7 +429,9 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> _equipmentStream() {
-    return _equipmentCollection.snapshots();
+    return _equipmentCollection
+        .where('currentProjectId', isEqualTo: widget.projectId)
+        .snapshots();
   }
 
   String _equipmentDisplayName(Map<String, dynamic> data) {
@@ -608,7 +607,7 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
       final assignmentRef = assignmentCollection.doc(widget.itemId);
       final existingAssignment = await assignmentRef.get();
       final existingAssignments = await assignmentCollection
-          .where('itemId', isEqualTo: widget.itemId)
+          .where('projectId', isEqualTo: widget.projectId)
           .get();
 
       // تكاليف البند: أسطر مفصّلة + مجاميع الأقسام،
@@ -709,6 +708,10 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
       // تعطيل أي سجلات تكليف قديمة لهذا البند قبل إنشاء التكليف الحالي.
       // نتجنب تحديث المستند نفسه الذي سنكتب فيه التكليف الجديد.
       for (final oldDoc in existingAssignments.docs) {
+        if ((oldDoc.data()['itemId'] ?? oldDoc.id).toString().trim() !=
+            widget.itemId) {
+          continue;
+        }
         if (oldDoc.id != assignmentRef.id && oldDoc.data()['active'] == true) {
           batch.update(oldDoc.reference, {
             'active': false,
@@ -721,11 +724,13 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
       try {
         final legacyDrivers = await _firestore
             .collection('item_drivers')
-            .where('itemId', isEqualTo: widget.itemId)
+            .where('projectId', isEqualTo: widget.projectId)
             .get();
 
         for (final oldDoc in legacyDrivers.docs) {
-          if (oldDoc.data()['active'] == true) {
+          if ((oldDoc.data()['itemId'] ?? oldDoc.id).toString().trim() ==
+                  widget.itemId &&
+              oldDoc.data()['active'] == true) {
             batch.update(oldDoc.reference, {
               'active': false,
               'updatedAt': FieldValue.serverTimestamp(),
@@ -1150,7 +1155,7 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
   }
 
   Widget _buildSupervisorDropdown() {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+    return StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
       stream: _supervisorsStream(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
@@ -1160,10 +1165,8 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
           return const AppLoading(message: 'جاري تحميل المشرفين...');
         }
         final List<QueryDocumentSnapshot<Map<String, dynamic>>> docs =
-            (snapshot.data?.docs ??
-                    <QueryDocumentSnapshot<Map<String, dynamic>>>[])
-                .where((doc) => _supervisorBelongsToProject(doc.data()))
-                .toList();
+            snapshot.data ??
+                <QueryDocumentSnapshot<Map<String, dynamic>>>[];
         if (docs.isEmpty) {
           return const AppEmpty(
             message:

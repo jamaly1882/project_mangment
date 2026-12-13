@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -32,6 +33,51 @@ class _AccountsAuditPageState extends State<AccountsAuditPage> {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final AccountingService _service = AccountingService();
+  ProjectAccess _access = ProjectAccess.pending;
+  Future<AccountingSnapshot>? _summaryFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAccess();
+  }
+
+  Future<void> _loadAccess() async {
+    final access = await ProjectAccess.resolve();
+    if (!mounted) return;
+    setState(() {
+      _access = access;
+      if (access.isResolved && access.scope.isValid) {
+        _summaryFuture = _loadScopedSnapshot(access);
+      }
+    });
+  }
+
+  Future<AccountingSnapshot> _loadScopedSnapshot(ProjectAccess access) async {
+    if (access.unrestricted) return _service.loadSnapshot();
+
+    final List<AccountingSnapshot> parts = await Future.wait(
+      access.projectIds.map(
+        (projectId) => _service.loadSnapshot(projectId: projectId),
+      ),
+    );
+    final List<Voucher> vouchers = <Voucher>[
+      for (final part in parts) ...part.vouchers,
+    ];
+    final List<JournalEntry> entries = <JournalEntry>[
+      for (final part in parts) ...part.entries,
+    ];
+    final OpeningBalance opening = OpeningBalance(
+      cash: parts.fold<double>(0, (sum, part) => sum + part.opening.cash),
+      bank: parts.fold<double>(0, (sum, part) => sum + part.opening.bank),
+    );
+    return AccountingSnapshot(
+      vouchers: vouchers,
+      entries: entries,
+      opening: opening,
+      movements: buildCashMovements(vouchers: vouchers, entries: entries),
+    );
+  }
 
   String _auditFilter = 'all';
   bool _saving = false;
@@ -72,6 +118,15 @@ class _AccountsAuditPageState extends State<AccountsAuditPage> {
     required String status,
     String existingNote = '',
   }) async {
+    final DocumentSnapshot<Map<String, dynamic>> existing =
+        await _firestore.collection(collection).doc(docId).get();
+    if (!_access.allowsRecord(
+      existing.data()?['projectId']?.toString(),
+      existing.data()?['governorateId']?.toString(),
+    )) {
+      AppWidgets.showError(context, 'السجل خارج نطاق محافظتك.');
+      return;
+    }
     final noteCtrl = TextEditingController(text: existingNote);
     final ok = await showDialog<bool>(
       context: context,
@@ -124,6 +179,20 @@ class _AccountsAuditPageState extends State<AccountsAuditPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_access.isResolved) {
+      return AppScaffold(
+        title: 'الحسابات والمراجعة',
+        showBackButton: !widget.isHome,
+        child: const AppLoading(message: 'جاري التحقق من نطاق المحافظة...'),
+      );
+    }
+    if (!_access.scope.isValid) {
+      return AppScaffold(
+        title: 'الحسابات والمراجعة',
+        showBackButton: !widget.isHome,
+        child: const AppError(message: 'تعذر التحقق من محافظة الحساب.'),
+      );
+    }
     return DefaultTabController(
       length: 2,
       child: AppScaffold(
@@ -136,8 +205,9 @@ class _AccountsAuditPageState extends State<AccountsAuditPage> {
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => const ProjectBudgetPage(
+                builder: (_) => ProjectBudgetPage(
                   canViewAllProjects: true,
+                  access: _access,
                 ),
               ),
             ),
@@ -148,7 +218,11 @@ class _AccountsAuditPageState extends State<AccountsAuditPage> {
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => const ProjectPlanningBudgetPage(readOnly: true),
+                builder: (_) => ProjectPlanningBudgetPage(
+                  readOnly: true,
+                  access: _access,
+                  projectIds: _access.projectIds.toList(growable: false),
+                ),
               ),
             ),
           ),
@@ -158,8 +232,9 @@ class _AccountsAuditPageState extends State<AccountsAuditPage> {
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => const AccountingReportsPage(
+                builder: (_) => AccountingReportsPage(
                   canViewAllProjects: true,
+                  access: _access,
                 ),
               ),
             ),
@@ -183,7 +258,7 @@ class _AccountsAuditPageState extends State<AccountsAuditPage> {
                 icon: Icons.fact_check_outlined,
               ),
               FutureBuilder<AccountingSnapshot>(
-                future: _service.loadSnapshot(),
+                future: _summaryFuture,
                 builder: (context, snap) {
                   if (!snap.hasData) return const SizedBox.shrink();
                   final s = snap.data!;
@@ -269,8 +344,8 @@ class _AccountsAuditPageState extends State<AccountsAuditPage> {
   }
 
   Widget _buildVouchersAuditList() {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _firestore.collection('vouchers').snapshots(),
+    return StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+      stream: _access.recordsStream(_firestore.collection('vouchers')),
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting) {
           return const AppLoading(message: 'جاري تحميل السندات...');
@@ -279,7 +354,9 @@ class _AccountsAuditPageState extends State<AccountsAuditPage> {
           return AppError(message: 'تعذر التحميل:\n${snap.error}');
         }
 
-        final docs = (snap.data?.docs ?? const []).where((doc) {
+        final docs = (snap.data ??
+                <QueryDocumentSnapshot<Map<String, dynamic>>>[])
+            .where((doc) {
           final st = _text(doc.data()['auditStatus'], fallback: 'pending');
           return _auditFilter == 'all' || st == _auditFilter;
         }).toList();
@@ -384,8 +461,8 @@ class _AccountsAuditPageState extends State<AccountsAuditPage> {
   }
 
   Widget _buildEntriesAuditList() {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _firestore.collection('journal_entries').snapshots(),
+    return StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+      stream: _access.recordsStream(_firestore.collection('journal_entries')),
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting) {
           return const AppLoading(message: 'جاري تحميل القيود...');
@@ -394,7 +471,9 @@ class _AccountsAuditPageState extends State<AccountsAuditPage> {
           return AppError(message: 'تعذر التحميل:\n${snap.error}');
         }
 
-        final docs = (snap.data?.docs ?? const []).where((doc) {
+        final docs = (snap.data ??
+                <QueryDocumentSnapshot<Map<String, dynamic>>>[])
+            .where((doc) {
           final st = _text(doc.data()['auditStatus'], fallback: 'pending');
           return _auditFilter == 'all' || st == _auditFilter;
         }).toList();

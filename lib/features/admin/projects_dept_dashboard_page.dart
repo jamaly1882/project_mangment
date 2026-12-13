@@ -31,7 +31,7 @@ class _ProjectsDeptDashboardPageState
   static const _blue = AppColors.primary;
 
   /// نطاق المحافظة (فارغ = كل المحافظات).
-  GovernorateScope _scope = GovernorateScope.all;
+  GovernorateScope _scope = GovernorateScope.unresolved;
 
   @override
   void initState() {
@@ -58,6 +58,7 @@ class _ProjectsDeptDashboardPageState
   /// صفحة المشاريع مقيّدة بمحافظة الحساب.
   ProjectsPage _projectsPage() => ProjectsPage(
         governorateId: _scope.isScoped ? _scope.governorateId : null,
+        governorateName: _scope.isScoped ? _scope.governorateName : null,
       );
 
   DepartmentUsersPage _usersPage() => DepartmentUsersPage(
@@ -74,6 +75,20 @@ class _ProjectsDeptDashboardPageState
 
   @override
   Widget build(BuildContext context) {
+    if (!_scope.isResolved) {
+      return const AppScaffold(
+        title: 'إدارة المشاريع',
+        child: AppLoading(message: 'جاري التحقق من نطاق المحافظة...'),
+      );
+    }
+    if (!_scope.isValid || !_scope.isScoped) {
+      return AppScaffold(
+        title: 'إدارة المشاريع',
+        child: AppError(
+          message: 'تعذر التحقق من محافظة الحساب. أعد تسجيل الدخول أو راجع المسؤول.',
+        ),
+      );
+    }
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -106,8 +121,13 @@ class _ProjectsDeptDashboardPageState
                 const SizedBox(height: 14),
                 StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                   // الترتيب حسب المعرّف يشمل الوثائق القديمة التي تفتقد createdAt.
-                  stream: FirebaseFirestore.instance.collection('projects')
-                      .orderBy(FieldPath.documentId).limit(5).snapshots(),
+                  stream: _scope
+                      .projectsQuery(
+                        FirebaseFirestore.instance.collection('projects'),
+                      )
+                      .orderBy(FieldPath.documentId)
+                      .limit(5)
+                      .snapshots(),
                   builder: (context, snapshot) {
                     if (snapshot.hasError) return _notice('تعذر تحميل المشاريع. تحقق من الاتصال والصلاحيات.', Icons.error_outline);
                     if (!snapshot.hasData) return _loading();

@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/services/need_requests_service.dart';
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
@@ -44,6 +45,21 @@ class _SupervisorNeedRequestPageState extends State<SupervisorNeedRequestPage> {
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
   bool _saving = false;
+  ProjectAccess _access = ProjectAccess.pending;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAccess();
+  }
+
+  Future<void> _loadAccess() async {
+    final ProjectAccess access = await ProjectAccess.resolve(
+      userProjectIds: widget.projectIds,
+    );
+    if (!mounted) return;
+    setState(() => _access = access);
+  }
 
   String _text(dynamic value, {String fallback = ''}) {
     final text = (value ?? '').toString().trim();
@@ -54,6 +70,25 @@ class _SupervisorNeedRequestPageState extends State<SupervisorNeedRequestPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_access.isResolved) {
+      return const AppScaffold(
+        title: 'طلب الاحتياج',
+        child: AppLoading(message: 'جاري التحقق من نطاق المشاريع...'),
+      );
+    }
+    final Set<String> requestedProjectIds = widget.projectIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (!_access.scope.isValid ||
+        !_access.assignmentRestricted ||
+        _access.projectIds.isEmpty ||
+        !_access.projectIds.containsAll(requestedProjectIds)) {
+      return const AppScaffold(
+        title: 'طلب الاحتياج',
+        child: AppError(message: 'تعذر التحقق من إسناد المشاريع للمستخدم.'),
+      );
+    }
     final String uid = _auth.currentUser?.uid ?? '';
 
     return AppScaffold(
@@ -75,12 +110,20 @@ class _SupervisorNeedRequestPageState extends State<SupervisorNeedRequestPage> {
             ),
             AppSpacing.verticalMd,
             Expanded(
-              child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                // حقل واحد فقط: `supervisorId` — لا فهرس مركّب.
-                stream: _firestore
-                    .collection('item_supervisors')
-                    .where('supervisorId', isEqualTo: uid)
-                    .snapshots(),
+              child: StreamBuilder<
+                  List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+                // القراءة مقيّدة بالمشاريع المعتمدة، ثم يُطبَّق معرف المشرف.
+                stream: _access
+                    .recordsStream(_firestore.collection('item_supervisors'))
+                    .map((documents) => documents.where((doc) {
+                          final Map<String, dynamic> data = doc.data();
+                          final String projectId = _text(data['projectId']);
+                          return data['active'] != false &&
+                              _text(data['supervisorId']) == uid &&
+                              _access.allows(projectId) &&
+                              (requestedProjectIds.isEmpty ||
+                                  requestedProjectIds.contains(projectId));
+                        }).toList(growable: false)),
                 builder: (context, snap) {
                   if (snap.connectionState == ConnectionState.waiting) {
                     return const AppLoading(
@@ -94,15 +137,8 @@ class _SupervisorNeedRequestPageState extends State<SupervisorNeedRequestPage> {
                     );
                   }
 
-                  final items = (snap.data?.docs ?? const [])
-                      .where((doc) {
-                        final d = doc.data();
-                        if (d['active'] == false) return false;
-                        final pid = _text(d['projectId']);
-                        if (widget.projectIds.isEmpty) return true;
-                        return widget.projectIds.contains(pid);
-                      })
-                      .toList();
+                  final items = snap.data ??
+                      <QueryDocumentSnapshot<Map<String, dynamic>>>[];
 
                   return ListView(
                     padding: const EdgeInsets.only(bottom: 24),
@@ -140,13 +176,18 @@ class _SupervisorNeedRequestPageState extends State<SupervisorNeedRequestPage> {
 
   /// بطاقة توضح للمشرف حالة تجاوز التكاليف (إن وُجد) قبل إنشاء الطلب.
   Widget _buildOverrunCard(String uid) {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _firestore
-          .collection('item_approvals')
-          .where('requestedBy', isEqualTo: uid)
-          .snapshots(),
+    return StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+      stream: _access
+          .recordsStream(_firestore.collection('item_approvals'))
+          .map((documents) => documents.where((doc) {
+                final Map<String, dynamic> data = doc.data();
+                return _text(data['requestedBy']) == uid &&
+                    _access.allows(_text(data['projectId']));
+              }).toList(growable: false)),
       builder: (context, snap) {
-        final pending = (snap.data?.docs ?? const []).where((doc) {
+        final pending = (snap.data ??
+                <QueryDocumentSnapshot<Map<String, dynamic>>>[])
+            .where((doc) {
           final d = doc.data();
           return _text(d['kind']) == 'cost_overrun' &&
               _text(d['status']) == 'pending';
@@ -278,6 +319,12 @@ class _SupervisorNeedRequestPageState extends State<SupervisorNeedRequestPage> {
     final data = itemDoc.data();
     final String projectId =
         _text(data['projectId'], fallback: widget.initialProjectId);
+    if (!_access.allows(projectId) ||
+        (widget.projectIds.isNotEmpty &&
+            !widget.projectIds.map((id) => id.trim()).contains(projectId))) {
+      AppWidgets.showError(context, 'البند خارج نطاق المحافظة أو الإسناد.');
+      return;
+    }
     final String unit = _text(data['unit'], fallback: 'وحدة');
     final String itemName = _text(
       data['itemDefinitionName'],

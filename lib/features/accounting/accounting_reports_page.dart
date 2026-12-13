@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -28,6 +29,7 @@ class AccountingReportsPage extends StatefulWidget {
     super.key,
     this.scope = AccountingScope.none,
     this.canViewAllProjects = false,
+    this.access,
   });
 
   /// مشروع المحاسب: تقارير هذا المشروع فقط.
@@ -38,6 +40,9 @@ class AccountingReportsPage extends StatefulWidget {
   /// المحاسب غير المربوط لا تُمنح له هذه الصلاحية، فلا يصل إلى
   /// ميزانية أي مشروع حتى يُربط بمشروعه.
   final bool canViewAllProjects;
+
+  /// نطاق المحافظة / الإسناد عند عرض تقارير متعددة المشاريع.
+  final ProjectAccess? access;
 
   @override
   State<AccountingReportsPage> createState() => _AccountingReportsPageState();
@@ -58,16 +63,51 @@ class _AccountingReportsPageState extends State<AccountingReportsPage> {
   @override
   void initState() {
     super.initState();
-    _future = _service.loadSnapshot(
-      projectId: widget.scope.projectId,
+    _future = _loadSnapshot();
+  }
+
+  Future<AccountingSnapshot> _loadSnapshot() async {
+    final ProjectAccess? access = widget.access;
+    final String projectId = widget.scope.projectId.trim();
+    if (access != null && (!access.isResolved || !access.scope.isValid)) {
+      throw StateError('تعذر التحقق من نطاق التقارير المالية.');
+    }
+    if (projectId.isNotEmpty) {
+      if (access != null && !access.allows(projectId)) {
+        throw StateError('المشروع خارج نطاق المحافظة أو الإسناد.');
+      }
+      return _service.loadSnapshot(projectId: projectId);
+    }
+    if (access == null || access.unrestricted) {
+      return _service.loadSnapshot();
+    }
+
+    final List<AccountingSnapshot> parts = await Future.wait(
+      access.projectIds.map(
+        (id) => _service.loadSnapshot(projectId: id),
+      ),
+    );
+    final List<Voucher> vouchers = <Voucher>[
+      for (final part in parts) ...part.vouchers,
+    ];
+    final List<JournalEntry> entries = <JournalEntry>[
+      for (final part in parts) ...part.entries,
+    ];
+    final OpeningBalance opening = OpeningBalance(
+      cash: parts.fold<double>(0, (sum, part) => sum + part.opening.cash),
+      bank: parts.fold<double>(0, (sum, part) => sum + part.opening.bank),
+    );
+    return AccountingSnapshot(
+      vouchers: vouchers,
+      entries: entries,
+      opening: opening,
+      movements: buildCashMovements(vouchers: vouchers, entries: entries),
     );
   }
 
   void _reload() {
     setState(() {
-      _future = _service.loadSnapshot(
-        projectId: widget.scope.projectId,
-      );
+      _future = _loadSnapshot();
     });
   }
 
@@ -105,6 +145,7 @@ class _AccountingReportsPageState extends State<AccountingReportsPage> {
                   builder: (_) => ProjectBudgetPage(
                     scope: widget.scope,
                     canViewAllProjects: widget.canViewAllProjects,
+                    access: widget.access,
                   ),
                 ),
               );
@@ -181,8 +222,10 @@ class _AccountingReportsPageState extends State<AccountingReportsPage> {
                   subtitle: widget.scope.isScoped
                       ? 'ملخص حركة مشروع ${widget.scope.label}، والحركة '
                           'حسب طريقة الدفع، وميزان المراجعة من قيوده.'
-                      : 'ملخص حركة الوحدة المالية، والحركة حسب طريقة الدفع '
-                          'والمشروع، وميزان المراجعة من القيود اليومية.',
+                      : (widget.access != null && !widget.access!.unrestricted
+                          ? 'ملخص الحركة المالية لمشاريع محافظة ${widget.access!.scope.label} فقط.'
+                          : 'ملخص حركة الوحدة المالية، والحركة حسب طريقة الدفع '
+                              'والمشروع، وميزان المراجعة من القيود اليومية.'),
                   icon: Icons.bar_chart,
                 ),
 
@@ -207,6 +250,7 @@ class _AccountingReportsPageState extends State<AccountingReportsPage> {
                 if (widget.scope.isScoped || widget.canViewAllProjects) ...[
                   SupervisorCostReportCard(
                     projectId: widget.scope.isScoped ? widget.scope.projectId : null,
+                    access: widget.access,
                     start: range.start,
                     endExclusive: range.end == null ? null : DateTime(
                       range.end!.year, range.end!.month, range.end!.day + 1),

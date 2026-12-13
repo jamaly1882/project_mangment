@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -37,6 +38,7 @@ class ProjectBudgetPage extends StatefulWidget {
     super.key,
     this.scope = AccountingScope.none,
     this.canViewAllProjects = false,
+    this.access,
   });
 
   /// مشروع المحاسب: ميزانية هذا المشروع فقط.
@@ -47,6 +49,9 @@ class ProjectBudgetPage extends StatefulWidget {
   /// المحاسب غير المربوط بمشروع لا تُمنح له هذه الصلاحية، فلا
   /// يستطيع الوصول إلى ميزانية مشروع آخر؛ تُعرض له رسالة ربط.
   final bool canViewAllProjects;
+
+  /// نطاق الوصول متعدد المشاريع (مثل مدقق الحسابات على مستوى المحافظة).
+  final ProjectAccess? access;
 
   @override
   State<ProjectBudgetPage> createState() => _ProjectBudgetPageState();
@@ -81,36 +86,75 @@ class _ProjectBudgetPageState extends State<ProjectBudgetPage> {
 
   Future<_BudgetData> _load() async {
     final String scopeId = widget.scope.projectId.trim();
-    final AccountingSnapshot snapshot =
-        await _service.loadSnapshot(projectId: scopeId);
+    final ProjectAccess access = widget.access ?? await ProjectAccess.resolve(
+      userProjectIds: scopeId.isEmpty ? const <String>[] : <String>[scopeId],
+    );
+    if (!access.isResolved || !access.scope.isValid) {
+      throw StateError('تعذر التحقق من نطاق المحافظة والمشاريع.');
+    }
+    if (scopeId.isNotEmpty && !access.allows(scopeId)) {
+      throw StateError('المشروع خارج نطاق المحافظة أو الإسناد.');
+    }
 
-    final Map<String, OpeningBalance> openings =
-        <String, OpeningBalance>{};
+    late final AccountingSnapshot snapshot;
+    final Map<String, OpeningBalance> openings = <String, OpeningBalance>{};
+    List<AccountingProjectOption> projects =
+        const <AccountingProjectOption>[];
 
     if (scopeId.isNotEmpty) {
-      // المحاسب المربوط: رصيد مشروعه فقط.
+      snapshot = await _service.loadSnapshot(projectId: scopeId);
       openings[scopeId] = snapshot.opening;
+      projects = await loadAccountingProjects(
+        access: access,
+        projectId: scopeId,
+      );
+    } else if (!access.unrestricted) {
+      final List<AccountingSnapshot> parts = await Future.wait(
+        access.projectIds.map(
+          (id) => _service.loadSnapshot(projectId: id),
+        ),
+      );
+      for (int i = 0; i < parts.length; i++) {
+        openings[access.projectIds.elementAt(i)] = parts[i].opening;
+      }
+      snapshot = _mergeAccountingSnapshots(parts);
+      projects = await loadAccountingProjects(access: access);
     } else {
+      snapshot = await _service.loadSnapshot();
       try {
-        openings.addAll(await _service.loadOpeningBalances());
+        openings.addAll(await _service.loadOpeningBalances(access: access));
       } catch (_) {
         // نكمل برصيد الوحدة من لقطة القيود.
       }
       openings.putIfAbsent('', () => snapshot.opening);
-    }
-
-    List<AccountingProjectOption> projects =
-        const <AccountingProjectOption>[];
-    try {
-      projects = await loadAccountingProjects();
-    } catch (_) {
-      // قائمة المشاريع مساعدة للعرض؛ القيود تحمل اسم كل مشروع.
+      projects = await loadAccountingProjects(access: access);
     }
 
     return _BudgetData(
       snapshot: snapshot,
       openings: openings,
       projects: projects,
+    );
+  }
+
+  AccountingSnapshot _mergeAccountingSnapshots(
+    List<AccountingSnapshot> parts,
+  ) {
+    final List<Voucher> vouchers = <Voucher>[
+      for (final part in parts) ...part.vouchers,
+    ];
+    final List<JournalEntry> entries = <JournalEntry>[
+      for (final part in parts) ...part.entries,
+    ];
+    final OpeningBalance opening = OpeningBalance(
+      cash: parts.fold<double>(0, (sum, part) => sum + part.opening.cash),
+      bank: parts.fold<double>(0, (sum, part) => sum + part.opening.bank),
+    );
+    return AccountingSnapshot(
+      vouchers: vouchers,
+      entries: entries,
+      opening: opening,
+      movements: buildCashMovements(vouchers: vouchers, entries: entries),
     );
   }
 
@@ -203,6 +247,9 @@ class _ProjectBudgetPageState extends State<ProjectBudgetPage> {
                 builder: (_) => ProjectPlanningBudgetPage(
                   fixedProjectId:
                       _isScoped ? widget.scope.projectId : null,
+                  projectIds: widget.access?.projectIds.toList() ??
+                      const <String>[],
+                  access: widget.access,
                   readOnly: !widget.canViewAllProjects,
                 ),
               ),
@@ -300,12 +347,19 @@ class _ProjectBudgetPageState extends State<ProjectBudgetPage> {
                           'والخصوم وحقوق الملكية والإيرادات والمصروفات، '
                           'وما يشمله كل قسم — مشتقة من قيود المشروع '
                           'ورصيده الافتتاحي.'
-                      : 'ميزانية كل مشروع من الأصول والخصوم وحقوق الملكية '
-                          'والإيرادات والمصروفات، وما يشمله كل قسم — '
-                          'مشتقة من القيود اليومية والأرصدة الافتتاحية.',
+                      : (widget.access != null && !widget.access!.unrestricted
+                          ? 'ميزانية مشاريع محافظة ${widget.access!.scope.label} فقط، '
+                              'مشتقة من قيود كل مشروع ورصيده الافتتاحي.'
+                          : 'ميزانية كل مشروع من الأصول والخصوم وحقوق الملكية '
+                              'والإيرادات والمصروفات، وما يشمله كل قسم — '
+                              'مشتقة من القيود اليومية والأرصدة الافتتاحية.'),
                   icon: Icons.pie_chart_outline,
                   trailing: AccountingBadge(
-                    label: _isScoped ? widget.scope.label : 'كل المشاريع',
+                    label: _isScoped
+                        ? widget.scope.label
+                        : (widget.access != null && !widget.access!.unrestricted
+                            ? widget.access!.scope.label
+                            : 'كل المشاريع'),
                     color: AppColors.financialManager,
                     icon: Icons.apartment_outlined,
                   ),
