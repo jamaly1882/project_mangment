@@ -9,11 +9,13 @@ import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
 
 // =============================================================
-// إعدادات الضريبة (%) للمشاريع — مدير التكلفة والإنتاج
+// إعدادات الضريبة (%) حسب البند — مدير التكلفة والإنتاج
 // =============================================================
-// مدير التكلفة والإنتاج يحدّد نسبة الضريبة (%) لكل مشروع،
-// ويحسبها المحاسب تلقائيًا ضمن المبالغ عند إدخال السندات.
+// يحدد مدير التكلفة والإنتاج نسبة مستقلة لكل بند. تبقى نسبة المشروع
+// الافتراضية كحل احتياطي للبنود التي لم تُحدد لها نسبة خاصة.
 // =============================================================
+
+enum _ItemTaxDialogResult { cancel, save, inherit }
 
 class ProjectTaxSettingsPage extends StatefulWidget {
   const ProjectTaxSettingsPage({
@@ -76,7 +78,7 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('نسبة الضريبة — $projectName'),
+        title: Text('النسبة الافتراضية — $projectName'),
         content: SizedBox(
           width: 420,
           child: Column(
@@ -84,8 +86,9 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'أدخل نسبة الضريبة المئوية (%) لهذا المشروع. سيعتمدها المحاسب '
-                'عند إدخال السندات والمصروفات.',
+                'هذه النسبة الافتراضية لبنود المشروع التي لم تُحدد لها نسبة خاصة، '
+                'وتبقى مستخدمة للسندات غير المرتبطة ببند. يمكنك ضبط نسبة مستقلة '
+                'لكل بند من قائمة إعدادات البنود.',
                 style: AppTextStyles.bodySecondary,
               ),
               AppSpacing.verticalMd,
@@ -99,7 +102,7 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
               AppSpacing.verticalSm,
               AppTextField(
                 controller: noteCtrl,
-                label: 'ملاحظات الضريبة (اختياري)',
+                label: 'ملاحظات النسبة الافتراضية (اختياري)',
                 maxLines: 2,
               ),
             ],
@@ -112,8 +115,8 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
           ),
           TextButton(
             onPressed: () {
-              final r = ProjectCosts.parseNumber(rateCtrl.text);
-              if (r < 0 || r > 100) {
+              final r = ProjectCosts.parseOptional(rateCtrl.text);
+              if (r == null || r < 0 || r > 100) {
                 AppWidgets.showWarning(
                     context, 'أدخل نسبة ضريبة صحيحة بين 0 و 100.');
                 return;
@@ -132,7 +135,7 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
       return;
     }
 
-    final rate = ProjectCosts.parseNumber(rateCtrl.text)
+    final rate = ProjectCosts.parseOptional(rateCtrl.text)!
         .clamp(0.0, 100.0)
         .toDouble();
     final note = noteCtrl.text.trim();
@@ -169,7 +172,7 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
       if (!mounted) return;
       AppWidgets.showSuccess(
         context,
-        'تم حفظ نسبة الضريبة (${ProjectCosts.formatNumber(rate)}%) لمشروع $projectName.',
+        'تم حفظ النسبة الافتراضية (${ProjectCosts.formatNumber(rate)}%) لمشروع $projectName.',
       );
     } catch (e) {
       if (!mounted) return;
@@ -197,10 +200,11 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const AppPageHeader(
-              title: 'إعدادات الضريبة (%) للمشاريع',
+              title: 'إعدادات الضريبة (%) حسب البند',
               subtitle:
-                  'يحدّد مدير التكلفة والإنتاج نسبة الضريبة (%) لكل مشروع، '
-                  'ويحسبها المحاسب ضمن المبالغ تلقائيًا.',
+                  'حدّد نسبة مستقلة لكل بند في المشروع. تُستخدم النسبة '
+                  'الافتراضية للمشروع عند غياب نسبة خاصة، وتبقى للسندات غير '
+                  'المرتبطة ببند.',
               icon: Icons.percent_outlined,
             ),
             AppSpacing.verticalMd,
@@ -269,64 +273,440 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
                           final code = _text(data['code']);
 
                           return AppCard(
-                            child: Row(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Container(
-                                  width: 48,
-                                  height: 48,
-                                  decoration: BoxDecoration(
-                                    color: AppColors.qualityCostManager
-                                        .withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: const Icon(
-                                    Icons.percent,
-                                    color: AppColors.qualityCostManager,
-                                  ),
-                                ),
-                                AppSpacing.horizontalMd,
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        code.isEmpty ? name : '$code — $name',
-                                        style: AppTextStyles.cardTitle,
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 48,
+                                      height: 48,
+                                      decoration: BoxDecoration(
+                                        color: AppColors.qualityCostManager
+                                            .withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(12),
                                       ),
-                                      AppSpacing.verticalXs,
-                                      Text(
-                                        rate > 0
-                                            ? 'نسبة الضريبة المعتمدة: ${ProjectCosts.formatNumber(rate)}%'
-                                            : 'غير مفعّلة (0%)',
-                                        style: AppTextStyles.small.copyWith(
-                                          color: rate > 0
-                                              ? AppColors.primary
-                                              : AppColors.textSecondary,
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                      child: const Icon(
+                                        Icons.percent,
+                                        color: AppColors.qualityCostManager,
                                       ),
-                                      if (note.isNotEmpty)
-                                        Text(note, style: AppTextStyles.small),
-                                    ],
-                                  ),
-                                ),
-                                FilledButton.icon(
-                                  onPressed: _saving
-                                      ? null
-                                      : () => _editTax(
-                                            projectId: p.id,
-                                            projectName: name,
-                                            currentRate: rate,
-                                            currentNote: note,
+                                    ),
+                                    AppSpacing.horizontalMd,
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            code.isEmpty ? name : '$code — $name',
+                                            style: AppTextStyles.cardTitle,
                                           ),
-                                  icon: const Icon(Icons.edit, size: 16),
-                                  label: const Text('تحديد النسبة'),
+                                          AppSpacing.verticalXs,
+                                          Text(
+                                            rate > 0
+                                                ? 'النسبة الافتراضية للبنود غير المحددة: ${ProjectCosts.formatNumber(rate)}%'
+                                                : 'النسبة الافتراضية: 0%',
+                                            style: AppTextStyles.small.copyWith(
+                                              color: rate > 0
+                                                  ? AppColors.primary
+                                                  : AppColors.textSecondary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          if (note.isNotEmpty)
+                                            Text(note, style: AppTextStyles.small),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                AppSpacing.verticalSm,
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    FilledButton.icon(
+                                      onPressed: _saving
+                                          ? null
+                                          : () => Navigator.of(context).push(
+                                                MaterialPageRoute<void>(
+                                                  builder: (_) =>
+                                                      _ProjectItemTaxSettingsPage(
+                                                    projectId: p.id,
+                                                    projectName: name,
+                                                    projectDefaultRate: rate,
+                                                    access: widget.access,
+                                                    projectIds: widget.projectIds,
+                                                  ),
+                                                ),
+                                              ),
+                                      icon: const Icon(
+                                        Icons.list_alt_outlined,
+                                        size: 16,
+                                      ),
+                                      label: const Text('إعدادات البنود'),
+                                    ),
+                                    OutlinedButton.icon(
+                                      onPressed: _saving
+                                          ? null
+                                          : () => _editTax(
+                                                projectId: p.id,
+                                                projectName: name,
+                                                currentRate: rate,
+                                                currentNote: note,
+                                              ),
+                                      icon: const Icon(Icons.edit, size: 16),
+                                      label: const Text('النسبة الافتراضية'),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
                           );
                         },
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ProjectItemTaxSettingsPage extends StatefulWidget {
+  const _ProjectItemTaxSettingsPage({
+    required this.projectId,
+    required this.projectName,
+    required this.projectDefaultRate,
+    required this.access,
+    required this.projectIds,
+  });
+
+  final String projectId;
+  final String projectName;
+  final double projectDefaultRate;
+  final ProjectAccess access;
+  final List<String> projectIds;
+
+  @override
+  State<_ProjectItemTaxSettingsPage> createState() =>
+      _ProjectItemTaxSettingsPageState();
+}
+
+class _ProjectItemTaxSettingsPageState
+    extends State<_ProjectItemTaxSettingsPage> {
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final FirebaseAuth _auth = FirebaseAuth.instance;
+  bool _saving = false;
+
+  String _text(dynamic value, {String fallback = ''}) {
+    final text = (value ?? '').toString().trim();
+    return text.isEmpty ? fallback : text;
+  }
+
+  bool get _canAccessProject =>
+      widget.access.isResolved &&
+      widget.access.scope.isValid &&
+      widget.access.allows(widget.projectId) &&
+      (widget.projectIds.isEmpty ||
+          widget.projectIds.contains(widget.projectId));
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> _itemsStream() => _firestore
+      .collection('items')
+      .where('projectId', isEqualTo: widget.projectId)
+      .snapshots();
+
+  Future<void> _editItemTax({
+    required String itemId,
+    required String itemName,
+    required double currentRate,
+    required bool hasItemRate,
+    required String currentNote,
+  }) async {
+    if (!_canAccessProject) {
+      AppWidgets.showError(context, 'المشروع خارج نطاق المحافظة أو الإسناد.');
+      return;
+    }
+
+    final rateController = TextEditingController(
+      text: ProjectCosts.toEditText(currentRate),
+    );
+    final noteController = TextEditingController(text: currentNote);
+
+    final decision = await showDialog<_ItemTaxDialogResult>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('نسبة الضريبة — $itemName'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'حدد نسبة خاصة بهذا البند. إدخال 0% يعفي البند من الضريبة، '
+                'حتى لو كانت للمشروع نسبة افتراضية.',
+                style: AppTextStyles.bodySecondary,
+              ),
+              AppSpacing.verticalMd,
+              AppNumberField(
+                controller: rateController,
+                label: 'نسبة الضريبة للبند (%)',
+                hint: 'مثال: 15 أو 5 أو 0',
+                suffixText: '%',
+                prefixIcon: Icons.percent,
+              ),
+              AppSpacing.verticalSm,
+              AppTextField(
+                controller: noteController,
+                label: 'ملاحظات (اختياري)',
+                maxLines: 2,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(
+              dialogContext,
+              _ItemTaxDialogResult.cancel,
+            ),
+            child: const Text('إلغاء'),
+          ),
+          if (hasItemRate)
+            TextButton(
+              onPressed: () => Navigator.pop(
+                dialogContext,
+                _ItemTaxDialogResult.inherit,
+              ),
+              child: const Text('استخدام نسبة المشروع الافتراضية'),
+            ),
+          TextButton(
+            onPressed: () {
+              final rate = ProjectCosts.parseOptional(rateController.text);
+              if (rate == null || rate < 0 || rate > 100) {
+                AppWidgets.showWarning(
+                  context,
+                  'أدخل نسبة ضريبة صحيحة بين 0 و 100.',
+                );
+                return;
+              }
+              Navigator.pop(dialogContext, _ItemTaxDialogResult.save);
+            },
+            child: const Text('حفظ النسبة'),
+          ),
+        ],
+      ),
+    );
+
+    if (decision == null || decision == _ItemTaxDialogResult.cancel) {
+      rateController.dispose();
+      noteController.dispose();
+      return;
+    }
+
+    final rate = ProjectCosts.parseOptional(rateController.text)!
+        .clamp(0.0, 100.0)
+        .toDouble();
+    final note = noteController.text.trim();
+    rateController.dispose();
+    noteController.dispose();
+
+    final uid = _auth.currentUser?.uid ?? '';
+    setState(() => _saving = true);
+    try {
+      final itemRef = _firestore.collection('items').doc(itemId);
+      if (decision == _ItemTaxDialogResult.inherit) {
+        await itemRef.update(<String, dynamic>{
+          'taxRate': FieldValue.delete(),
+          'taxNote': FieldValue.delete(),
+          'taxUpdatedBy': uid,
+          'taxUpdatedAt': FieldValue.serverTimestamp(),
+        });
+      } else {
+        await itemRef.set(
+          <String, dynamic>{
+            'taxRate': rate,
+            'taxNote': note,
+            'taxUpdatedBy': uid,
+            'taxUpdatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+      }
+      if (!mounted) return;
+      AppWidgets.showSuccess(
+        context,
+        decision == _ItemTaxDialogResult.inherit
+            ? 'تمت إعادة ضريبة «$itemName» إلى النسبة الافتراضية للمشروع.'
+            : 'تم حفظ ضريبة «$itemName» بنسبة ${ProjectCosts.formatNumber(rate)}%.',
+      );
+    } catch (error) {
+      if (!mounted) return;
+      AppWidgets.showError(context, 'تعذر حفظ نسبة ضريبة البند:\n$error');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_canAccessProject) {
+      return const AppScaffold(
+        title: 'ضريبة بنود المشروع',
+        child: AppError(message: 'المشروع خارج نطاق المحافظة أو الإسناد.'),
+      );
+    }
+
+    return AppScaffold(
+      title: 'ضريبة بنود المشروع',
+      showBackButton: true,
+      child: AppPage(
+        scrollable: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppPageHeader(
+              title: 'نسبة الضريبة حسب البند',
+              subtitle: widget.projectName,
+              icon: Icons.percent_outlined,
+            ),
+            AppSpacing.verticalSm,
+            const Text(
+              'تُطبق النسبة الخاصة على سندات الصرف المرتبطة بالبند. '
+              'إذا لم تُحدد نسبة خاصة، تُستخدم نسبة المشروع الافتراضية. '
+              'احفظ 0% لإعفاء بند بعينه.',
+              style: AppTextStyles.bodySecondary,
+            ),
+            AppSpacing.verticalMd,
+            Expanded(
+              child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream: _itemsStream(),
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return AppError(
+                      message: 'تعذر تحميل بنود المشروع:\n${snapshot.error}',
+                    );
+                  }
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const AppLoading(
+                      message: 'جاري تحميل بنود المشروع...',
+                    );
+                  }
+
+                  final items = [...?snapshot.data?.docs]
+                    ..sort((a, b) {
+                      final aData = a.data();
+                      final bData = b.data();
+                      final aName = _text(
+                        aData['name'],
+                        fallback: _text(aData['typeName']),
+                      );
+                      final bName = _text(
+                        bData['name'],
+                        fallback: _text(bData['typeName']),
+                      );
+                      return aName.compareTo(bName);
+                    });
+
+                  if (items.isEmpty) {
+                    return const AppEmpty(
+                      message: 'لا توجد بنود مضافة لهذا المشروع بعد.',
+                      icon: Icons.list_alt_outlined,
+                    );
+                  }
+
+                  return ListView.separated(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    itemCount: items.length,
+                    separatorBuilder: (_, __) => AppSpacing.verticalSm,
+                    itemBuilder: (context, index) {
+                      final item = items[index];
+                      final data = item.data();
+                      final hasItemRate = data.containsKey('taxRate');
+                      final rate = hasItemRate
+                          ? ProjectCosts.nonNegative(data['taxRate'])
+                          : widget.projectDefaultRate;
+                      final note = _text(data['taxNote']);
+                      final name = _text(
+                        data['name'],
+                        fallback: _text(
+                          data['typeName'],
+                          fallback: _text(data['itemDefinitionName'], fallback: 'بند'),
+                        ),
+                      );
+                      final code = _text(data['code']);
+                      final rateLabel = hasItemRate
+                          ? 'نسبة خاصة بالبند: ${ProjectCosts.formatNumber(rate)}%'
+                          : widget.projectDefaultRate > 0
+                              ? 'موروثة من النسبة الافتراضية: ${ProjectCosts.formatNumber(rate)}%'
+                              : 'غير مفعّلة (0%)';
+
+                      return AppCard(
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: AppColors.qualityCostManager
+                                    .withValues(alpha: 0.10),
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                              child: const Icon(
+                                Icons.percent,
+                                color: AppColors.qualityCostManager,
+                              ),
+                            ),
+                            AppSpacing.horizontalSm,
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    code.isEmpty ? name : '$code — $name',
+                                    style: AppTextStyles.cardTitle,
+                                  ),
+                                  AppSpacing.verticalXs,
+                                  Text(
+                                    rateLabel,
+                                    style: AppTextStyles.small.copyWith(
+                                      color: rate > 0
+                                          ? AppColors.primary
+                                          : AppColors.textSecondary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  if (!hasItemRate &&
+                                      widget.projectDefaultRate <= 0)
+                                    const Text(
+                                      'لم تُحدد نسبة خاصة أو افتراضية.',
+                                      style: AppTextStyles.small,
+                                    ),
+                                  if (note.isNotEmpty)
+                                    Text(note, style: AppTextStyles.small),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'تحديد نسبة البند',
+                              onPressed: _saving
+                                  ? null
+                                  : () => _editItemTax(
+                                        itemId: item.id,
+                                        itemName: name,
+                                        currentRate: rate,
+                                        hasItemRate: hasItemRate,
+                                        currentNote: note,
+                                      ),
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
+                          ],
+                        ),
                       );
                     },
                   );
