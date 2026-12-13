@@ -27,13 +27,21 @@ const PdfColor _labelBg = PdfColor.fromInt(0xffededed);
 const PdfColor _orange = PdfColor.fromInt(0xffe8871e);
 
 /// يبني ملف PDF لتقرير «كم صرف وكم أنجز» من ملخص جاهز بلا قراءة إضافية.
-Future<Uint8List> buildAdminTotalsReportPdf(AdminDailySummary summary) async {
+Future<Uint8List> buildAdminTotalsReportPdf(
+  AdminDailySummary summary, {
+  AdminTotalsReportKind kind = AdminTotalsReportKind.both,
+}) async {
   final fonts = await ArabicPdfFonts.load();
   final logo = await _loadAssetImage('assets/icon/roads_authority_logo.png');
   final eagle = await _loadAssetImage('assets/icon/yemen_republic_eagle.png');
-  final builder = _AdminTotalsPdf(fonts, summary, logo, eagle);
+  final builder = _AdminTotalsPdf(fonts, summary, logo, eagle, kind);
 
-  final doc = pw.Document(title: 'تقرير كم صرف وكم أنجز — ${summary.dateText}');
+  final titles = switch (kind) {
+    AdminTotalsReportKind.spend => 'تقرير كم صرف — ${summary.dateText}',
+    AdminTotalsReportKind.progress => 'تقرير كم أنجز — ${summary.dateText}',
+    AdminTotalsReportKind.both => 'تقرير كم صرف وكم أنجز — ${summary.dateText}',
+  };
+  final doc = pw.Document(title: titles);
 
   // 1) الغلاف
   doc.addPage(pw.Page(
@@ -53,77 +61,120 @@ Future<Uint8List> buildAdminTotalsReportPdf(AdminDailySummary summary) async {
     maxPages: 60,
     crossAxisAlignment: pw.CrossAxisAlignment.stretch,
     header: (_) => builder.pageHeader(
-      'تقرير المشرف الرئيسي : كم صرف المشاريع وكم أنجزت '
-      'عن يوم ${summary.dateText} الموافق ${summary.hijriText}',
+      switch (kind) {
+        AdminTotalsReportKind.spend => 'تقرير المشرف الرئيسي : كم صرف '
+            'المشاريع عن يوم ${summary.dateText} الموافق ${summary.hijriText}',
+        AdminTotalsReportKind.progress => 'تقرير المشرف الرئيسي : كم أنجزت '
+            'المشاريع عن يوم ${summary.dateText} الموافق ${summary.hijriText}',
+        AdminTotalsReportKind.both => 'تقرير المشرف الرئيسي : كم صرف '
+            'المشاريع وكم أنجزت عن يوم ${summary.dateText} '
+            'الموافق ${summary.hijriText}',
+      },
     ),
     footer: builder.pageFooter,
     build: (_) => <pw.Widget>[
-      builder.sectionBar(
-        'أولاً : كم صرف المشروع — حركة الصرف اليومي والرصيد التراكمي والمقارنة بالمخطط',
-        _yellowBar,
-      ),
-      builder.spendSummaryTable(),
-      pw.SizedBox(height: 6),
-      builder.spendCategoriesTable(),
-      pw.SizedBox(height: 6),
-      builder.sourcesTable(),
-      pw.SizedBox(height: 4),
-      builder.note(
-        'الصرف التراكمي = التكاليف الفعلية المسجلة على البنود + التكاليف المحملة. '
-        'حركة اليوم من تسجيلات مشرف المشروع، وأثر تعديل الأسعار ليس صرفًا جديدًا. '
-        'سندات الصرف والديزل والصيانة مصادر مستقلة لا تُجمع مع تكاليف البنود.',
-      ),
-      pw.SizedBox(height: 10),
-      builder.sectionBar(
-        'ثانياً : كم أنجز المشروع — الكميات المنفذة ونسب الإنجاز لبنود المشروع',
-        _yellowBar,
-      ),
-      builder.progressSummaryTable(),
-      pw.SizedBox(height: 6),
-      builder.itemsTable(),
-      pw.SizedBox(height: 4),
-      builder.itemsTotalsTable(),
-      if (summary.dailyWorkRows.isNotEmpty) ...<pw.Widget>[
-        pw.SizedBox(height: 10),
-        builder.sectionBar('ملخص بالأعمال التفصيلية المنفذة اليوم', _yellowBar),
-        builder.worksTable(),
-      ],
-      pw.SizedBox(height: 10),
-      builder.sectionBar(
-        'بيان العمالة والمعدات والمواد الموردة والمحروقات من التقارير اليومية',
-        _beigeBar,
-      ),
-      builder.laborStatsTable(),
-      if (summary.fuel.isNotEmpty) ...<pw.Widget>[
+      // أولاً: كم صرف — يظهر في تقرير الصرف فقط
+      if (builder.showSpend) ...<pw.Widget>[
+        builder.sectionBar(
+          builder.showsBoth
+              ? 'أولاً : كم صرف المشروع — حركة الصرف اليومي والرصيد '
+                  'التراكمي والمقارنة بالمخطط'
+              : 'كم صرف المشروع — حركة الصرف اليومي والرصيد التراكمي '
+                  'والمقارنة بالمخطط',
+          _yellowBar,
+        ),
+        builder.spendSummaryTable(),
         pw.SizedBox(height: 6),
-        builder.fuelTable(),
-      ],
-      if (summary.equipment.isNotEmpty) ...<pw.Widget>[
+        builder.spendCategoriesTable(),
         pw.SizedBox(height: 6),
-        builder.resourcesTable('المعدات التي تم العمل بها اليوم', summary.equipment),
-      ],
-      if (summary.workers.isNotEmpty) ...<pw.Widget>[
-        pw.SizedBox(height: 6),
-        builder.resourcesTable(
-            'أسماء العمال في الموقع وساعات العمل', summary.workers),
-      ],
-      if (summary.materials.isNotEmpty) ...<pw.Widget>[
-        pw.SizedBox(height: 6),
-        builder.resourcesTable(
-            'المواد الموردة والمصروفة والمتبقي', summary.materials),
-      ],
-      if (summary.workers.isEmpty &&
-          summary.equipment.isEmpty &&
-          summary.fuel.isEmpty &&
-          summary.materials.isEmpty) ...<pw.Widget>[
+        builder.sourcesTable(),
         pw.SizedBox(height: 4),
         builder.note(
-          'لم يُحفظ تقرير موقع لهذا اليوم؛ تظهر جداول العمالة والمعدات '
-          'والمواد والمحروقات عند حفظ التقرير اليومي من مشرف الموقع.',
+          'الصرف التراكمي = التكاليف الفعلية المسجلة على البنود + التكاليف '
+          'المحملة. حركة اليوم من تسجيلات مشرف المشروع، وأثر تعديل الأسعار '
+          'ليس صرفًا جديدًا. سندات الصرف والديزل والصيانة مصادر مستقلة لا '
+          'تُجمع مع تكاليف البنود.',
         ),
       ],
+
+      // ثانياً: كم أنجز — يظهر في تقرير الإنجاز فقط
+      if (builder.showProgress) ...<pw.Widget>[
+        if (builder.showSpend) pw.SizedBox(height: 10),
+        builder.sectionBar(
+          builder.showsBoth
+              ? 'ثانياً : كم أنجز المشروع — الكميات المنفذة ونسب الإنجاز '
+                  'لبنود المشروع'
+              : 'كم أنجز المشروع — الكميات المنفذة ونسب الإنجاز لبنود '
+                  'المشروع',
+          _yellowBar,
+        ),
+        builder.progressSummaryTable(),
+        pw.SizedBox(height: 6),
+        builder.itemsTable(),
+        pw.SizedBox(height: 4),
+        builder.itemsTotalsTable(),
+        if (summary.dailyWorkRows.isNotEmpty) ...<pw.Widget>[
+          pw.SizedBox(height: 10),
+          builder.sectionBar(
+            'ملخص بالأعمال التفصيلية المنفذة اليوم',
+            _yellowBar,
+          ),
+          builder.worksTable(),
+        ],
+        pw.SizedBox(height: 10),
+        builder.sectionBar(
+          'بيان العمالة والمعدات والمواد الموردة والمحروقات من التقارير '
+          'اليومية',
+          _beigeBar,
+        ),
+        builder.laborStatsTable(),
+        if (summary.fuel.isNotEmpty) ...<pw.Widget>[
+          pw.SizedBox(height: 6),
+          builder.fuelTable(),
+        ],
+        if (summary.equipment.isNotEmpty) ...<pw.Widget>[
+          pw.SizedBox(height: 6),
+          builder.resourcesTable(
+            'المعدات التي تم العمل بها اليوم',
+            summary.equipment,
+          ),
+        ],
+        if (summary.workers.isNotEmpty) ...<pw.Widget>[
+          pw.SizedBox(height: 6),
+          builder.resourcesTable(
+            'أسماء العمال في الموقع وساعات العمل',
+            summary.workers,
+          ),
+        ],
+        if (summary.materials.isNotEmpty) ...<pw.Widget>[
+          pw.SizedBox(height: 6),
+          builder.resourcesTable(
+            'المواد الموردة والمصروفة والمتبقي',
+            summary.materials,
+          ),
+        ],
+        if (summary.workers.isEmpty &&
+            summary.equipment.isEmpty &&
+            summary.fuel.isEmpty &&
+            summary.materials.isEmpty) ...<pw.Widget>[
+          pw.SizedBox(height: 4),
+          builder.note(
+            'لم يُحفظ تقرير موقع لهذا اليوم؛ تظهر جداول العمالة والمعدات '
+            'والمواد والمحروقات عند حفظ التقرير اليومي من مشرف الموقع.',
+          ),
+        ],
+      ],
+
+      // ملخص المشاريع + ملاحظات اليوم
       pw.SizedBox(height: 10),
-      builder.sectionBar('ملخص الصرف والإنجاز لكل مشروع', _greenBar),
+      builder.sectionBar(
+        builder.showsBoth
+            ? 'ملخص الصرف والإنجاز لكل مشروع'
+            : builder.showSpend
+                ? 'ملخص الصرف لكل مشروع'
+                : 'ملخص الإنجاز لكل مشروع',
+        _greenBar,
+      ),
       builder.projectsTable(),
       if (summary.notes.isNotEmpty) ...<pw.Widget>[
         pw.SizedBox(height: 8),
@@ -137,12 +188,33 @@ Future<Uint8List> buildAdminTotalsReportPdf(AdminDailySummary summary) async {
 }
 
 class _AdminTotalsPdf {
-  _AdminTotalsPdf(this.fonts, this.summary, this.logo, this.eagle);
+  _AdminTotalsPdf(
+    this.fonts,
+    this.summary,
+    this.logo,
+    this.eagle,
+    this.kind,
+  );
 
   final ArabicPdfFonts fonts;
   final AdminDailySummary summary;
   final pw.MemoryImage? logo;
   final pw.MemoryImage? eagle;
+  final AdminTotalsReportKind kind;
+
+  /// كل الأقسام (العرض الموحّد).
+  bool get showsBoth => kind == AdminTotalsReportKind.both;
+
+  bool get showSpend => kind != AdminTotalsReportKind.progress;
+
+  bool get showProgress => kind != AdminTotalsReportKind.spend;
+
+  /// شارة الغلاف حسب نوع التقرير.
+  String get badge => switch (kind) {
+        AdminTotalsReportKind.spend => 'تقرير كم صرف',
+        AdminTotalsReportKind.progress => 'تقرير كم أنجز',
+        AdminTotalsReportKind.both => 'تقرير كم صرف وكم أنجز',
+      };
 
   /// هل القيمة نصية (تحتوي حروفًا) فتُحاذى لليمين بدل الوسط؟
   static bool _hasText(String value) =>
@@ -458,7 +530,7 @@ class _AdminTotalsPdf {
               borderRadius: pw.BorderRadius.circular(18),
             ),
             child: fonts.text(
-              'كم صرف — كم أنجز',
+              badge,
               size: 14,
               isBold: true,
               color: PdfColors.white,
@@ -859,37 +931,44 @@ class _AdminTotalsPdf {
   // ملخص المشاريع
   // ----------------------------------------------------------
 
-  pw.Widget projectsTable() => table(
-        const <String>[
-          'المشروع',
-          'قيمة العقد',
-          'التكلفة الفعلية التراكمية',
-          'حركة الصرف اليوم',
-          'قيمة المنفذ اليوم',
-          'نسبة الإنجاز',
+  pw.Widget projectsTable() {
+    // أعمدة كل تقرير مستقلة: الصرف بلا نسب إنجاز، والإنجاز بلا أرقام صرف.
+    final bool spendColumn = showSpend;
+    final bool progressColumn = showProgress;
+
+    final List<String> headers = <String>[
+      'المشروع',
+      'قيمة العقد',
+      if (spendColumn) 'التكلفة الفعلية التراكمية',
+      if (spendColumn) 'حركة الصرف اليوم',
+      if (progressColumn) 'قيمة المنفذ اليوم',
+      if (progressColumn) 'نسبة الإنجاز',
+    ];
+
+    final List<List<String>> rows = <List<String>>[
+      for (final project in summary.projects)
+        <String>[
+          project.code.isEmpty
+              ? project.name
+              : '${project.code} — ${project.name}',
+          project.contractValue > 0 ? _money(project.contractValue) : '—',
+          if (spendColumn) _money(project.itemsActual),
+          if (spendColumn) _money(project.dailyChange),
+          if (progressColumn) _money(project.dailyValue),
+          if (progressColumn) _percent(project.achievementByQuantity * 100),
         ],
-        <List<String>>[
-          for (final project in summary.projects)
-            <String>[
-              project.code.isEmpty
-                  ? project.name
-                  : '${project.code} — ${project.name}',
-              project.contractValue > 0 ? _money(project.contractValue) : '—',
-              _money(project.itemsActual),
-              _money(project.dailyChange),
-              _money(project.dailyValue),
-              _percent(project.achievementByQuantity * 100),
-            ],
-        ],
-        const <pw.TableColumnWidth>[
-          pw.FlexColumnWidth(30),
-          pw.FlexColumnWidth(16),
-          pw.FlexColumnWidth(16),
-          pw.FlexColumnWidth(14),
-          pw.FlexColumnWidth(12),
-          pw.FlexColumnWidth(12),
-        ],
-      );
+    ];
+
+    return table(
+      headers,
+      rows,
+      <pw.TableColumnWidth>[
+        const pw.FlexColumnWidth(30),
+        const pw.FlexColumnWidth(16),
+        for (var i = 2; i < headers.length; i++) const pw.FlexColumnWidth(14),
+      ],
+    );
+  }
 
   String _money(double value) => ProjectCosts.formatNumber(value);
 

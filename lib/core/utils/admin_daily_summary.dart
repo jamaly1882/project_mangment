@@ -28,6 +28,12 @@ import 'hijri_date.dart';
 //   النسبة تُحسب (منفذ ÷ تعاقدي) بعد جمع الكميات المتماثلة الوحدة.
 // - أثر تعديل الأسعار (kind: price) ليس صرفًا جديدًا ولا إنجازًا.
 
+/// نوع تقرير المشرف الرئيسي: الصرف وحده، الإنجاز وحده، أو كلاهما.
+///
+/// يعيش في طبقة الحساب (لا في صفحة الواجهة) لأن الصفحة وملف PDF
+/// والاختبارات كلها تحتاجه، فيتجنب الاعتماد الدائري.
+enum AdminTotalsReportKind { both, spend, progress }
+
 /// صف بند واحد في ملخص الإنجاز.
 class AdminSummaryItemRow {
   const AdminSummaryItemRow({
@@ -343,6 +349,64 @@ class AdminDailySummary {
 
   int get completedItems =>
       projects.fold<int>(0, (sum, project) => sum + project.completedItems);
+
+  /// ملخص الصرف وحده: تقرير «كم صرف» المستقل.
+  ///
+  /// لا يحمل أي بيانات إنجاز (العمالة والمعدات والمواد والأعمال) حتى
+  /// لا يظهر في تقرير الصرف ما لا يخصه. المشاريع تبقى كاملة لأن جدول
+  /// حركة الصرف اليومية يُبنى منها.
+  AdminDailySummary spendOnly() => AdminDailySummary(
+        date: date,
+        generatedAt: generatedAt,
+        governorate: governorate,
+        projects: projects,
+        sources: sources,
+        categories: categories,
+        priceChange: priceChange,
+        laborCount: 0,
+        driversCount: 0,
+        supervisorsCount: 0,
+        surveyorsCount: 0,
+        activeEquipmentCount: 0,
+        reportCount: 0,
+        earlierReportCount: earlierReportCount,
+        dayReportNumber: dayReportNumber,
+        dailyWorkRows: const <AdminSummaryWorkRow>[],
+        workers: const <AdminSummaryResourceRow>[],
+        equipment: const <AdminSummaryResourceRow>[],
+        fuel: const <AdminSummaryResourceRow>[],
+        materials: const <AdminSummaryResourceRow>[],
+        notes: '',
+      );
+
+  /// ملخص الإنجاز وحده: تقرير «كم أنجز» المستقل.
+  ///
+  /// يحتفظ بالعمالة والمعدات والمواد والأعمال لأنها شواهد الإنجاز،
+  /// ويُصفّر كل ما يخص الصرف (الحركة والأقسام والمصادر وأثر الأسعار)
+  /// حتى لا تتكرر جداول الصرف في تقرير الإنجاز.
+  AdminDailySummary progressOnly() => AdminDailySummary(
+        date: date,
+        generatedAt: generatedAt,
+        governorate: governorate,
+        projects: projects,
+        sources: const <AdminSummarySource>[],
+        categories: const <AdminSummaryCategory>[],
+        priceChange: 0,
+        laborCount: laborCount,
+        driversCount: driversCount,
+        supervisorsCount: supervisorsCount,
+        surveyorsCount: surveyorsCount,
+        activeEquipmentCount: activeEquipmentCount,
+        reportCount: reportCount,
+        earlierReportCount: earlierReportCount,
+        dayReportNumber: dayReportNumber,
+        dailyWorkRows: dailyWorkRows,
+        workers: workers,
+        equipment: equipment,
+        fuel: fuel,
+        materials: materials,
+        notes: notes,
+      );
 
   /// تاريخ بصيغة 2026/12/11.
   static String formatDate(DateTime value) {

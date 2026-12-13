@@ -362,14 +362,38 @@ class _AdminPageState extends State<AdminPage> {
                     _push(const DailyReportLauncherPage(allProjects: true)),
               ),
               _tile(
-                icon: Icons.summarize_outlined,
-                title: 'كم صرف وكم أنجز',
+                icon: Icons.payments_outlined,
+                title: 'كم صرف',
                 subtitle:
-                    'تقرير المشرف الرئيسي بنموذج التقرير اليومي: صرف اليوم '
-                    'والتراكمي والمخطط، والكميات المنفذة ونسب الإنجاز، '
-                    'والعمالة والمعدات والمواد، مع طباعة PDF',
-                onTap: () =>
-                    _push(const AdminTotalsReportPage()),
+                    'تقرير الصرف المستقل بنموذج التقرير اليومي: حركة الصرف '
+                    'اليوم والتراكمي والمقارنة بالمخطط، والأقسام الستة '
+                    'ومصادر الصرف، مع معاينة وطباعة PDF',
+                onTap: () => _push(
+                  const AdminTotalsReportPage(
+                    kind: AdminTotalsReportKind.spend,
+                  ),
+                ),
+              ),
+              _tile(
+                icon: Icons.trending_up_outlined,
+                title: 'كم أنجز',
+                subtitle:
+                    'تقرير الإنجاز المستقل بنموذج التقرير اليومي: الكميات '
+                    'المنفذة ونسب الإنجاز لكل بند ومشروع، والأعمال المنفذة '
+                    'والعمالة والمعدات والمواد، مع معاينة وطباعة PDF',
+                onTap: () => _push(
+                  const AdminTotalsReportPage(
+                    kind: AdminTotalsReportKind.progress,
+                  ),
+                ),
+              ),
+              _tile(
+                icon: Icons.summarize_outlined,
+                title: 'كم صرف وكم أنجز (تقرير موحّد)',
+                subtitle:
+                    'التقريران في مستند واحد بنموذج التقرير اليومي، لمن '
+                    'يحتاج الصرف والإنجاز معًا في صفحة واحدة',
+                onTap: () => _push(const AdminTotalsReportPage()),
               ),
               _tile(
                 icon: Icons.stacked_line_chart_outlined,

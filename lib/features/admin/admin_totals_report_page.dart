@@ -35,12 +35,16 @@ class AdminTotalsReportPage extends StatefulWidget {
     super.key,
     this.projectIds = const <String>[],
     this.initialDate,
+    this.kind = AdminTotalsReportKind.both,
   });
 
   /// تصفية اختيارية بمشاريع محددة؛ فارغة = كل المشاريع.
   final List<String> projectIds;
 
   final DateTime? initialDate;
+
+  /// أي تقرير يُعرض: الصرف أو الإنجاز أو كلاهما.
+  final AdminTotalsReportKind kind;
 
   @override
   State<AdminTotalsReportPage> createState() => _AdminTotalsReportPageState();
@@ -108,22 +112,28 @@ class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
   /// يُبنى PDF داخل المعاينة نفسها (دالة `build`) مرة واحدة عند كل
   /// إعادة بناء، فلا تُنشأ نسخة مكررة قبل الفتح.
   Future<void> _preview(AdminDailySummary summary) async {
+    final String slug = switch (widget.kind) {
+      AdminTotalsReportKind.spend => 'spend',
+      AdminTotalsReportKind.progress => 'progress',
+      AdminTotalsReportKind.both => 'totals',
+    };
     final String fileName =
-        'admin_totals_${summary.dateText.replaceAll('/', '-')}.pdf';
+        'admin_${slug}_${summary.dateText.replaceAll('/', '-')}.pdf';
     try {
       await Navigator.push<void>(
         context,
         MaterialPageRoute<void>(
           builder: (_) => Scaffold(
             appBar: AppBar(
-              title: const AppBarBrandTitle('معاينة تقرير كم صرف وكم أنجز'),
+              title: AppBarBrandTitle('معاينة تقرير $_title'),
             ),
             body: PdfPreview(
               pdfFileName: fileName,
               canChangeOrientation: false,
               canChangePageFormat: false,
               initialPageFormat: PdfPageFormat.a4,
-              build: (_) => buildAdminTotalsReportPdf(summary),
+              build: (_) =>
+                  buildAdminTotalsReportPdf(summary, kind: widget.kind),
             ),
           ),
         ),
@@ -142,9 +152,12 @@ class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
     if (_printing) return;
     setState(() => _printing = true);
     try {
-      final Uint8List bytes = await buildAdminTotalsReportPdf(summary);
+      final Uint8List bytes = await buildAdminTotalsReportPdf(
+        summary,
+        kind: widget.kind,
+      );
       await Printing.layoutPdf(
-        name: 'تقرير كم صرف وكم أنجز - ${summary.dateText}.pdf',
+        name: 'تقرير $_title - ${summary.dateText}.pdf',
         onLayout: (_) async => bytes,
       );
     } catch (error) {
@@ -159,10 +172,31 @@ class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
     }
   }
 
+  bool get _showsBoth => widget.kind == AdminTotalsReportKind.both;
+
+  bool get _showSpend => widget.kind != AdminTotalsReportKind.progress;
+
+  bool get _showProgress => widget.kind != AdminTotalsReportKind.spend;
+
+  /// عنوان التقرير حسب نوعه (يُستخدم في الشريط وعنوان المعاينة).
+  String get _title => switch (widget.kind) {
+        AdminTotalsReportKind.spend => 'كم صرف',
+        AdminTotalsReportKind.progress => 'كم أنجز',
+        AdminTotalsReportKind.both => 'كم صرف وكم أنجز',
+      };
+
+  /// الملخص المطلوب: يُقتطع من الملخص الكامل حسب نوع التقرير.
+  AdminDailySummary _kindSummary(AdminDailySummary summary) =>
+      switch (widget.kind) {
+        AdminTotalsReportKind.spend => summary.spendOnly(),
+        AdminTotalsReportKind.progress => summary.progressOnly(),
+        AdminTotalsReportKind.both => summary,
+      };
+
   @override
   Widget build(BuildContext context) {
     return AppScaffold(
-      title: 'كم صرف وكم أنجز',
+      title: _title,
       showBackButton: true,
       actions: <Widget>[
         IconButton(
@@ -181,7 +215,7 @@ class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
           onPressed: () async {
             final input = await _future;
             if (!mounted) return;
-            await _print(_summaryFor(input));
+            await _print(_kindSummary(_summaryFor(input)));
           },
         ),
       ],
@@ -198,7 +232,7 @@ class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
             return const AppLoading(message: 'جاري حساب كم صرف وكم أنجز...');
           }
           final input = snapshot.data!;
-          final summary = _summaryFor(input);
+          final summary = _kindSummary(_summaryFor(input));
           return _buildReport(context, summary, input.projects);
         },
       ),
@@ -220,7 +254,7 @@ class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           // 1) الغلاف
-          _CoverBlock(summary: summary),
+          _CoverBlock(summary: summary, kind: widget.kind),
           AppSpacing.verticalMd,
           AppDropdown<String>(
             label: 'تصفية بالمشروع',
@@ -243,79 +277,104 @@ class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
           ),
           AppSpacing.verticalLg,
 
-          // 2) أولاً: كم صرف
-          _sectionBar(
-            'أولاً : كم صرف المشروع — حركة الصرف اليومي والرصيد التراكمي',
-            _yellowBar,
-          ),
-          AppSpacing.verticalSm,
-          _spendSummaryTable(summary),
-          AppSpacing.verticalMd,
-          _spendCategoriesTable(summary),
-          AppSpacing.verticalMd,
-          _sourcesTable(summary),
-          AppSpacing.verticalSm,
-          const _ReportNote(
-            'الصرف التراكمي = التكاليف الفعلية المسجلة على البنود + التكاليف '
-            'المحملة. حركة اليوم من تسجيلات المشرف على البنود، وأثر تعديل الأسعار '
-            'ليس صرفًا جديدًا. سندات الصرف والديزل والصيانة مصادر مستقلة '
-            'تُعرض للمقارنة ولا تُجمع مع تكاليف البنود لتفادي الازدواج.',
-          ),
-
-          // 3) ثانياً: كم أنجز
-          AppSpacing.verticalLg,
-          _sectionBar(
-            'ثانياً : كم أنجز المشروع — كمية الأعمال المنفذة ونسب الإنجاز لبنود المشروع',
-            _yellowBar,
-          ),
-          AppSpacing.verticalSm,
-          _progressSummaryTable(summary),
-          AppSpacing.verticalMd,
-          _itemsTable(summary, visibleItems, items.length),
-          AppSpacing.verticalSm,
-          _itemsTotalsTable(summary),
-          if (summary.dailyWorkRows.isNotEmpty) ...<Widget>[
-            AppSpacing.verticalLg,
-            _sectionBar('ملخص بالأعمال التفصيلية المنفذة اليوم', _yellowBar),
-            AppSpacing.verticalSm,
-            _worksTable(summary),
-          ],
-
-          // 4) العمالة والمعدات والمواد والمحروقات
-          AppSpacing.verticalLg,
-          _sectionBar(
-            'بيان العمالة والمعدات والمواد الموردة والمحروقات من التقارير اليومية',
-            _beigeBar,
-          ),
-          AppSpacing.verticalSm,
-          _laborStatsTable(summary),
-          _equipmentDieselTable(summary),
-          if (summary.equipment.isNotEmpty) ...<Widget>[
-            AppSpacing.verticalMd,
-            _resourcesTable('المعدات التي تم العمل بها اليوم', summary.equipment),
-          ],
-          if (summary.workers.isNotEmpty) ...<Widget>[
-            AppSpacing.verticalMd,
-            _resourcesTable('أسماء العمال في الموقع وساعات العمل',
-                summary.workers),
-          ],
-          if (summary.materials.isNotEmpty) ...<Widget>[
-            AppSpacing.verticalMd,
-            _resourcesTable('المواد الموردة والمصروفة والمتبقي',
-                summary.materials),
-          ],
-          if (summary.workers.isEmpty &&
-              summary.equipment.isEmpty &&
-              summary.fuel.isEmpty &&
-              summary.materials.isEmpty)
-            const _ReportNote(
-              'لم يحفظ مشرف الموقع تقريرًا لهذا اليوم؛ تظهر جداول العمالة '
-              'والمعدات والمواد والمحروقات عند حفظ التقرير اليومي.',
+          // 2) أولاً: كم صرف (يظهر في تقرير الصرف فقط)
+          if (_showSpend) ...<Widget>[
+            _sectionBar(
+              _showsBoth
+                  ? 'أولاً : كم صرف المشروع — حركة الصرف اليومي والرصيد التراكمي'
+                  : 'كم صرف المشروع — حركة الصرف اليومي والرصيد التراكمي',
+              _yellowBar,
             ),
+            AppSpacing.verticalSm,
+            _spendSummaryTable(summary),
+            AppSpacing.verticalMd,
+            _spendCategoriesTable(summary),
+            AppSpacing.verticalMd,
+            _sourcesTable(summary),
+            AppSpacing.verticalSm,
+            const _ReportNote(
+              'الصرف التراكمي = التكاليف الفعلية المسجلة على البنود + التكاليف '
+              'المحملة. حركة اليوم من تسجيلات المشرف على البنود، وأثر تعديل '
+              'الأسعار ليس صرفًا جديدًا. سندات الصرف والديزل والصيانة مصادر '
+              'مستقلة تُعرض للمقارنة ولا تُجمع مع تكاليف البنود لتفادي الازدواج.',
+            ),
+          ],
+
+          // 3) ثانياً: كم أنجز (يظهر في تقرير الإنجاز فقط)
+          if (_showProgress) ...<Widget>[
+            AppSpacing.verticalLg,
+            _sectionBar(
+              _showsBoth
+                  ? 'ثانياً : كم أنجز المشروع — كمية الأعمال المنفذة ونسب '
+                      'الإنجاز لبنود المشروع'
+                  : 'كم أنجز المشروع — كمية الأعمال المنفذة ونسب الإنجاز '
+                      'للبنود',
+              _yellowBar,
+            ),
+            AppSpacing.verticalSm,
+            _progressSummaryTable(summary),
+            AppSpacing.verticalMd,
+            _itemsTable(summary, visibleItems, items.length),
+            AppSpacing.verticalSm,
+            _itemsTotalsTable(summary),
+            if (summary.dailyWorkRows.isNotEmpty) ...<Widget>[
+              AppSpacing.verticalLg,
+              _sectionBar('ملخص بالأعمال التفصيلية المنفذة اليوم', _yellowBar),
+              AppSpacing.verticalSm,
+              _worksTable(summary),
+            ],
+
+            // 4) العمالة والمعدات والمواد والمحروقات: شواهد الإنجاز
+            AppSpacing.verticalLg,
+            _sectionBar(
+              'بيان العمالة والمعدات والمواد الموردة والمحروقات من التقارير '
+              'اليومية',
+              _beigeBar,
+            ),
+            AppSpacing.verticalSm,
+            _laborStatsTable(summary),
+            _equipmentDieselTable(summary),
+            if (summary.equipment.isNotEmpty) ...<Widget>[
+              AppSpacing.verticalMd,
+              _resourcesTable(
+                'المعدات التي تم العمل بها اليوم',
+                summary.equipment,
+              ),
+            ],
+            if (summary.workers.isNotEmpty) ...<Widget>[
+              AppSpacing.verticalMd,
+              _resourcesTable(
+                'أسماء العمال في الموقع وساعات العمل',
+                summary.workers,
+              ),
+            ],
+            if (summary.materials.isNotEmpty) ...<Widget>[
+              AppSpacing.verticalMd,
+              _resourcesTable(
+                'المواد الموردة والمصروفة والمتبقي',
+                summary.materials,
+              ),
+            ],
+            if (summary.workers.isEmpty &&
+                summary.equipment.isEmpty &&
+                summary.fuel.isEmpty &&
+                summary.materials.isEmpty)
+              const _ReportNote(
+                'لم يحفظ مشرف الموقع تقريرًا لهذا اليوم؛ تظهر جداول العمالة '
+                'والمعدات والمواد والمحروقات عند حفظ التقرير اليومي.',
+              ),
+          ],
 
           // 5) ملخص المشاريع
           AppSpacing.verticalLg,
-          _sectionBar('ملخص الصرف والإنجاز لكل مشروع', _greenBar),
+          _sectionBar(
+            _showsBoth
+                ? 'ملخص الصرف والإنجاز لكل مشروع'
+                : _showSpend
+                    ? 'ملخص الصرف لكل مشروع'
+                    : 'ملخص الإنجاز لكل مشروع',
+            _greenBar,
+          ),
           AppSpacing.verticalSm,
           _projectsTable(summary),
 
@@ -355,7 +414,7 @@ class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
             child: Text(
               'أُنشئ هذا التقرير آليًا بتوقيت '
               '${_two(summary.generatedAt.hour)}:${_two(summary.generatedAt.minute)} '
-              '— رقم التقرير ${summary.reportNumber}',
+              '— ${_showProgress ? 'رقم التقرير ${summary.reportNumber}' : 'تقرير الصرف'}',
               style: AppTextStyles.small,
               textAlign: TextAlign.center,
             ),
@@ -772,35 +831,39 @@ class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
   }
 
   Widget _projectsTable(AdminDailySummary summary) {
+    // أعمدة كل تقرير مستقلة: الصرف لا يعرض نسب الإنجاز، والإنجاز لا يعرض
+    // أرقام الصرف، حتى يكون كل تقرير مكتفيًا بموضوعه.
+    final bool spend = _showSpend;
+    final bool progress = _showProgress;
+
+    final headers = <String>[
+      'المشروع',
+      'قيمة العقد',
+      if (spend) 'التكلفة الفعلية التراكمية',
+      if (spend) 'حركة الصرف اليوم',
+      if (progress) 'قيمة المنفذ اليوم',
+      if (progress) 'نسبة الإنجاز',
+    ];
+
+    final rows = <List<String>>[
+      for (final project in summary.projects)
+        <String>[
+          project.code.isEmpty ? project.name : '${project.code} — ${project.name}',
+          project.contractValue > 0 ? _money(project.contractValue) : '—',
+          if (spend) _money(project.itemsActual),
+          if (spend) _money(project.dailyChange),
+          if (progress) _money(project.dailyValue),
+          if (progress) _percent(project.achievementByQuantity * 100),
+        ],
+    ];
+
     return _table(
-      const <String>[
-        'المشروع',
-        'قيمة العقد',
-        'التكلفة الفعلية التراكمية',
-        'حركة الصرف اليوم',
-        'قيمة المنفذ اليوم',
-        'نسبة الإنجاز',
-      ],
-      <List<String>>[
-        for (final project in summary.projects)
-          <String>[
-            project.code.isEmpty
-                ? project.name
-                : '${project.code} — ${project.name}',
-            project.contractValue > 0 ? _money(project.contractValue) : '—',
-            _money(project.itemsActual),
-            _money(project.dailyChange),
-            _money(project.dailyValue),
-            _percent(project.achievementByQuantity * 100),
-          ],
-      ],
-      const <int, TableColumnWidth>{
-        0: FlexColumnWidth(30),
-        1: FlexColumnWidth(16),
-        2: FlexColumnWidth(16),
-        3: FlexColumnWidth(14),
-        4: FlexColumnWidth(12),
-        5: FlexColumnWidth(12),
+      headers,
+      rows,
+      <int, TableColumnWidth>{
+        0: const FlexColumnWidth(30),
+        1: const FlexColumnWidth(16),
+        for (var i = 2; i < headers.length; i++) i: const FlexColumnWidth(14),
       },
     );
   }
@@ -948,9 +1011,17 @@ class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
 // ============================================================
 
 class _CoverBlock extends StatelessWidget {
-  const _CoverBlock({required this.summary});
+  const _CoverBlock({required this.summary, required this.kind});
 
   final AdminDailySummary summary;
+  final AdminTotalsReportKind kind;
+
+  /// شارة عنوان الغلاف حسب نوع التقرير.
+  String get _badge => switch (kind) {
+        AdminTotalsReportKind.spend => 'تقرير كم صرف',
+        AdminTotalsReportKind.progress => 'تقرير كم أنجز',
+        AdminTotalsReportKind.both => 'تقرير كم صرف وكم أنجز',
+      };
 
   /// عنوان نطاق التقرير: مشروع واحد عند التصفية، أو كل المشاريع.
   String get _scopeLabel {
@@ -1017,9 +1088,9 @@ class _CoverBlock extends StatelessWidget {
                 color: _navy,
                 borderRadius: BorderRadius.circular(18),
               ),
-              child: const Text(
-                'تقرير كم صرف وكم أنجز',
-                style: TextStyle(
+              child: Text(
+                _badge,
+                style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.bold,
                   color: Colors.white,
