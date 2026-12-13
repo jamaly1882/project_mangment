@@ -32,12 +32,17 @@ class ApprovalKind {
   /// تمديد زمن البند بعد انتهاء مدة العقد.
   static const String timeExtension = 'time_extension';
 
+  /// تجاوز تكلفة البند التكلفة المخططة التي حددها مدير التكلفة والإنتاج.
+  static const String costOverrun = 'cost_overrun';
+
   static String label(String kind) {
     switch (kind) {
       case extraQuantity:
         return 'كمية إضافية';
       case timeExtension:
         return 'تمديد وقت';
+      case costOverrun:
+        return 'تجاوز التكاليف';
       default:
         return 'طلب';
     }
@@ -66,6 +71,12 @@ class ApprovalStatus {
 
 /// الحد الأقصى للكمية الإضافية (نسبة من الكمية التعاقدية).
 const double maxExtraQuantityPercent = 20;
+
+/// الحد الأقصى لتجاوز التكلفة الفعلية على المخططة (نسبة).
+///
+/// التكلفة المخططة يحددها مدير التكلفة والإنتاج على البند، ومشرف الموقع
+/// يدخل الفعلية. أي تجاوز فوق هذه النسبة يُحوّل إلى طلب موافقة.
+const double maxCostOverrunPercent = 20;
 
 /// خطأ في إرسال طلب إلى مدير التكلفة والإنتاج، برسالة عربية جاهزة للعرض.
 class ItemApprovalException implements Exception {
@@ -203,6 +214,153 @@ class ExtraQuantityPlan {
   }
 }
 
+/// حساب تجاوز تكلفة البند على التكلفة المخططة، قبل حفظ تكاليف المشرف.
+///
+/// يفصل القرار كله في مكان واحد قابل للاختبار، كما في [ExtraQuantityPlan].
+///
+/// مثال: مخططة 100000، فعلية مسجَّلة 90000، والمشرف أدخل 25000:
+///   الإجمالي 115000 ← يتجاوز المخططة بـ 15000
+///   النسبة المطلوبة = 15000 / 100000 × 100 = 15%
+///   بعد الموافقة بسقف 20% يصبح الحد المسموح 120000 ويُقبل الحفظ.
+class CostOverrunPlan {
+  const CostOverrunPlan({
+    required this.plannedCost,
+    required this.actualCost,
+    required this.enteredCost,
+    required this.allowedCost,
+    required this.excessCost,
+    required this.requestedPercent,
+    required this.maxAllowedCost,
+  });
+
+  /// التكلفة المخططة للبند (ما حدده مدير التكلفة والإنتاج).
+  final double plannedCost;
+
+  /// التكلفة الفعلية المسجّلة على البند قبل الإدخال الجديد.
+  final double actualCost;
+
+  /// التكلفة التي يُدخلها المشرف الآن (إجمالي الوضع الجديد).
+  final double enteredCost;
+
+  /// أقصى تكلفة مسموحة حاليًا = المخططة + أي تجاوز معتمد.
+  final double allowedCost;
+
+  /// ما يتجاوز المخططة (صفر إن لم يتجاوز).
+  final double excessCost;
+
+  /// النسبة المطلوبة من المخططة (مقيّدة بسقف 20%).
+  final double requestedPercent;
+
+  /// أقصى تكلفة ممكنة بعد موافقة بسقف 20%.
+  final double maxAllowedCost;
+
+  /// التكلفة الفعلية المتوقعة بعد الحفظ.
+  double get totalAfter => enteredCost;
+
+  /// هل يحتاج هذا الحفظ إلى طلب تجاوز؟
+  ///
+  /// لا يُطلب تجاوز إن لم تكن هناك تكلفة مخططة أصلًا: عندها لا يوجد
+  /// حدّ يتجاوزه المشرف، فلا نوقف العمل بلا مرجع.
+  bool get needsRequest =>
+      plannedCost > 0 && totalAfter > allowedCost + 0.0001;
+
+  /// هل يتجاوز المطلوب سقف 20%؟
+  bool get exceedsCap =>
+      plannedCost > 0 && totalAfter > maxAllowedCost + 0.0001;
+
+  /// نسبة التجاوز الحالية (0 إن لم يتجاوز).
+  double get overrunPercent {
+    if (plannedCost <= 0 || excessCost <= 0) return 0;
+    return excessCost / plannedCost * 100;
+  }
+
+  /// المتبقي للمشرف قبل التجاوز.
+  double get remainingBeforeOverrun {
+    final value = plannedCost - actualCost;
+    return value < 0 ? 0 : value;
+  }
+
+  factory CostOverrunPlan.of({
+    required double plannedCost,
+    required double actualCost,
+    required double enteredCost,
+    double approvedPercent = 0,
+    bool overrunApproved = false,
+  }) {
+    final double planned = plannedCost < 0 ? 0 : plannedCost;
+    final double actual = actualCost < 0 ? 0 : actualCost;
+    final double entered = enteredCost < 0 ? 0 : enteredCost;
+
+    final double approved = overrunApproved
+        ? approvedPercent.clamp(0, maxCostOverrunPercent).toDouble()
+        : 0;
+
+    final double allowed =
+        planned <= 0 ? double.infinity : planned * (1 + approved / 100);
+
+    final double excess =
+        planned <= 0 || entered <= planned ? 0 : entered - planned;
+
+    final double percent = planned <= 0
+        ? 0
+        : (excess / planned * 100)
+            .clamp(0, maxCostOverrunPercent)
+            .toDouble();
+
+    final double maxAllowed = planned <= 0
+        ? double.infinity
+        : planned * (1 + maxCostOverrunPercent / 100);
+
+    return CostOverrunPlan(
+      plannedCost: planned,
+      actualCost: actual,
+      enteredCost: entered,
+      allowedCost: allowed,
+      excessCost: excess,
+      requestedPercent: percent,
+      maxAllowedCost: maxAllowed,
+    );
+  }
+}
+
+/// ما يُسمح به من تجاوز على البند بعد موافقة مدير التكلفة والإنتاج.
+class CostOverrunAllowance {
+  const CostOverrunAllowance({
+    required this.plannedCost,
+    required this.approvedPercent,
+    required this.approved,
+  });
+
+  final double plannedCost;
+  final double approvedPercent;
+  final bool approved;
+
+  /// أقصى تكلفة فعلية مسموحة (بلا حد إن لم تكن هناك مخططة).
+  double get maxAllowed {
+    if (plannedCost <= 0) return double.infinity;
+    if (!approved || approvedPercent <= 0) return plannedCost;
+    final safe = approvedPercent.clamp(0, maxCostOverrunPercent);
+    return plannedCost * (1 + safe / 100);
+  }
+
+  /// يقرأ من وثيقة البند (`items`): المخطط من `totalCost` والموافقة من
+  /// حقلي `costOverrunApproved` / `costOverrunPercent` اللذين يضعهما
+  /// مدير التكلفة والإنتاج عند الموافقة.
+  static CostOverrunAllowance fromData(Map<String, dynamic> data) =>
+      CostOverrunAllowance(
+        plannedCost: _num(data['totalCost']) > 0
+            ? _num(data['totalCost'])
+            : _num(data['plannedCostTotal']),
+        approvedPercent: _num(data['costOverrunPercent']),
+        approved: data['costOverrunApproved'] == true,
+      );
+
+  static double _num(dynamic value) {
+    if (value is num) return value.toDouble();
+    return double.tryParse(value?.toString() ?? '') ?? 0;
+  }
+}
+
 /// طلب واحد.
 class ItemApproval {
   const ItemApproval({
@@ -225,6 +383,9 @@ class ItemApproval {
     this.approvedDays = 0,
     this.note = '',
     this.createdAt,
+    this.plannedCost = 0,
+    this.actualCost = 0,
+    this.enteredCost = 0,
   });
 
   final String id;
@@ -266,6 +427,17 @@ class ItemApproval {
 
   final String note;
   final DateTime? createdAt;
+
+  /// حقول تجاوز التكلفة (صفر لبقية الأنواع).
+  final double plannedCost;
+  final double actualCost;
+  final double enteredCost;
+
+  /// مقدار التجاوز على المخططة (للنوع [ApprovalKind.costOverrun]).
+  double get excessCost {
+    final value = enteredCost - plannedCost;
+    return value < 0 ? 0 : value;
+  }
 
   bool get isPending => status == ApprovalStatus.pending;
 
@@ -329,6 +501,9 @@ class ItemApproval {
       approvedDays: _num(data['approvedDays']),
       note: (data['note'] ?? '').toString(),
       createdAt: created is Timestamp ? created.toDate() : null,
+      plannedCost: _num(data['plannedCost']),
+      actualCost: _num(data['actualCost']),
+      enteredCost: _num(data['enteredCost']),
     );
   }
 
@@ -540,6 +715,10 @@ class ItemApprovals {
     double requestedDays = 0,
     String note = '',
     String? requestedBy,
+    // حقول تجاوز التكلفة (تُحفظ فقط عند kind = costOverrun).
+    double plannedCost = 0,
+    double actualCost = 0,
+    double enteredCost = 0,
   }) async {
     if (itemId.isEmpty) {
       throw const ItemApprovalException('تعذر تحديد البند المطلوب.');
@@ -599,6 +778,12 @@ class ItemApprovals {
         'approvedDays': 0,
         'note': note,
         'requestedBy': requestedBy,
+        if (kind == ApprovalKind.costOverrun) ...<String, dynamic>{
+          'plannedCost': plannedCost,
+          'actualCost': actualCost,
+          'enteredCost': enteredCost,
+          'excessCost': (enteredCost - plannedCost).clamp(0, double.infinity),
+        },
         'createdAt': FieldValue.serverTimestamp(),
       });
 
@@ -700,6 +885,68 @@ class ItemApprovals {
         'timeExtensionUntil': Timestamp.fromDate(until),
         'timeExtensionApprovedAt': FieldValue.serverTimestamp(),
         'timeExtensionApprovedBy': decidedBy,
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
+
+    await batch.commit();
+  }
+
+  /// موافقة مدير التكلفة والإنتاج على تجاوز التكلفة المخططة للبند.
+  ///
+  /// تُنسخ الموافقة إلى وثيقة البند بحقول يقرأها المشرف قبل الحفظ:
+  ///   costOverrunApproved / costOverrunPercent / costOverrunApprovedCost
+  /// فترتفع أقصى تكلفة مسموحة للبند ويستطيع إدخال تكاليفه.
+  static Future<void> approveCostOverrun({
+    required ItemApproval approval,
+    required double percent,
+    required String decidedBy,
+    String note = '',
+  }) async {
+    // لا تُعتمد إلا طلبات معلّقة من النوع نفسه: الواجهة قد تعيد إرسال
+    // الموافقة من بطاقة قديمة بعد قرار سابق.
+    if (approval.kind != ApprovalKind.costOverrun) {
+      throw const ItemApprovalException(
+        'هذا الطلب ليس طلب تجاوز تكاليف.',
+      );
+    }
+    if (!approval.isPending) {
+      throw const ItemApprovalException(
+        'تم البت في هذا الطلب سابقًا؛ حدّث القائمة.',
+      );
+    }
+
+    final double safePercent =
+        percent.clamp(0, maxCostOverrunPercent).toDouble();
+
+    final double planned = approval.plannedCost;
+    final double allowed =
+        planned > 0 ? planned * (1 + safePercent / 100) : 0;
+
+    final batch = _firestore.batch();
+
+    batch.set(
+      _collection.doc(approval.id),
+      <String, dynamic>{
+        'status': ApprovalStatus.approved,
+        'approvedPercent': safePercent,
+        'approvedQuantity': allowed,
+        'decidedBy': decidedBy,
+        'decidedAt': FieldValue.serverTimestamp(),
+        if (note.trim().isNotEmpty) 'decisionNote': note.trim(),
+      },
+      SetOptions(merge: true),
+    );
+
+    batch.set(
+      _firestore.collection('items').doc(approval.itemId),
+      <String, dynamic>{
+        'costOverrunApproved': true,
+        'costOverrunPercent': safePercent,
+        'costOverrunApprovedCost': allowed,
+        'costOverrunApprovedAt': FieldValue.serverTimestamp(),
+        'costOverrunApprovedBy': decidedBy,
         'updatedAt': FieldValue.serverTimestamp(),
       },
       SetOptions(merge: true),
