@@ -8,7 +8,6 @@ import '../../core/utils/admin_daily_summary.dart';
 import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../../core/widgets/supervisor_cost_report_card.dart';
-import '../assignment/daily_report_form_page.dart';
 import '../assignment/daily_report_output_page.dart';
 import 'admin_totals_report_page.dart';
 import 'management_report_preview_page.dart';
@@ -101,20 +100,6 @@ class DailyReportsPage extends StatelessWidget {
             ),
             AppSpacing.verticalLg,
             if (!cumulative) ...[
-              _ReportChoiceCard(
-                title: 'إنشاء تقرير الموقع اليومي',
-                subtitle:
-                    'نموذج ميداني يضم صور المشروع اليومية، وملخص تكاليف البنود التي سجلها مشرف المشروع، مع بيانات الأعمال والعمالة والمعدات والمواد',
-                icon: Icons.post_add_outlined,
-                color: AppColors.primary,
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => DailyReportFormPage(projectIds: projectIds),
-                  ),
-                ),
-              ),
-              AppSpacing.verticalMd,
               _ReportChoiceCard(
                 title: 'إخراج التقارير المحفوظة',
                 subtitle: 'عرض التقرير اليومي بصيغة منظمة تشمل الأعمال والعمالة والمعدات والمواد والصور',
