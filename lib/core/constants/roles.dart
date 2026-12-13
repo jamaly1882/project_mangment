@@ -100,6 +100,12 @@ class AppRoles {
   /// المشرف الرئيسي — قمة الهرم.
   static const String generalManager = 'general_manager';
 
+  /// المشرف الرئيسي للمحافظة — يصفّه المشرف الرئيسي العام بمحافظة.
+  ///
+  /// يحمل `governorateId`/`governorateName` في وثيقته، ولا يرى إلا بيانات
+  /// محافظته. ينشئ مديري محافظته الثلاثة: إدارة المشاريع، الحركة، والمالي.
+  static const String governorateManager = 'governorate_manager';
+
   /// مدير إدارة المشاريع.
   static const String projectsDeptManager = 'projects_dept_manager';
 
@@ -197,15 +203,19 @@ class AppRoles {
 
   static const Map<String, String> _parentOf = <String, String>{
     generalManager: '',
-    projectsDeptManager: generalManager,
+    governorateManager: generalManager,
+    // المدراء الثلاثة صاروا تابعين لمشرف المحافظة، لا للمشرف العام:
+    // «مشرف المحافظة ... يضيف مدير إدارة مشاريع للمحافظة ومدير حركة
+    // للمحافظة ومدير مالي للمحافظة».
+    projectsDeptManager: governorateManager,
     qualityCostManager: projectsDeptManager,
     projectEngineer: projectsDeptManager,
     projectSupervisor: qualityCostManager,
-    movementDeptManager: generalManager,
+    movementDeptManager: governorateManager,
     fuelManager: movementDeptManager,
     movementMonitor: fuelManager,
     workshopManager: movementDeptManager,
-    financialManager: generalManager,
+    financialManager: governorateManager,
     // حسابات الإدارة المالية التابعة للمدير المالي مباشرة:
     projectAccountant: financialManager,
     centralPurchasing: financialManager,
@@ -224,6 +234,10 @@ class AppRoles {
             'ومدير إدارة الحركة والمدير المالي (الاسم والهاتف واسم المستخدم '
             'وكلمة السر) — وكل إدارة تنشئ بقية مستخدميها بنفسها. '
             'يعتمد الخطط والموازنات وتقارير الإنجاز.',
+    governorateManager:
+        'المشرف الرئيسي للمحافظة: يشرف على كل مشاريع محافظته. '
+            'ينشئ مدراء محافظته الثلاثة (إدارة المشاريع، الحركة، المالي)، '
+            'ولكل منهم أيقونات المتابعة والتقارير. لا يرى إلا بيانات محافظته.',
     projectsDeptManager:
         'ينشئ المشروع، وينشئ حسابات إدارته كلها: مهندس المشروع '
             '(= مدير المشروع) ومدير التكلفة والإنتاج ومشرف المشروع، '
@@ -321,6 +335,8 @@ class AppRoles {
     switch (value) {
       case generalManager:
         return 'المشرف الرئيسي (المدير)';
+      case governorateManager:
+        return 'المشرف الرئيسي للمحافظة';
       case projectsDeptManager:
         return 'مدير إدارة المشاريع';
       case qualityCostManager:
@@ -479,9 +495,51 @@ class AppRoles {
     final String value = normalize(role);
 
     if (value == generalManager) return childrenOf(value);
+
+    // مشرف المحافظة ينشئ مديري محافظته الثلاثة (أبناءه المباشرين).
+    if (value == governorateManager) return childrenOf(value);
+
     if (isDepartmentHead(value)) return descendantsOf(value);
 
     return const <String>[];
+  }
+
+  /// أدوار تُقيَّد بمحافظة، وكل مستخدميها يجب أن ينتموا إلى المحافظة نفسها.
+  ///
+  /// [governorateManager] نفسه يحمل المحافظة، وكل من ينشئه من مدراء
+  /// الإدارات الثلاثة يحملها أيضًا، ومن ينشئه هؤلاء يحملها بالوراثة —
+  /// فلا يستطيع مدير حركة صنعاء إنشاء مستخدم في محافظة أخرى.
+  static bool isGovernorateScoped(String? role) {
+    final String value = normalize(role);
+    return value == governorateManager || _governorateScoped.contains(value);
+  }
+
+  static const Set<String> _governorateScoped = <String>{
+    governorateManager,
+    projectsDeptManager,
+    movementDeptManager,
+    financialManager,
+    qualityCostManager,
+    projectEngineer,
+    projectSupervisor,
+    fuelManager,
+    movementMonitor,
+    workshopManager,
+    projectAccountant,
+    centralPurchasing,
+    warehouses,
+    accountsAudit,
+  };
+
+  /// المحافظة التي يراها هذا الدور من وثيقة المستخدم (فارغة = كل المحافظات).
+  ///
+  /// المشرف الرئيسي العام غير مقيّد. بقية الأدوار تُقيَّد بحقل
+  /// `governorateId` في وثيقة المستخدم إن وُجد.
+  static String governorateOf(String? role, Map<String, dynamic>? data) {
+    final String value = normalize(role);
+    if (value == generalManager) return '';
+
+    return (data?['governorateId'] ?? '').toString().trim();
   }
 
   /// كل الأدوار التي لها حسابات في النظام (عدا المشرف

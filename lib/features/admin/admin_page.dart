@@ -7,8 +7,8 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
 import 'admin_reports_hub_page.dart';
-import 'department_users_page.dart';
 import 'districts_page.dart';
+import 'governorate_staff_page.dart';
 import 'governorates_page.dart';
 import 'issues_page.dart';
 import 'need_requests_page.dart';
@@ -386,23 +386,14 @@ class _AdminPageState extends State<AdminPage> {
                 onTap: () => _push(const DistrictsPage()),
               ),
             ]),
-            _section('مديرو الإدارات'),
+            _section('مشرفو المحافظات'),
             _tile(
-              icon: Icons.supervisor_account_outlined,
-              title: 'مديرو الإدارات الثلاثة',
+              icon: Icons.supervised_user_circle_outlined,
+              title: 'المشرف الرئيسي للمحافظة',
               subtitle:
-                  'مدير إدارة المشاريع • مدير إدارة الحركة • المدير المالي\n'
-                  'المدير المالي ينشئ بدوره المحاسب ويحدد له مشروعه، '
-                  'فيدير سندات ذلك المشروع وصندوقه وقيوده',
-              onTap: () => _push(
-                DepartmentUsersPage(
-                  title: 'مديرو الإدارات',
-                  subtitle:
-                      'حسابات رؤساء الإدارات الثلاثة فقط. كل رئيس إدارة '
-                      'بعدها ينشئ مستخدمي إدارته من صفحته.',
-                  roles: AppRoles.creatableBy(AppRoles.generalManager),
-                ),
-              ),
+                  'إنشاء مشرف رئيسي لكل محافظة (اسم المستخدم وكلمة السر).\n'
+                  'كل مشرف بعد ذلك ينشئ مديري محافظته الثلاثة بنفسه.',
+              onTap: () => _push(const GovernorateStaffPage()),
             ),
             _section('مسار الإدارة المالية'),
             _financeChainCard(),

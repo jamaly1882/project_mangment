@@ -81,15 +81,13 @@ class OrgStructure {
       title: 'المشرف الرئيسي (المدير)',
       icon: Icons.admin_panel_settings,
       color: AppColors.generalManager,
-      duties: 'الإشراف العام على جميع الإدارات. يحدد المحافظة والمديرية، '
-          'وينشئ حسابات رؤساء الإدارات الثلاثة فقط (المشاريع، الحركة، '
-          'المالية) — وكل إدارة تنشئ بقية مستخدميها بنفسها. يعتمد '
-          'الخطط والموازنات وتقارير الإنجاز.',
+      duties: 'الإشراف العام على جميع المحافظات. يحدد المحافظات والمديريات، '
+          'وينشئ حساب مشرف رئيسي لكل محافظة (اسم المستخدم وكلمة السر). '
+          'كل مشرف محافظة ينشئ بعدها مديري محافظته الثلاثة بنفسه. '
+          'يعتمد الخطط والموازنات وتقارير الإنجاز.',
       creates: <String>[
         'المحافظات والمديريات',
-        'حساب مدير إدارة المشاريع',
-        'حساب مدير إدارة الحركة',
-        'حساب المدير المالي',
+        'حساب مشرف رئيسي لكل محافظة',
       ],
       legacyRoles: <String>[AppRoles.admin],
     ),
@@ -99,8 +97,24 @@ class OrgStructure {
     // ========================================================
 
     OrgNode(
-      roleKey: AppRoles.projectsDeptManager,
+      roleKey: AppRoles.governorateManager,
       parentKey: AppRoles.generalManager,
+      title: 'المشرف الرئيسي للمحافظة',
+      icon: Icons.account_balance_outlined,
+      color: AppColors.primary,
+      duties: 'يشرف على كل مشاريع محافظته، ولا يرى إلا بياناتها. '
+          'ينشئ مدراء محافظته الثلاثة: إدارة المشاريع والحركة والمالي. '
+          'لديه: الإشكاليات وطلبات الاحتياج والتقارير وشاشة المدراء الثلاثة.',
+      creates: <String>[
+        'مدير إدارة مشاريع المحافظة',
+        'مدير حركة المحافظة',
+        'المدير المالي للمحافظة',
+      ],
+    ),
+
+    OrgNode(
+      roleKey: AppRoles.projectsDeptManager,
+      parentKey: AppRoles.governorateManager,
       title: 'مدير إدارة المشاريع',
       icon: Icons.apartment,
       color: AppColors.projectsDeptManager,
@@ -118,7 +132,7 @@ class OrgStructure {
 
     OrgNode(
       roleKey: AppRoles.movementDeptManager,
-      parentKey: AppRoles.generalManager,
+      parentKey: AppRoles.governorateManager,
       title: 'مدير إدارة الحركة',
       icon: Icons.local_shipping,
       color: AppColors.movementDeptManager,
@@ -135,7 +149,7 @@ class OrgStructure {
 
     OrgNode(
       roleKey: AppRoles.financialManager,
-      parentKey: AppRoles.generalManager,
+      parentKey: AppRoles.governorateManager,
       title: 'المدير المالي',
       icon: Icons.account_balance,
       color: AppColors.financialManager,
