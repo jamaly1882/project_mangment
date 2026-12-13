@@ -277,6 +277,11 @@ class _ItemPriceEditorPageState extends State<ItemPriceEditorPage> {
   bool get _isSanaaProject =>
       GovernorateNames.isSanaa(_projectGovernorateName);
 
+  String _text(dynamic value, {String fallback = ''}) {
+    final text = value?.toString().trim() ?? '';
+    return text.isEmpty ? fallback : text;
+  }
+
   /// الأسطر المخططة والفعلية بعد أي تعديل سعر.
   CostLines _planned = CostLines();
   CostLines _actual = CostLines();
