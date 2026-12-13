@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/roles.dart';
+import '../../core/services/governorate_scope.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/project_statistics.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -13,15 +14,51 @@ import 'project_managers_page.dart';
 import 'projects_page.dart';
 
 /// لوحة مدير إدارة المشاريع، وتعرض البيانات المباشرة من Firestore.
-class ProjectsDeptDashboardPage extends StatelessWidget {
+///
+/// إن كان الحساب تابعًا لمحافظة (ينشئه مشرف المحافظة) فلا يرى إلا مشاريع
+/// محافظته ومستخدميها؛ وإن كان من المشرف الرئيسي العام يرى الكل.
+class ProjectsDeptDashboardPage extends StatefulWidget {
   const ProjectsDeptDashboardPage({super.key});
 
+  @override
+  State<ProjectsDeptDashboardPage> createState() =>
+      _ProjectsDeptDashboardPageState();
+}
+
+class _ProjectsDeptDashboardPageState
+    extends State<ProjectsDeptDashboardPage> {
   static const _ink = AppColors.textPrimary;
   static const _blue = AppColors.primary;
+
+  /// نطاق المحافظة (فارغ = كل المحافظات).
+  GovernorateScope _scope = GovernorateScope.all;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadScope();
+  }
+
+  Future<void> _loadScope() async {
+    final scope = await GovernorateScope.current();
+    if (!mounted) return;
+    setState(() => _scope = scope);
+  }
+
+  /// استعلام المشاريع المقيّد بالمحافظة (حقل واحد، بلا فهرس مركّب).
+  Stream<QuerySnapshot<Map<String, dynamic>>> get _projectsStream =>
+      _scope
+          .projectsQuery(FirebaseFirestore.instance.collection('projects'))
+          .snapshots();
 
   void _push(BuildContext context, Widget page) {
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
   }
+
+  /// صفحة المشاريع مقيّدة بمحافظة الحساب.
+  ProjectsPage _projectsPage() => ProjectsPage(
+        governorateId: _scope.isScoped ? _scope.governorateId : null,
+      );
 
   DepartmentUsersPage _usersPage() => DepartmentUsersPage(
         title: 'مستخدمو إدارة المشاريع',
@@ -64,7 +101,7 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
                   title: 'المشاريع',
                   subtitle: 'معاينة حتى 5 مشاريع؛ القائمة الكاملة في إدارة المشاريع',
                   button: 'إدارة المشاريع',
-                  onPressed: () => _push(context, const ProjectsPage()),
+                  onPressed: () => _push(context, _projectsPage()),
                 ),
                 const SizedBox(height: 14),
                 StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -84,7 +121,7 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
                         ...projects.map((doc) => _projectCard(context, doc)),
                         if (projects.length == 5)
                           TextButton(
-                            onPressed: () => _push(context, const ProjectsPage()),
+                            onPressed: () => _push(context, _projectsPage()),
                             child: const Text('عرض جميع المشاريع'),
                           ),
                       ],
@@ -94,7 +131,7 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
                 _DeferredStatistics(
                   label: 'عرض إحصاءات المشاريع',
                   builder: (context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                    stream: FirebaseFirestore.instance.collection('projects').snapshots(),
+                    stream: _projectsStream,
                     builder: (context, snapshot) {
                       if (snapshot.hasError) return _notice('تعذر تحميل إحصاءات المشاريع.', Icons.error_outline);
                       if (!snapshot.hasData) return _loading();
@@ -119,9 +156,20 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
                 StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                   // مفاتيح الأدوار الحالية والقديمة الشائعة؛ القائمة الكاملة
                   // في صفحة المستخدمين تشمل أيضًا أي مفاتيح قديمة غير قياسية.
-                  stream: FirebaseFirestore.instance.collection('users').where(
-                    'role',
-                    whereIn: const [
+                  // نفلتر بالمحافظة وحدها (حقل واحد) ثم نستبعد الأدوار
+                  // الأخرى في الذاكرة: الجمع بين `governorateId` و`role`
+                  // في استعلام واحد يحتاج فهرسًا مركّبًا، وغيابه يمنع تحميل
+                  // الصفحة. الترتيب نفسه المعتمد في بقية الشاشات.
+                  stream: _scope
+                      .usersQuery(
+                        FirebaseFirestore.instance.collection('users'),
+                      )
+                      .snapshots(),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) return _notice('تعذر تحميل المستخدمين. تحقق من الاتصال والصلاحيات.', Icons.error_outline);
+                    if (!snapshot.hasData) return _loading();
+
+                    const List<String> visibleRoles = <String>[
                       AppRoles.qualityCostManager,
                       AppRoles.projectEngineer,
                       AppRoles.projectSupervisor,
@@ -129,12 +177,17 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
                       AppRoles.engineer,
                       AppRoles.supervisor,
                       AppRoles.driver,
-                    ],
-                  ).limit(5).snapshots(),
-                  builder: (context, snapshot) {
-                    if (snapshot.hasError) return _notice('تعذر تحميل المستخدمين. تحقق من الاتصال والصلاحيات.', Icons.error_outline);
-                    if (!snapshot.hasData) return _loading();
-                    final users = snapshot.data!.docs;
+                    ];
+
+                    final users = snapshot.data!.docs
+                        .where(
+                          (doc) => visibleRoles.contains(
+                            AppRoles.normalize(doc.data()['role']?.toString()),
+                          ),
+                        )
+                        .take(5)
+                        .toList();
+
                     if (users.isEmpty) {
                       return _notice('لا توجد حسابات في المعاينة. راجع إدارة المستخدمين للقائمة الكاملة.', Icons.group_outlined);
                     }
@@ -153,7 +206,7 @@ class ProjectsDeptDashboardPage extends StatelessWidget {
                 _DeferredStatistics(
                   label: 'عرض إحصاءات المستخدمين',
                   builder: (context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                    stream: FirebaseFirestore.instance.collection('users').snapshots(),
+                    stream: _scope.usersQuery(FirebaseFirestore.instance.collection('users')).snapshots(),
                     builder: (context, snapshot) {
                       if (snapshot.hasError) return _notice('تعذر تحميل إحصاءات المستخدمين.', Icons.error_outline);
                       if (!snapshot.hasData) return _loading();

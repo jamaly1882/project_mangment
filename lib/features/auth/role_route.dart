@@ -7,6 +7,7 @@ import '../accounting/accounts_audit_page.dart' deferred as accounts_audit_page;
 import '../accounting/central_purchasing_page.dart' deferred as central_purchasing_page;
 import '../accounting/warehouses_page.dart' deferred as warehouses_page;
 import '../admin/admin_page.dart' deferred as admin_page;
+import '../admin/governorate_manager_page.dart' deferred as governorate_manager_page;
 import '../admin/projects_dept_dashboard_page.dart' deferred as projects_dept_page;
 import '../driver/driver_page.dart' deferred as driver_page;
 import '../engineer/engineer_page.dart' deferred as engineer_page;
@@ -67,6 +68,17 @@ Future<RoleRoute> resolveRoleRoute({
     case AppRoles.generalManager:
       await admin_page.loadLibrary();
       return RoleRoute.page(admin_page.AdminPage());
+
+    // ==========================================================
+    // المشرف الرئيسي للمحافظة
+    //
+    // يفتح لوحة محافظته بأربع أيقونات: الإشكاليات وطلبات الاحتياج
+    // والتقارير وشاشة المدراء الثلاثة. كل بياناته مقيَّدة بمحافظته.
+    // ==========================================================
+
+    case AppRoles.governorateManager:
+      await governorate_manager_page.loadLibrary();
+      return RoleRoute.page(governorate_manager_page.GovernorateManagerPage());
 
     // ==========================================================
     // مدير إدارة المشاريع — لوحته: ينشئ المشروع ومهندسه وكل

@@ -40,7 +40,13 @@ Future<bool> confirmDeleteProject(
 class ProjectsPage extends StatefulWidget {
   const ProjectsPage({
     super.key,
+    this.governorateId,
   });
+
+  /// تقييد الصفحة بمحافظة (يُمرَّر من شاشة مشرف المحافظة أو مديرها).
+  ///
+  /// فارغ = كل المحافظات (المشرف الرئيسي العام).
+  final String? governorateId;
 
   @override
   State<ProjectsPage> createState() => _ProjectsPageState();
@@ -58,10 +64,21 @@ class _ProjectsPageState extends State<ProjectsPage> {
   // Both the list and the counters use the same live subscription.
   late Stream<QuerySnapshot<Map<String, dynamic>>> _projectSnapshots;
 
-  Stream<QuerySnapshot<Map<String, dynamic>>> _createProjectSnapshots() =>
-      _firestore.collection('projects').snapshots().asBroadcastStream(
-        onCancel: (subscription) => subscription.cancel(),
-      );
+  Stream<QuerySnapshot<Map<String, dynamic>>> _createProjectSnapshots() {
+    // حقل واحد (`governorateId`) فلا حاجة لفهرس مركّب.
+    final String governorateId =
+        (widget.governorateId ?? '').trim();
+
+    final query = governorateId.isEmpty
+        ? _firestore.collection('projects')
+        : _firestore
+            .collection('projects')
+            .where('governorateId', isEqualTo: governorateId);
+
+    return query.snapshots().asBroadcastStream(
+      onCancel: (subscription) => subscription.cancel(),
+    );
+  }
 
   @override
   void initState() {

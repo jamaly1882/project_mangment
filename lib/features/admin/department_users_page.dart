@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/roles.dart';
+import '../../core/services/governorate_scope.dart';
 import '../../core/widgets/app_widgets.dart';
 
 // ============================================================
@@ -85,9 +86,17 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
   int _tabIndex = 0;
   String _search = '';
 
+  /// نطاق محافظة المستخدم الحالي.
+  ///
+  /// كل حساب يُنشأ من هنا يأخذ `governorateId` الخاصة بالمُنشئ تلقائيًا،
+  /// فلا يستطيع مدير حركة صنعاء إنشاء مستخدم تابع لمحافظة أخرى — وهذا
+  /// نصّ طلب المستخدم: «المستخدمون الذين تحته يكونون محددين لمحافظة صنعاء».
+  GovernorateScope _scope = GovernorateScope.all;
+
   @override
   void initState() {
     super.initState();
+    _loadScope();
     if (widget.initialRole != null && widget.roles.isNotEmpty) {
       final idx = widget.roles.indexOf(widget.initialRole!);
       if (idx >= 0) _tabIndex = idx;
@@ -110,6 +119,12 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
 
   CollectionReference<Map<String, dynamic>> get _projects =>
       _firestore.collection('projects');
+
+  /// مشاريع محافظة المستخدم فقط (كل المشاريع للمشرف الرئيسي العام).
+  ///
+  /// حقل واحد (`governorateId`) فلا حاجة لفهرس مركّب.
+  Query<Map<String, dynamic>> get _scopedProjects =>
+      _scope.projectsQuery(_projects);
 
   String get _currentRole {
     if (widget.roles.isEmpty) return '';
@@ -162,6 +177,13 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
 
   String _buildAuthEmail(String username) {
     return '${username.trim()}@users.azal.local';
+  }
+
+  /// يُقرأ نطاق المحافظة مرة واحدة؛ تغييره يعني تغيير المستخدم نفسه.
+  Future<void> _loadScope() async {
+    final GovernorateScope scope = await GovernorateScope.current();
+    if (!mounted) return;
+    setState(() => _scope = scope);
   }
 
   // ==========================================================
@@ -547,7 +569,7 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
                       const SizedBox(height: 14),
                       if (single)
                         StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                          stream: _projects.snapshots(),
+                          stream: _scopedProjects.snapshots(),
                           builder: (context, snapshot) {
                             final docs = _sortedProjects(snapshot.data);
                             final bool hasSelected = selectedId.isNotEmpty &&
@@ -986,6 +1008,9 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
                                     'projectCode': selectedProjectCode,
                                   'projectIds': finalProjectIds,
                                   'projectNames': finalProjectNames,
+                                  // قيد المحافظة: يورَّث من المُنشئ تلقائيًا
+                                  // فلا يمكن إنشاء مستخدم لمحافظة أخرى.
+                                  ...GovernorateFields.of(_scope),
                                   'active': active,
                                   'mustChangePassword': true,
                                   'createdAt':
@@ -1118,7 +1143,7 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
     required void Function(String id, String code, String name) onChanged,
   }) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _projects.snapshots(),
+      stream: _scopedProjects.snapshots(),
       builder: (context, snapshot) {
         final docs = _sortedProjects(snapshot.data);
         final bool hasSelected = selectedProjectId != null &&
@@ -1177,7 +1202,7 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
           isDense: true,
         ),
         child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: _projects.snapshots(),
+          stream: _scopedProjects.snapshots(),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting &&
                 !snapshot.hasData) {
