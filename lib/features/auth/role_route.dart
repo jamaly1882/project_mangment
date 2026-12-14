@@ -2,25 +2,25 @@ import 'package:flutter/material.dart';
 
 import '../../core/constants/roles.dart';
 import '../../core/services/project_access.dart';
-import '../accountant/accountant_page.dart' deferred as accountant_page;
-import '../accounting/accounting_service.dart' deferred as accounting_service;
+import '../accountant/accountant_page.dart' as accountant_page;
+import '../accounting/accounting_service.dart' as accounting_service;
 import '../accounting/governorate_financial_manager_page.dart'
-    deferred as governorate_financial_page;
-import '../accounting/accounts_audit_page.dart' deferred as accounts_audit_page;
-import '../accounting/central_purchasing_page.dart' deferred as central_purchasing_page;
-import '../accounting/warehouses_page.dart' deferred as warehouses_page;
-import '../admin/admin_page.dart' deferred as admin_page;
-import '../admin/governorate_manager_page.dart' deferred as governorate_manager_page;
-import '../admin/projects_dept_dashboard_page.dart' deferred as projects_dept_page;
-import '../driver/driver_page.dart' deferred as driver_page;
-import '../engineer/engineer_page.dart' deferred as engineer_page;
-import '../movement/diesel_dashboard_page.dart' deferred as diesel_page;
-import '../movement/movement_dashboard_page.dart' deferred as movement_page;
-import '../movement/workshop_dashboard_page.dart' deferred as workshop_page;
+    as governorate_financial_page;
+import '../accounting/accounts_audit_page.dart' as accounts_audit_page;
+import '../accounting/central_purchasing_page.dart' as central_purchasing_page;
+import '../accounting/warehouses_page.dart' as warehouses_page;
+import '../admin/admin_page.dart' as admin_page;
+import '../admin/governorate_manager_page.dart' as governorate_manager_page;
+import '../admin/projects_dept_dashboard_page.dart' as projects_dept_page;
+import '../driver/driver_page.dart' as driver_page;
+import '../engineer/engineer_page.dart' as engineer_page;
+import '../movement/diesel_dashboard_page.dart' as diesel_page;
+import '../movement/movement_dashboard_page.dart' as movement_page;
+import '../movement/workshop_dashboard_page.dart' as workshop_page;
 import '../project_manager/project_manager_dashboard_page.dart'
-    deferred as project_manager_page;
-import '../quality/quality_cost_dashboard_page.dart' deferred as quality_page;
-import '../supervisor/supervisor_page.dart' deferred as supervisor_page;
+    as project_manager_page;
+import '../quality/quality_cost_dashboard_page.dart' as quality_page;
+import '../supervisor/supervisor_page.dart' as supervisor_page;
 
 // ============================================================
 // توجيه المستخدم بعد تسجيل الدخول حسب موقعه في الهيكل الإداري
@@ -46,7 +46,7 @@ class RoleRoute {
 }
 
 /// يحدد الشاشة المناسبة للدور [role] استنادًا إلى بيانات
-/// المستخدم [data]، ويحمل صفحة ذلك الدور عند الحاجة فقط.
+/// المستخدم [data]، ويعيد صفحة ذلك الدور بعد التحقق من نطاق الوصول.
 Future<RoleRoute> resolveRoleRoute({
   required String role,
   required Map<String, dynamic> data,
@@ -69,7 +69,6 @@ Future<RoleRoute> resolveRoleRoute({
 
     case AppRoles.admin:
     case AppRoles.generalManager:
-      await admin_page.loadLibrary();
       return RoleRoute.page(admin_page.AdminPage());
 
     // ==========================================================
@@ -80,7 +79,6 @@ Future<RoleRoute> resolveRoleRoute({
     // ==========================================================
 
     case AppRoles.governorateManager:
-      await governorate_manager_page.loadLibrary();
       return RoleRoute.page(governorate_manager_page.GovernorateManagerPage());
 
     // ==========================================================
@@ -89,7 +87,6 @@ Future<RoleRoute> resolveRoleRoute({
     // ==========================================================
 
     case AppRoles.projectsDeptManager:
-      await projects_dept_page.loadLibrary();
       return RoleRoute.page(projects_dept_page.ProjectsDeptDashboardPage());
 
     // ==========================================================
@@ -119,8 +116,6 @@ Future<RoleRoute> resolveRoleRoute({
           'المشروع المحدد غير تابع لمحافظتك أو غير مسند إلى حسابك.',
         );
       }
-
-      await project_manager_page.loadLibrary();
       return RoleRoute.page(
         project_manager_page.ProjectManagerDashboardPage(
           projectId: effectiveProjectId,
@@ -143,7 +138,6 @@ Future<RoleRoute> resolveRoleRoute({
           'حساب المهندس غير مرتبط بمشروع داخل محافظته.',
         );
       }
-      await engineer_page.loadLibrary();
       return RoleRoute.page(
         engineer_page.EngineerPage(access: legacyEngineerAccess),
       );
@@ -165,7 +159,6 @@ Future<RoleRoute> resolveRoleRoute({
           'مشرف المشروع غير مربوط بمشروع داخل محافظته. اربط الحساب أولًا.',
         );
       }
-      await supervisor_page.loadLibrary();
       return RoleRoute.page(
         supervisor_page.SupervisorPage(
           projectIds: supervisorAccess.projectIds.toList(growable: false),
@@ -188,7 +181,6 @@ Future<RoleRoute> resolveRoleRoute({
           'السائق غير مرتبط بمشروع داخل محافظته.',
         );
       }
-      await driver_page.loadLibrary();
       return RoleRoute.page(
         driver_page.DriverPage(
           projectIds: driverAccess.projectIds.toList(growable: false),
@@ -202,10 +194,6 @@ Future<RoleRoute> resolveRoleRoute({
     case AppRoles.accountant:
     case AppRoles.projectAccountant:
     case AppRoles.accountsManager:
-      await Future.wait<void>([
-        accountant_page.loadLibrary(),
-        accounting_service.loadLibrary(),
-      ]);
       final accountingScope =
           accounting_service.AccountingScope.fromUserData(data);
       final String normalizedAccountingRole = AppRoles.normalize(raw);
@@ -228,25 +216,21 @@ Future<RoleRoute> resolveRoleRoute({
     case AppRoles.financialManager:
       // لوحة مالية منفصلة: مشاريع المحافظة فقط، ثم لوحة كل مشروع
       // بنطاق projectId واحد حتى لا تتسرب بيانات محافظات أخرى.
-      await governorate_financial_page.loadLibrary();
       return RoleRoute.page(
         governorate_financial_page.GovernorateFinancialManagerPage(),
       );
 
     case AppRoles.centralPurchasing:
-      await central_purchasing_page.loadLibrary();
       return RoleRoute.page(
         central_purchasing_page.CentralPurchasingPage(isHome: true),
       );
 
     case AppRoles.warehouses:
-      await warehouses_page.loadLibrary();
       return RoleRoute.page(
         warehouses_page.WarehousesPage(isHome: true),
       );
 
     case AppRoles.accountsAudit:
-      await accounts_audit_page.loadLibrary();
       return RoleRoute.page(
         accounts_audit_page.AccountsAuditPage(isHome: true),
       );
@@ -257,7 +241,6 @@ Future<RoleRoute> resolveRoleRoute({
     // ==========================================================
 
     case AppRoles.movementDeptManager:
-      await movement_page.loadLibrary();
       return RoleRoute.page(movement_page.MovementDashboardPage());
 
     // ==========================================================
@@ -268,7 +251,6 @@ Future<RoleRoute> resolveRoleRoute({
 
     case AppRoles.fuelManager:
     case AppRoles.movementMonitor:
-      await diesel_page.loadLibrary();
       return RoleRoute.page(diesel_page.DieselDashboardPage());
 
     // ==========================================================
@@ -277,7 +259,6 @@ Future<RoleRoute> resolveRoleRoute({
     // ==========================================================
 
     case AppRoles.workshopManager:
-      await workshop_page.loadLibrary();
       return RoleRoute.page(workshop_page.WorkshopDashboardPage());
 
     // ==========================================================
@@ -289,7 +270,6 @@ Future<RoleRoute> resolveRoleRoute({
       // مدير التكلفة والإنتاج يدخل الكمية التعاقدية والتكلفة التقديرية لكل بند،
       // ويفتح بنود أي مشروع مرتبط به. المشرف والمهندس مربوطان
       // بالمشروع فلا يُطلبان عند إدخال البند.
-      await quality_page.loadLibrary();
       return RoleRoute.page(
         quality_page.QualityCostDashboardPage(projectIds: projectIds),
       );

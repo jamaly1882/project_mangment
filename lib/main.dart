@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
-import 'core/services/supabase_storage_service.dart' deferred as supabase_storage;
+import 'core/services/supabase_storage_service.dart' as supabase_storage;
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/app_tap_feedback.dart';
@@ -19,12 +19,11 @@ Future<void> main() async {
     unawaited(AppTapFeedback.loadPreference());
     Timer(const Duration(seconds: 2), () {
       unawaited(
-        supabase_storage
-            .loadLibrary()
-            .then<void>((_) => supabase_storage.SupabaseStorageService.initialize())
-            .catchError((Object error) {
-          debugPrint('SUPABASE INITIALIZATION ERROR: $error');
-        }),
+        supabase_storage.SupabaseStorageService.initialize().catchError(
+          (Object error) {
+            debugPrint('SUPABASE INITIALIZATION ERROR: $error');
+          },
+        ),
       );
     });
   });
