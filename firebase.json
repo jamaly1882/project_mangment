@@ -34,6 +34,15 @@
     ],
     "headers": [
       {
+        "source": "**/*.@(html|js|json)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, must-revalidate, max-age=0"
+          }
+        ]
+      },
+      {
         "source": "**/*.@(ttf|otf|woff|woff2|png|jpg|jpeg|svg|ico)",
         "headers": [
           {
