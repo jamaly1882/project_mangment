@@ -976,15 +976,15 @@ pw.Widget _dailyCostDateTable({
 
 pw.Widget _dailyCostStateBlock(ArabicPdfFonts fonts, String governorate) =>
     pw.Column(
-      crossAxisAlignment: pw.CrossAxisAlignment.end,
+      crossAxisAlignment: pw.CrossAxisAlignment.center,
       children: [
-        fonts.text('الجمهورية اليمنية', size: 9.5, isBold: true, align: pw.TextAlign.right),
+        fonts.text('الجمهورية اليمنية', size: 9.5, isBold: true, align: pw.TextAlign.center),
         if (governorate.trim().isNotEmpty)
-          fonts.text('محافظة ${governorate.trim()}', size: 8.5, align: pw.TextAlign.right),
+          fonts.text('محافظة ${governorate.trim()}', size: 8.5, align: pw.TextAlign.center),
         fonts.text(
-          'الوحدة التنفيذية\nلصيانة الطرق والأماكن العامة',
+          'الوحدة التنفيذية لصيانة الطرق\nوالأماكن العامة',
           size: 7.5,
-          align: pw.TextAlign.right,
+          align: pw.TextAlign.center,
         ),
       ],
     );
