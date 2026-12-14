@@ -15,9 +15,11 @@ class IssuesPage extends StatefulWidget {
   const IssuesPage({
     super.key,
     this.projectIds = const <String>[],
+    this.canCreateIssues = true,
   });
 
   final List<String> projectIds;
+  final bool canCreateIssues;
 
   @override
   State<IssuesPage> createState() => _IssuesPageState();
@@ -355,13 +357,15 @@ class _IssuesPageState extends State<IssuesPage> {
         return AppScaffold(
           title: 'الإشكاليات',
           showBackButton: true,
-          floatingActionButton: FloatingActionButton.extended(
-            onPressed: _saving || projects.isEmpty
-                ? null
-                : () => _openCreateDialog(projects),
-            icon: const Icon(Icons.add_alert_outlined),
-            label: const Text('تسجيل إشكالية'),
-          ),
+          floatingActionButton: widget.canCreateIssues
+              ? FloatingActionButton.extended(
+                  onPressed: _saving || projects.isEmpty
+                      ? null
+                      : () => _openCreateDialog(projects),
+                  icon: const Icon(Icons.add_alert_outlined),
+                  label: const Text('تسجيل إشكالية'),
+                )
+              : null,
           child: AppPage(
             scrollable: false,
             child: Column(

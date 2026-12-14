@@ -155,10 +155,10 @@ class OrgStructure {
       color: AppColors.financialManager,
       duties: 'الإشراف المالي العام، واعتماد الموازنات والصرف، '
           'ومتابعة الالتزامات المالية. ينشئ محاسبًا لكل مشروع، '
-          'وينشئ حسابات: مشتريات مركزية، المخازن، والحسابات والمراجعة.',
+          'وينشئ حسابات: المشتروات، المخازن، والحسابات والمراجعة.',
       creates: <String>[
         'إنشاء محاسب لكل مشروع',
-        'حساب مشتريات مركزية',
+        'حساب المشتروات',
         'حساب المخازن',
         'حساب الحسابات والمراجعة',
         'اعتماد الموازنات',
@@ -289,7 +289,7 @@ class OrgStructure {
     OrgNode(
       roleKey: AppRoles.centralPurchasing,
       parentKey: AppRoles.financialManager,
-      title: 'مشتريات مركزية',
+      title: 'المشتروات',
       icon: Icons.shopping_cart_outlined,
       color: AppColors.centralPurchasing,
       duties: 'إدارة أوامر الشراء المركزية وطلبات الاحتياج المعتمدة '

@@ -217,7 +217,7 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
         title: 'مستخدمو الإدارة المالية',
         subtitle:
             'المدير المالي ينشئ محاسبًا لكل مشروع، وينشئ حسابات: '
-            'مشتريات مركزية، المخازن، والحسابات والمراجعة.',
+            'المشتروات، المخازن، والحسابات والمراجعة.',
         roles: AppRoles.creatableBy(AppRoles.financialManager),
         initialRole: initialRole,
         initialProjectId: project?.id,
@@ -391,7 +391,7 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
                       title: 'إنشاء محاسب لكل مشروع',
                       subtitle:
                           'أنشئ محاسبًا خاصًا بكل مشروع، أو أدر حسابات '
-                          'مشتريات مركزية والمخازن والحسابات والمراجعة.',
+                          'المشتروات والمخازن والحسابات والمراجعة.',
                       icon: Icons.group,
                     ),
                     AppManagementCard(
@@ -496,7 +496,7 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
                     const AppSectionTitle(
                       title: 'حسابات الإدارة المالية',
                       subtitle:
-                          'مشتريات مركزية • المخازن • الحسابات والمراجعة',
+                          'المشتروات • المخازن • الحسابات والمراجعة',
                       icon: Icons.account_tree_outlined,
                     ),
                     _buildFinancialDeptAccounts(data),
@@ -788,7 +788,7 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         _deptAccountCard(
-          title: 'مشتريات مركزية',
+          title: 'المشتروات',
           subtitle: 'أوامر الشراء المركزية وطلبات الاحتياج ($purchasingCount حساب)',
           icon: Icons.shopping_cart_outlined,
           color: AppColors.centralPurchasing,

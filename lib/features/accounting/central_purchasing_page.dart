@@ -9,7 +9,7 @@ import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
 
 // =============================================================
-// مشتريات مركزية — أوامر الشراء وطلبات الاحتياج المعتمدة
+// المشتروات — أوامر الشراء وطلبات الاحتياج المعتمدة
 // =============================================================
 
 class CentralPurchasingPage extends StatefulWidget {
@@ -547,20 +547,20 @@ class _CentralPurchasingPageState extends State<CentralPurchasingPage> {
   Widget build(BuildContext context) {
     if (!_access.isResolved) {
       return AppScaffold(
-        title: 'مشتريات مركزية',
+        title: 'المشتروات',
         showBackButton: !widget.isHome,
         child: const AppLoading(message: 'جاري التحقق من نطاق المحافظة...'),
       );
     }
     if (!_access.scope.isValid) {
       return AppScaffold(
-        title: 'مشتريات مركزية',
+        title: 'المشتروات',
         showBackButton: !widget.isHome,
         child: const AppError(message: 'تعذر التحقق من محافظة الحساب.'),
       );
     }
     return AppScaffold(
-      title: 'مشتريات مركزية',
+      title: 'المشتروات',
       showBackButton: !widget.isHome,
       actions: [
         if (widget.isHome)
@@ -585,7 +585,7 @@ class _CentralPurchasingPageState extends State<CentralPurchasingPage> {
           ),
           builder: (context, snap) {
             if (snap.connectionState == ConnectionState.waiting) {
-              return const AppLoading(message: 'جاري تحميل المشتريات المركزية...');
+              return const AppLoading(message: 'جاري تحميل المشتروات...');
             }
             if (snap.hasError) {
               return AppError(message: 'تعذر التحميل:\n${snap.error}');
@@ -617,7 +617,7 @@ class _CentralPurchasingPageState extends State<CentralPurchasingPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const AppPageHeader(
-                  title: 'مشتريات مركزية',
+                  title: 'المشتروات',
                   subtitle:
                       'إدارة أوامر الشراء المركزية للمشاريع والمخازن ومتابعة التوريد.',
                   icon: Icons.shopping_cart_outlined,
