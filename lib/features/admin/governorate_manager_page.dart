@@ -194,7 +194,9 @@ class _GovernorateManagerPageState extends State<GovernorateManagerPage> {
                       title: 'الإشكاليات',
                       subtitle: 'مشاكل ومعوقات مشاريع محافظتك',
                       color: AppColors.danger,
-                      onTap: () => _push(const IssuesPage()),
+                      onTap: () => _push(
+                        const IssuesPage(canCreateIssues: false),
+                      ),
                     ),
                     _tile(
                       icon: Icons.assignment_turned_in_outlined,

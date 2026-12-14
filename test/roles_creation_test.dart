@@ -88,6 +88,10 @@ void main() {
       expect(AppRoles.label(AppRoles.qualityCostManager), 'مدير التكلفة والإنتاج');
     });
 
+    test('اسم حساب المشتروات', () {
+      expect(AppRoles.label(AppRoles.centralPurchasing), 'المشتروات');
+    });
+
     test('بقية الأدوار لا تنشئ حسابات إطلاقًا', () {
       for (final String role in <String>[
         AppRoles.qualityCostManager,
