@@ -11,12 +11,12 @@ import 'features/auth/login_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await AppTapFeedback.loadPreference();
 
-  // Render the lightweight startup screen first; nonessential storage
-  // initialization starts after the first frame for a faster first render.
+  // Render immediately; optional local preferences and storage initialize
+  // only after the first frame so neither blocks the startup screen.
   runApp(const MyApp());
   WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(AppTapFeedback.loadPreference());
     Timer(const Duration(seconds: 2), () {
       unawaited(
         supabase_storage
