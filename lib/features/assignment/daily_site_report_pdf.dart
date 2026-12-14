@@ -319,7 +319,7 @@ class _TemplatePdf {
           fonts.text('الجمهورية اليمنية', size: 11, isBold: true, lineSpacing: 1.1),
           fonts.text('محافظة ${data.governorate}', size: 9.5, isBold: true, lineSpacing: 1.1),
           fonts.text(
-            'الوحدة التنفيذية لصيانة الطرق والأماكن العامة',
+            'الوحدة التنفيذية لصيانة الطرق\nوالأماكن العامة',
             size: 8.5,
             lineSpacing: 1.1,
           ),
@@ -593,22 +593,30 @@ class _TemplatePdf {
           pw.SizedBox(height: 14),
         ],
 
-        // اسم الوحدة والمحافظة.
+        // الدولة والمحافظة والهيئة.
         fonts.text(
-          'الوحدة التنفيذية لصيانة الطرق والأماكن العامة',
-          size: 15,
+          'الجمهورية اليمنية',
+          size: 12,
           isBold: true,
           align: pw.TextAlign.center,
           color: _navy,
-          lineSpacing: 1.3,
         ),
-        pw.SizedBox(height: 8),
+        pw.SizedBox(height: 6),
         fonts.text(
           'محافظة ${data.governorate}',
           size: 13,
           isBold: true,
           align: pw.TextAlign.center,
           color: _orange,
+        ),
+        pw.SizedBox(height: 10),
+        fonts.text(
+          'الوحدة التنفيذية لصيانة الطرق\nوالأماكن العامة',
+          size: 15,
+          isBold: true,
+          align: pw.TextAlign.center,
+          color: _navy,
+          lineSpacing: 1.3,
         ),
         pw.Spacer(),
 

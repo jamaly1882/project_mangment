@@ -510,10 +510,10 @@ class _PreviewBody extends StatelessWidget {
                 width: 150, height: 105, fit: BoxFit.contain),
           ),
           const SizedBox(height: 10),
-          const Text('الوحدة التنفيذية لصيانة الطرق والأماكن العامة',
+          const Text('الجمهورية اليمنية',
               textAlign: TextAlign.center,
               style: TextStyle(
-                  fontSize: 15, fontWeight: FontWeight.bold, color: _navy)),
+                  fontSize: 12, fontWeight: FontWeight.bold, color: _navy)),
           const SizedBox(height: 4),
           Text('محافظة ${draft.governorate}',
               textAlign: TextAlign.center,
@@ -521,6 +521,11 @@ class _PreviewBody extends StatelessWidget {
                   fontSize: 13,
                   fontWeight: FontWeight.bold,
                   color: Color(0xffe8871e))),
+          const SizedBox(height: 8),
+          const Text('الوحدة التنفيذية لصيانة الطرق\nوالأماكن العامة',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontSize: 15, fontWeight: FontWeight.bold, color: _navy)),
           const SizedBox(height: 22),
           Row(children: [
             Expanded(child: _signBox('مهندس المشروع', draft.engineerName)),

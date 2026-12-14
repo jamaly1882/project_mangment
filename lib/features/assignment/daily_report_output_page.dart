@@ -618,15 +618,21 @@ class _TemplatePreview extends StatelessWidget {
         Center(child: _logoImage(width: 170, height: 118)),
         const SizedBox(height: 12),
         const Text(
-          'الوحدة التنفيذية لصيانة الطرق والأماكن العامة',
+          'الجمهورية اليمنية',
           textAlign: TextAlign.center,
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: _navy),
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: _navy),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         Text(
           'محافظة ${data.governorate}',
           textAlign: TextAlign.center,
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: _orange),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'الوحدة التنفيذية لصيانة الطرق\nوالأماكن العامة',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: _navy),
         ),
         const SizedBox(height: 30),
         Row(children: [
