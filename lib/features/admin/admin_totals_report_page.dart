@@ -1074,7 +1074,7 @@ class _CoverBlock extends StatelessWidget {
             child: Column(
               children: <Widget>[
                 const Text(
-                  'الوحدة التنفيذية لصيانة الطرق والأماكن العامة',
+                  'الوحدة التنفيذية لصيانة الطرق\nوالأماكن العامة',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 13,
