@@ -255,7 +255,7 @@ class DailyReportDraft {
           .get();
       for (final doc in photos.docs) {
         final data = doc.data();
-        final at = _dateOf(data['reportDate']);
+        final at = _dateOf(data['reportDate']) ?? _dateOf(data['createdAt']);
         if (at == null || at.isBefore(dayStart) || !at.isBefore(dayEnd)) {
           continue;
         }

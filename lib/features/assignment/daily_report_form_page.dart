@@ -138,6 +138,13 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
 
   String _dateLabel(DateTime d) => '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
 
+  DateTime? _dateOf(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is DateTime) return value;
+    if (value is String) return DateTime.tryParse(value.trim());
+    return null;
+  }
+
   String _imageExtension(String name) {
     final extension = name.contains('.') ? name.split('.').last.toLowerCase() : 'jpg';
     return const {'jpg', 'jpeg', 'png', 'webp', 'heic'}.contains(extension)
@@ -254,14 +261,8 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
     return snapshot.docs
         .map((doc) => doc.data())
         .where((data) {
-          final raw = data['reportDate'];
-          final photoDate = raw is Timestamp
-              ? raw.toDate()
-              : raw is DateTime
-                  ? raw
-                  : raw is String
-                      ? DateTime.tryParse(raw.trim())
-                      : null;
+          final photoDate =
+              _dateOf(data['reportDate']) ?? _dateOf(data['createdAt']);
           return photoDate != null &&
               photoDate.year == targetDate.year &&
               photoDate.month == targetDate.month &&
