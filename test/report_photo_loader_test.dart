@@ -15,6 +15,28 @@ void main() {
     });
   }
 
+  test('converts the configured dashboard preview to a Storage object', () {
+    const link = 'https://supabase.com/dashboard/project/'
+        'tkcixasbyiztnkpiukzl/storage/files/buckets/project_manger_backt'
+        '?path=admin%2Fassets&preview=site%20photo.webp';
+    final url = reportPhotoObjectUrl(link);
+    expect(reportStorageObject(url)?.bucket, SupabaseConfig.mediaBucket);
+    expect(reportStorageObject(url)?.path, 'admin/assets/site photo.webp');
+  });
+
+  test('does not convert dashboard previews outside the configured scope', () {
+    for (final link in [
+      'https://supabase.com/dashboard/project/other/storage/files/buckets/'
+          'project_manger_backt?path=admin%2Fassets&preview=a.webp',
+      'https://supabase.com/dashboard/project/tkcixasbyiztnkpiukzl/storage/files/'
+          'buckets/project_manger_backt?path=admin%2Fassets&preview=..%2Fa.webp',
+      'https://supabase.com/dashboard/project/tkcixasbyiztnkpiukzl/storage/files/'
+          'buckets/project_manger_backt?path=private&preview=a.webp',
+    ]) {
+      expect(reportPhotoObjectUrl(link), link);
+    }
+  });
+
   test('embeds the exact project ID in new photo names', () {
     expect(
       reportPhotoUploadFileName(

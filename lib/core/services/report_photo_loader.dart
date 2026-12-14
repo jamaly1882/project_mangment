@@ -8,6 +8,37 @@ import 'package:http/http.dart' as http;
 import '../config/supabase_config.dart';
 import 'supabase_storage_service.dart';
 
+/// Convert a Storage dashboard preview link to the corresponding object URL.
+/// The dashboard is not an image endpoint and cannot be fetched by the app.
+/// Accept only the configured project, bucket, and media root.
+String reportPhotoObjectUrl(String value) {
+  final uri = Uri.tryParse(value.trim());
+  final project = Uri.parse(SupabaseConfig.projectUrl).host.split('.').first;
+  final parts = uri?.pathSegments ?? const <String>[];
+  if (uri == null || uri.scheme != 'https' || uri.host != 'supabase.com' ||
+      uri.port != 443 || uri.userInfo.isNotEmpty ||
+      parts.length != 7 || parts[0] != 'dashboard' ||
+      parts[1] != 'project' || parts[2] != project ||
+      parts[3] != 'storage' || parts[4] != 'files' ||
+      parts[5] != 'buckets' || parts[6] != SupabaseConfig.mediaBucket) {
+    return value.trim();
+  }
+  final folder = uri.queryParameters['path'] ?? '';
+  final file = uri.queryParameters['preview'] ?? '';
+  final segments = <String>[...folder.split('/'), file];
+  final root = SupabaseConfig.mediaRootFolder.split('/');
+  if (segments.length <= root.length ||
+      !List.generate(root.length, (i) => segments[i] == root[i]).every((v) => v) ||
+      segments.any((part) => part.isEmpty || part == '.' || part == '..' ||
+          part.contains('/') || part.contains('\\'))) {
+    return value.trim();
+  }
+  final origin = Uri.parse(SupabaseConfig.projectUrl);
+  return origin.replace(pathSegments: <String>[
+    'storage', 'v1', 'object', 'public', SupabaseConfig.mediaBucket, ...segments,
+  ]).toString();
+}
+
 /// Extract only objects belonging to our configured Supabase origin. Never
 /// forward the user's authentication token to arbitrary saved image URLs.
 ({String bucket, String path})? reportStorageObject(String url) {
@@ -47,13 +78,14 @@ final Map<String, _CachedSignedUrl> _signedUrlCache =
     <String, _CachedSignedUrl>{};
 
 Future<Uint8List> loadReportPhoto(String url, {String? projectId}) async {
-  final object = reportStorageObject(url);
+  final resolvedUrl = reportPhotoObjectUrl(url);
+  final object = reportStorageObject(resolvedUrl);
   if (object != null) {
     final project = (projectId ?? '').trim();
     if (project.isNotEmpty) {
       try {
         final signedUrl = await _signedReportPhotoUrl(
-          url: url,
+          url: resolvedUrl,
           object: object,
           projectId: project,
         );
@@ -77,7 +109,7 @@ Future<Uint8List> loadReportPhoto(String url, {String? projectId}) async {
     }
   }
 
-  final uri = Uri.tryParse(url.trim());
+  final uri = Uri.tryParse(resolvedUrl);
   if (uri == null || !['https', 'http'].contains(uri.scheme)) {
     throw const FormatException('رابط الصورة غير صالح');
   }
