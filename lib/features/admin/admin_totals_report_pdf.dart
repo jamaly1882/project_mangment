@@ -320,7 +320,7 @@ class _AdminTotalsPdf {
           fonts.text('الجمهورية اليمنية', size: 11, isBold: true, lineSpacing: 1.1),
           fonts.text('محافظة ${summary.governorate}', size: 9.5, isBold: true,
               lineSpacing: 1.1),
-          fonts.text('الوحدة التنفيذية لصيانة الطرق\nوالأماكن العامة', size: 8.5,
+          fonts.text('الوحدة التنفيذية\nلصيانة الطرق والأماكن العامة', size: 8.5,
               lineSpacing: 1.1),
         ],
       );
@@ -503,7 +503,7 @@ class _AdminTotalsPdf {
           child: pw.Column(
             children: <pw.Widget>[
               fonts.text(
-                'الوحدة التنفيذية لصيانة الطرق\nوالأماكن العامة',
+                'الوحدة التنفيذية\nلصيانة الطرق والأماكن العامة',
                 size: 13,
                 isBold: true,
                 align: pw.TextAlign.center,
@@ -562,7 +562,7 @@ class _AdminTotalsPdf {
         ),
         pw.SizedBox(height: 10),
         fonts.text(
-          'الوحدة التنفيذية لصيانة الطرق\nوالأماكن العامة',
+          'الوحدة التنفيذية\nلصيانة الطرق والأماكن العامة',
           size: 15,
           isBold: true,
           align: pw.TextAlign.center,

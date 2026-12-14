@@ -630,7 +630,7 @@ class _TemplatePreview extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         const Text(
-          'الوحدة التنفيذية لصيانة الطرق\nوالأماكن العامة',
+          'الوحدة التنفيذية\nلصيانة الطرق والأماكن العامة',
           textAlign: TextAlign.center,
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: _navy),
         ),

@@ -522,7 +522,7 @@ class _PreviewBody extends StatelessWidget {
                   fontWeight: FontWeight.bold,
                   color: Color(0xffe8871e))),
           const SizedBox(height: 8),
-          const Text('الوحدة التنفيذية لصيانة الطرق\nوالأماكن العامة',
+          const Text('الوحدة التنفيذية\nلصيانة الطرق والأماكن العامة',
               textAlign: TextAlign.center,
               style: TextStyle(
                   fontSize: 15, fontWeight: FontWeight.bold, color: _navy)),
