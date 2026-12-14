@@ -111,14 +111,31 @@ class ProjectAccess {
   ///
   /// [userProjectIds] إن مرّرت من الدور تُعامل كإسناد صريح، لكنها لا
   /// تتجاوز محافظة الحساب؛ يجري تقاطعها مع مشاريع المحافظة دائمًا.
+  /// [userData] لقطة موثوقة سبق جلبها من `users/{current uid}`؛ إعادة
+  /// استخدامها تمنع قراءات متسلسلة مكررة أثناء تسجيل الدخول.
   static Future<ProjectAccess> resolve({
     List<String> userProjectIds = const <String>[],
+    Map<String, dynamic>? userData,
   }) async {
     final User? user = FirebaseAuth.instance.currentUser;
     if (user == null) return denied;
 
     try {
-      final GovernorateScope scope = await GovernorateScope.current();
+      // يحتفظ بحساب المدير العام التاريخي الذي لا يملك وثيقة users/{uid}.
+      if (user.email?.trim().toLowerCase() == 'ahmedul2020@gmail.com') {
+        return all;
+      }
+
+      final Map<String, dynamic>? profileData = userData ??
+          (await FirebaseFirestore.instance
+                  .collection('users')
+                  .doc(user.uid)
+                  .get())
+              .data();
+      if (profileData == null) return denied;
+
+      final GovernorateScope scope =
+          GovernorateScope.fromUserData(profileData);
       if (!scope.isResolved) return denied;
 
       final String role = AppRoles.normalize(scope.role);
@@ -128,16 +145,8 @@ class ProjectAccess {
       // التي تفتقد governorateId بالتحول إلى نطاق أوسع.
       if (!scope.isValid || !scope.isScoped) return denied;
 
-      final DocumentSnapshot<Map<String, dynamic>> userDoc =
-          await FirebaseFirestore.instance
-              .collection('users')
-              .doc(user.uid)
-              .get();
-      final Map<String, dynamic>? userData = userDoc.data();
-      if (userData == null) return denied;
-
       final bool assignmentRequired = AppRoles.requiresProjectBinding(role);
-      Set<String> assignedIds = _projectIdsFrom(userData);
+      Set<String> assignedIds = _projectIdsFrom(profileData);
       final Set<String> suppliedIds = userProjectIds
           .map((id) => id.trim())
           .where((id) => id.isNotEmpty)

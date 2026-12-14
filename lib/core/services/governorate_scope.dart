@@ -114,6 +114,18 @@ class GovernorateScope {
     isResolved: false,
   );
 
+  /// يبني نطاقًا من بيانات المستخدم التي سبق جلبها من Firestore.
+  /// يعيد نطاقًا غير محسوم عند غياب الوثيقة.
+  static GovernorateScope fromUserData(Map<String, dynamic>? data) {
+    if (data == null) return unresolved;
+    final String role = AppRoles.normalize(data['role']?.toString());
+    return GovernorateScope(
+      role: role,
+      governorateId: AppRoles.governorateOf(role, data),
+      governorateName: (data['governorateName'] ?? '').toString().trim(),
+    );
+  }
+
   /// يقرأ نطاق المستخدم الحالي من وثيقة `users/{uid}`.
   ///
   /// لا يرمي استثناءً: أي تعذّر يعيد نطاقًا غير محسوم، ويُمنع عنده عرض
@@ -133,17 +145,7 @@ class GovernorateScope {
           .collection('users')
           .doc(user.uid)
           .get();
-      final data = doc.data();
-      if (data == null) return unresolved;
-
-      final String role = AppRoles.normalize(data['role']?.toString());
-      final String governorateId = AppRoles.governorateOf(role, data);
-
-      return GovernorateScope(
-        role: role,
-        governorateId: governorateId,
-        governorateName: (data['governorateName'] ?? '').toString().trim(),
-      );
+      return fromUserData(doc.data());
     } catch (_) {
       return unresolved;
     }
