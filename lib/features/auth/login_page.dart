@@ -1,13 +1,13 @@
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart' deferred as cloud_firestore;
-import 'package:firebase_auth/firebase_auth.dart' deferred as firebase_auth;
+import 'package:cloud_firestore/cloud_firestore.dart' as cloud_firestore;
+import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
-import '../../firebase_options.dart' deferred as firebase_options;
+import '../../firebase_options.dart' as firebase_options;
 
 import '../admin/admin_page.dart' deferred as admin_page;
 import 'role_route.dart';
@@ -23,14 +23,15 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   // ============================================================
-  // Firebase (تحميل مؤجل حتى تظهر واجهة الدخول أولاً)
+  // Firebase (تُضمَّن تبعيات تسجيل الدخول في الحزمة الأساسية لتجنب فشل الجزء المؤجل)
   // ============================================================
 
   Future<void>? _firebaseReady;
 
-  dynamic get _auth => firebase_auth.FirebaseAuth.instance;
+  firebase_auth.FirebaseAuth get _auth => firebase_auth.FirebaseAuth.instance;
 
-  dynamic get _firestore => cloud_firestore.FirebaseFirestore.instance;
+  cloud_firestore.FirebaseFirestore get _firestore =>
+      cloud_firestore.FirebaseFirestore.instance;
 
   Future<void> _prepareFirebase() async {
     final pending = _firebaseReady;
@@ -39,7 +40,7 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
 
-    final initialization = _loadFirebaseDependencies();
+    final initialization = firebase_options.ensureFirebaseInitialized();
     _firebaseReady = initialization;
     try {
       await initialization;
@@ -49,21 +50,12 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
-  Future<void> _loadFirebaseDependencies() async {
-    await Future.wait<void>([
-      firebase_auth.loadLibrary(),
-      cloud_firestore.loadLibrary(),
-      firebase_options.loadLibrary(),
-    ]);
-    await firebase_options.ensureFirebaseInitialized();
-  }
-
   @override
   void initState() {
     super.initState();
 
-    // ابدأ تحميل Firebase بعد أول إطار، بالتوازي مع إدخال المستخدم لبياناته؛
-    // بذلك لا ينتظر زر الدخول تنزيل المكتبات المؤجلة إذا كانت الشبكة بطيئة.
+    // ابدأ تهيئة Firebase بعد أول إطار بالتوازي مع إدخال المستخدم لبياناته؛
+    // وبذلك لا تؤخر التهيئة رسم شاشة الدخول الأولى.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(
@@ -206,8 +198,10 @@ class _LoginPageState extends State<LoginPage> {
       _loading = true;
     });
 
+    var loginStep = 'تهيئة Firebase';
     try {
       await _prepareFirebase();
+      loginStep = 'التحقق من بيانات الدخول';
 
       // ========================================================
       // تحديد بريد Firebase Authentication
@@ -290,6 +284,7 @@ class _LoginPageState extends State<LoginPage> {
 
       if (firebaseUser.email?.toLowerCase() ==
           _adminEmail.toLowerCase()) {
+        loginStep = 'تحميل لوحة المدير';
         await admin_page.loadLibrary();
         if (!mounted) {
           return;
@@ -312,6 +307,7 @@ class _LoginPageState extends State<LoginPage> {
       // users/{Firebase Auth UID}
       // ========================================================
 
+      loginStep = 'جلب بيانات المستخدم';
       final userDoc = await _firestore
           .collection('users')
           .doc(firebaseUser.uid)
@@ -368,6 +364,7 @@ class _LoginPageState extends State<LoginPage> {
       // التوجيه حسب موقع المستخدم في الهيكل الإداري
       // ========================================================
 
+      loginStep = 'تحميل لوحة المستخدم';
       final RoleRoute route = await resolveRoleRoute(
         role: role,
         data: data,
@@ -397,21 +394,17 @@ class _LoginPageState extends State<LoginPage> {
 
       return;
     } catch (e) {
-      // لا يمكن استخدام FirebaseAuthException كنوع هنا لأن firebase_auth
-      // محمّل مؤجلاً. نقرأ خصائص خطأ Firebase ديناميكياً بعد تحميل المكتبة.
-      String? code = null;
-      String? authMessage = null;
-      try {
-        final dynamic authError = e;
-        code = authError.code?.toString();
-        authMessage = authError.message?.toString();
-      } on NoSuchMethodError {
-        // الخطأ ليس من Firebase Authentication.
+      // نعرض رسائل المصادقة المعروفة، ونترك أخطاء التحميل أو الشبكة واضحة.
+      String? code;
+      String? authMessage;
+      if (e is firebase_auth.FirebaseAuthException) {
+        code = e.code;
+        authMessage = e.message;
       }
 
       if (code == null) {
-        debugPrint('Login Error: $e');
-        _showMessage('حدث خطأ غير متوقع: $e');
+        debugPrint('Login Error during $loginStep: $e');
+        _showMessage('حدث خطأ أثناء $loginStep: $e');
       } else {
         debugPrint('Firebase Auth Error: $code');
         debugPrint('Firebase Auth Message: $authMessage');
