@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart' as cloud_firestore;
 import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
+import 'package:firebase_core/firebase_core.dart' as firebase_core;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -40,13 +42,22 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
 
-    final initialization = firebase_options.ensureFirebaseInitialized();
+    final initialization = _initializeFirebaseForLogin();
     _firebaseReady = initialization;
     try {
       await initialization;
     } catch (_) {
       _firebaseReady = null;
       rethrow;
+    }
+  }
+
+  Future<void> _initializeFirebaseForLogin() async {
+    await firebase_options.ensureFirebaseInitialized();
+    if (kIsWeb) {
+      _firestore.settings = const cloud_firestore.Settings(
+        webExperimentalAutoDetectLongPolling: true,
+      );
     }
   }
 
@@ -307,6 +318,7 @@ class _LoginPageState extends State<LoginPage> {
       // ========================================================
 
       loginStep = 'جلب بيانات المستخدم';
+      await _firestore.enableNetwork();
       final userDoc = await _firestore
           .collection('users')
           .doc(firebaseUser.uid)
@@ -401,7 +413,15 @@ class _LoginPageState extends State<LoginPage> {
         authMessage = e.message;
       }
 
-      if (code == null) {
+      if (loginStep == 'جلب بيانات المستخدم' &&
+          e is firebase_core.FirebaseException &&
+          e.code == 'unavailable') {
+        debugPrint('Firestore unavailable during login: ${e.message}');
+        _showMessage(
+          'تم قبول بيانات الدخول، لكن تعذر الاتصال بقاعدة بيانات النظام. '
+          'افحص اتصال الإنترنت أو جرّب شبكة أخرى.',
+        );
+      } else if (code == null) {
         debugPrint('Login Error during $loginStep: $e');
         _showMessage('حدث خطأ أثناء $loginStep: $e');
       } else {
