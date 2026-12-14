@@ -160,6 +160,8 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
           maxWidth: 2048,
           maxHeight: 2048,
           imageQuality: 82,
+          // JPEG دائمًا لضمان قراءة الصورة في تقارير PDF على كل المنصات.
+          imageFormat: ImageFormat.jpeg,
         );
         picked = image == null ? <XFile>[] : <XFile>[image];
       } else {
@@ -167,6 +169,7 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
           maxWidth: 2048,
           maxHeight: 2048,
           imageQuality: 82,
+          imageFormat: ImageFormat.jpeg,
         );
       }
       if (picked.isEmpty) return;

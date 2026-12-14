@@ -202,6 +202,9 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
         maxWidth: 2048,
         maxHeight: 2048,
         imageQuality: 82,
+        // إخراج JPEG دائمًا: الصور الأصلية بصيغة HEIC قد لا تُفكّكها بعض المنصات
+        // عند بناء ملف الـ PDF فتُتخطى، أما JPEG فيُقرأ على كل المنصات.
+        imageFormat: ImageFormat.jpeg,
       );
       if (picked.isEmpty) return;
       setState(() => _uploadingPhotos = true);
