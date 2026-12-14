@@ -65,7 +65,7 @@ class _StartupSplashPageState extends State<_StartupSplashPage> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer(const Duration(seconds: 2), _openLogin);
+    _timer = Timer(const Duration(milliseconds: 500), _openLogin);
   }
 
   void _openLogin() {
