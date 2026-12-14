@@ -229,23 +229,22 @@ async function isMappedPhoto(
       [projectFilter, photoFilter],
       1,
     );
-    if (exactRows !== null) {
-      if (queryRowsContainPhoto(
-        exactRows,
-        collectionId,
-        projectId,
-        requestedObject,
-        supabaseUrl,
-      )) {
-        return true;
-      }
-      continue;
+    if (exactRows !== null && queryRowsContainPhoto(
+      exactRows,
+      collectionId,
+      projectId,
+      requestedObject,
+      supabaseUrl,
+    )) {
+      return true;
     }
 
-    // Some legacy projects may not have the needed compound index yet. Fall
-    // back to the same project-scoped query used by the app, never to a global
-    // photo lookup. The cap also keeps a malformed request from scanning an
-    // unbounded collection.
+    // A successful exact-URL query can still miss a legacy mapping when its
+    // URL has a different access mode or expired-token query string but points
+    // to the same Storage object. Some projects may also lack the compound
+    // index. In either case, fall back to the app's project-scoped query and
+    // compare bucket/path; never perform a global photo lookup. The cap also
+    // keeps a malformed request from scanning an unbounded collection.
     const projectRows = await runFirestoreQuery(
       token,
       collectionId,
