@@ -32,12 +32,10 @@
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png"/>
   <link rel="shortcut icon" type="image/png" href="favicon.png"/>
 
-  <!-- Preconnect to Firebase endpoints & preload Arabic fonts for faster startup -->
+  <!-- Keep the logo splash independent from the app fonts and prioritize its small image. -->
   <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
   <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
   <link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin>
-  <link rel="preload" href="assets/assets/fonts/NotoKufiArabic-Regular.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="preload" href="assets/assets/fonts/NotoKufiArabic-Bold.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="assets/assets/icon/executive_unit_logo.png" as="image">
 
   <title>نظام ادارة مشاريع</title>
@@ -45,30 +43,13 @@
   <link rel="preload" href="flutter_bootstrap.js" as="script">
 
   <style>
-    /* خط التطبيق نفسه (Noto Kufi Arabic) ليطابق مظهر الواجهات بعد التحميل. */
-    @font-face {
-      font-family: "NotoKufiArabic";
-      src: url("assets/assets/fonts/NotoKufiArabic-Regular.ttf") format("truetype");
-      font-weight: 400;
-      font-style: normal;
-      font-display: swap;
-    }
-
-    @font-face {
-      font-family: "NotoKufiArabic";
-      src: url("assets/assets/fonts/NotoKufiArabic-Bold.ttf") format("truetype");
-      font-weight: 700;
-      font-style: normal;
-      font-display: swap;
-    }
-
     html, body {
       margin: 0;
       padding: 0;
       width: 100%;
       height: 100%;
       background-color: #F5F7FB;
-      font-family: "NotoKufiArabic", system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
       direction: rtl;
     }
 
@@ -201,6 +182,7 @@
     <div class="splash-content">
       <div class="splash-logo-plate">
         <img
+          fetchpriority="high"
           src="assets/assets/icon/executive_unit_logo.png"
           alt="الوحدة التنفيذية لإنشاء وصيانة الطرق والأماكن العامة"
           onerror="this.onerror=null;this.src='icons/Icon-192.png';"
