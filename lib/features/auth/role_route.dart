@@ -112,6 +112,7 @@ Future<RoleRoute> resolveRoleRoute({
       }
       final ProjectAccess engineerAccess = await ProjectAccess.resolve(
         userProjectIds: projectIds,
+        userData: data,
       );
       if (!engineerAccess.allows(effectiveProjectId)) {
         return const RoleRoute.error(
@@ -133,6 +134,7 @@ Future<RoleRoute> resolveRoleRoute({
     case AppRoles.engineer:
       final ProjectAccess legacyEngineerAccess = await ProjectAccess.resolve(
         userProjectIds: projectIds,
+        userData: data,
       );
       if (!legacyEngineerAccess.isResolved ||
           !legacyEngineerAccess.scope.isValid ||
@@ -154,6 +156,7 @@ Future<RoleRoute> resolveRoleRoute({
     case AppRoles.projectSupervisor:
       final ProjectAccess supervisorAccess = await ProjectAccess.resolve(
         userProjectIds: projectIds,
+        userData: data,
       );
       if (!supervisorAccess.isResolved ||
           !supervisorAccess.scope.isValid ||
@@ -176,6 +179,7 @@ Future<RoleRoute> resolveRoleRoute({
     case AppRoles.driver:
       final ProjectAccess driverAccess = await ProjectAccess.resolve(
         userProjectIds: projectIds,
+        userData: data,
       );
       if (!driverAccess.isResolved ||
           !driverAccess.scope.isValid ||
@@ -208,6 +212,7 @@ Future<RoleRoute> resolveRoleRoute({
       if (AppRoles.bindsSingleProject(normalizedAccountingRole)) {
         final ProjectAccess accountingAccess = await ProjectAccess.resolve(
           userProjectIds: projectIds,
+          userData: data,
         );
         if (!accountingScope.isScoped ||
             !accountingAccess.allows(accountingScope.projectId)) {

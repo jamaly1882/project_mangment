@@ -107,6 +107,29 @@ void main() {
     });
   });
 
+  group('GovernorateScope.fromUserData — إعادة استخدام ملف المستخدم', () {
+    test('يبني النطاق المحدد من البيانات المقروءة', () {
+      final scope = GovernorateScope.fromUserData(<String, dynamic>{
+        'role': AppRoles.governorateManager,
+        'governorateId': 'sanaa',
+        'governorateName': 'صنعاء',
+      });
+
+      expect(scope.isResolved, isTrue);
+      expect(scope.isValid, isTrue);
+      expect(scope.governorateId, 'sanaa');
+      expect(scope.governorateName, 'صنعاء');
+    });
+
+    test('يرفض غياب بيانات المستخدم بأمان', () {
+      final scope = GovernorateScope.fromUserData(null);
+
+      expect(scope.isResolved, isFalse);
+      expect(scope.isValid, isFalse);
+      expect(scope.canSeeAll, isFalse);
+    });
+  });
+
   group('GovernorateScope — تقييد البيانات', () {
     test('غير مقيّد: يشمل كل العناصر', () {
       const scope = GovernorateScope.all;
