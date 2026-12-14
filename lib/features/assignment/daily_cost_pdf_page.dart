@@ -982,7 +982,7 @@ pw.Widget _dailyCostStateBlock(ArabicPdfFonts fonts, String governorate) =>
         if (governorate.trim().isNotEmpty)
           fonts.text('محافظة ${governorate.trim()}', size: 8.5, align: pw.TextAlign.right),
         fonts.text(
-          'الوحدة التنفيذية لصيانة الطرق\nوالأماكن العامة',
+          'الوحدة التنفيذية\nلصيانة الطرق والأماكن العامة',
           size: 7.5,
           align: pw.TextAlign.right,
         ),
