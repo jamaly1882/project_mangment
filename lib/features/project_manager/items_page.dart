@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../core/services/project_cost_sync.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/utils/app_tap_feedback.dart';
 import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
 
@@ -804,6 +805,12 @@ class _ItemCard extends StatelessWidget {
         data['detailsAdded'] == true;
 
     // =========================================================
+    // هل حفظ البند أي بيانات تكلفة؟
+    // =========================================================
+
+    final hasCostData = ProjectCosts.hasCostData(data);
+
+    // =========================================================
     // البطاقة
     // =========================================================
 
@@ -933,6 +940,12 @@ class _ItemCard extends StatelessWidget {
                     ),
                   ),
                 ),
+              if (!hasCostData && !readOnly) ...[
+                AppSpacing.horizontalSm,
+                _OpenCostsBadge(
+                  onTap: onDetails,
+                ),
+              ],
             ],
           ),
 
@@ -1013,7 +1026,14 @@ class _ItemCard extends StatelessWidget {
 
           Builder(
             builder: (context) {
-              final totalCost = ProjectCosts.totalOf(data);
+              final categoryTotal = ProjectCosts.totalOf(data);
+              final storedTotal =
+                  ProjectCosts.nonNegative(
+                data[ProjectCosts.totalField],
+              );
+              final totalCost =
+                  categoryTotal > 0 ? categoryTotal : storedTotal;
+              final unitCost = ProjectCosts.totalUnitCost(data);
               final executedCost =
                   ProjectCosts.nonNegative(
                 data[ProjectCosts.executedCostField],
@@ -1026,12 +1046,6 @@ class _ItemCard extends StatelessWidget {
               final supervisorName =
                   data['supervisorName']?.toString() ??
                       '';
-
-              if (totalCost <= 0 &&
-                  actualCost <= 0 &&
-                  supervisorName.isEmpty) {
-                return const SizedBox.shrink();
-              }
 
               return Container(
                 padding: const EdgeInsets.all(14),
@@ -1051,6 +1065,14 @@ class _ItemCard extends StatelessWidget {
                           ? ProjectCosts.formatMoney(totalCost)
                           : 'لم تُحدد بعد',
                     ),
+                    if (unitCost > 0) ...[
+                      AppSpacing.verticalXs,
+                      AppInfoRow(
+                        icon: Icons.sell_outlined,
+                        label: 'تكلفة الوحدة',
+                        value: ProjectCosts.formatMoney(unitCost),
+                      ),
+                    ],
                     if (lineCount > 0) ...[
                       AppSpacing.verticalXs,
                       AppInfoRow(
@@ -1238,6 +1260,62 @@ class _ItemCard extends StatelessWidget {
               ],
             ),
         ],
+      ),
+    );
+  }
+}
+
+// =============================================================
+// ملصق «بنود مفتوحة» لبند لم تُدخل تكلفته
+// =============================================================
+// يظهر في رأس بطاقة البند، ويفتح صفحة التفاصيل والتكاليف
+// عند الضغط عليه.
+
+class _OpenCostsBadge extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _OpenCostsBadge({
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message:
+          'لم تُدخل تكاليف هذا البند — اضغط لفتح صفحة التفاصيل '
+          'وإدخال التكاليف',
+      child: Material(
+        color: AppColors.warning.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          onTap: AppTapFeedback.withTap(onTap),
+          borderRadius: BorderRadius.circular(20),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 5,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  Icons.receipt_long_outlined,
+                  size: 14,
+                  color: AppColors.warning,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  'بنود مفتوحة',
+                  style: TextStyle(
+                    color: AppColors.warning,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

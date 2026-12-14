@@ -324,7 +324,8 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
 
       final savedEquipmentIds = <String>[];
 
-      final rawEquipmentIds = details['equipmentIds'];
+      final rawEquipmentIds =
+          details['equipmentIds'] ?? itemData['equipmentIds'];
       if (rawEquipmentIds is Iterable) {
         for (final value in rawEquipmentIds) {
           final id = (value ?? '').toString().trim();
@@ -332,7 +333,9 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
         }
       }
 
-      final singleEquipmentId = _stringValue(details['equipmentId']);
+      final singleEquipmentId = _stringValue(
+        details['equipmentId'] ?? itemData['equipmentId'],
+      );
       if (singleEquipmentId.isNotEmpty && !savedEquipmentIds.contains(singleEquipmentId)) {
         savedEquipmentIds.insert(0, singleEquipmentId);
       }

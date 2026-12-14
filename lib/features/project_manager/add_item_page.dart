@@ -65,11 +65,12 @@ class _AddItemPageState extends State<AddItemPage> {
   /// إليه البند تلقائيًا في صفحة التفاصيل.
   ProjectMember? _projectSupervisor;
 
-  String? _selectedEquipmentId;
-  String? _selectedEquipmentCode;
-  String? _selectedEquipmentName;
-  String? _selectedEquipmentWorkUnit;
-  double? _selectedEquipmentMeter;
+  /// المعدات المُختارة للبند — يمكن أن يكون أكثر من معدة.
+  List<String> _selectedEquipmentIds = <String>[];
+
+  /// أول معدة مختارة (حقل واحد للتوافق مع باقي الصفحات).
+  String? get _selectedEquipmentId =>
+      _selectedEquipmentIds.isEmpty ? null : _selectedEquipmentIds.first;
 
   String? _selectedUnit;
 
@@ -342,11 +343,7 @@ class _AddItemPageState extends State<AddItemPage> {
               _selectedPreviousPriceYear = '';
               _selectedEngineerId = null;
               _selectedEngineerName = null;
-              _selectedEquipmentId = null;
-              _selectedEquipmentCode = null;
-              _selectedEquipmentName = null;
-              _selectedEquipmentWorkUnit = null;
-              _selectedEquipmentMeter = null;
+              _selectedEquipmentIds = <String>[];
             });
           },
         );
@@ -499,11 +496,7 @@ class _AddItemPageState extends State<AddItemPage> {
               }
               _selectedEngineerId = null;
               _selectedEngineerName = null;
-              _selectedEquipmentId = null;
-              _selectedEquipmentCode = null;
-              _selectedEquipmentName = null;
-              _selectedEquipmentWorkUnit = null;
-              _selectedEquipmentMeter = null;
+              _selectedEquipmentIds = <String>[];
             });
           },
         );
@@ -702,11 +695,7 @@ class _AddItemPageState extends State<AddItemPage> {
                 data['name'],
                 fallback: _text(data['username'], fallback: doc.id),
               );
-              _selectedEquipmentId = null;
-              _selectedEquipmentCode = null;
-              _selectedEquipmentName = null;
-              _selectedEquipmentWorkUnit = null;
-              _selectedEquipmentMeter = null;
+              _selectedEquipmentIds = <String>[];
             });
           },
         );
@@ -714,7 +703,8 @@ class _AddItemPageState extends State<AddItemPage> {
     );
   }
 
-  Widget _buildEquipmentDropdown() {
+  /// اختيار المعدات — قائمة اختيارية (checkbox) تتيح اختيار أكثر من معدة.
+  Widget _buildEquipmentSection() {
     if (!_canSelectEquipment) {
       return AppCard(
         color: AppColors.background,
@@ -724,7 +714,7 @@ class _AddItemPageState extends State<AddItemPage> {
             AppSpacing.horizontalSm,
             const Expanded(
               child: Text(
-                'أكمل بيانات البند والكمية والوحدة أولاً لتحديد المعدة.',
+                'أكمل بيانات البند والكمية والوحدة أولاً لتتمكن من اختيار المعدات.',
                 style: AppTextStyles.bodySecondary,
               ),
             ),
@@ -749,7 +739,12 @@ class _AddItemPageState extends State<AddItemPage> {
           return const AppLoading(message: 'جاري تحميل المعدات...');
         }
 
-        final docs = _typedDocs(snapshot.data);
+        final docs = _typedDocs(snapshot.data)
+          ..sort(
+            (a, b) => _text(a.data()['code']).compareTo(
+              _text(b.data()['code']),
+            ),
+          );
 
         if (docs.isEmpty) {
           return AppCard(
@@ -763,83 +758,41 @@ class _AddItemPageState extends State<AddItemPage> {
           );
         }
 
-        final sorted = [...docs]
-          ..sort(
-            (a, b) => _text(a.data()['code']).compareTo(
-              _text(b.data()['code']),
-            ),
-          );
-
-        final items = sorted.map((doc) {
-          final data = doc.data();
-          final code = _text(data['code']);
-          final name = _text(
-            data['name'],
-            fallback: _text(data['type'], fallback: 'معدة'),
-          );
-
-          final title = code.isEmpty ? name : '$name — $code';
-
-          return DropdownMenuItem<String>(
-            value: doc.id,
-            child: Text(
-              title,
-              overflow: TextOverflow.ellipsis,
-            ),
-          );
-        }).toList();
-
-        final selectedExists = sorted.any(
-          (doc) => doc.id == _selectedEquipmentId,
-        );
-
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AppDropdown<String>(
-              label: _isCustomItem ? 'المعدة (اختياري)' : 'المعدة *',
-              hint: _isCustomItem ? 'يمكن ربطها لاحقًا' : 'اختر المعدة',
-              value: selectedExists ? _selectedEquipmentId : null,
-              items: items,
-              prefixIcon: Icons.precision_manufacturing_outlined,
-              onChanged: (value) {
-                if (value == null) return;
-
-                final doc = sorted.firstWhere(
-                  (element) => element.id == value,
-                );
-                final data = doc.data();
-
-                final rawMeter = data['currentMeter'];
-                double? meter;
-
-                if (rawMeter is num) {
-                  meter = rawMeter.toDouble();
-                } else if (rawMeter != null) {
-                  meter = _parseNumber(rawMeter.toString());
-                }
-
-                setState(() {
-                  _selectedEquipmentId = doc.id;
-                  _selectedEquipmentCode = _text(data['code']);
-                  _selectedEquipmentName = _text(
-                    data['name'],
-                    fallback: _text(data['type'], fallback: 'معدة'),
-                  );
-                  _selectedEquipmentWorkUnit = _text(data['workUnit']);
-                  _selectedEquipmentMeter = meter;
-                });
-              },
+          children: <Widget>[
+            Text(
+              'المعدات العاملة على البند — يمكنك اختيار أكثر من معدة.',
+              style: AppTextStyles.bodySecondary,
             ),
-            if (selectedExists) ...[
+            AppSpacing.verticalSm,
+            AppCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: <Widget>[
+                  for (final doc in docs)
+                    _buildEquipmentOption(doc),
+                ],
+              ),
+            ),
+            if (_selectedEquipmentIds.isEmpty && !_isCustomItem) ...[
+              AppSpacing.verticalXs,
+              Text(
+                'اختر معدة واحدة على الأقل.',
+                style: AppTextStyles.small.copyWith(
+                  color: AppColors.danger,
+                ),
+              ),
+            ],
+            if (_selectedEquipmentIds.isNotEmpty) ...[
               AppSpacing.verticalSm,
               AppCard(
                 color: AppColors.success.withValues(alpha: 0.08),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+                  children: <Widget>[
                     const Row(
-                      children: [
+                      children: <Widget>[
                         Icon(
                           Icons.check_circle_outline,
                           color: AppColors.success,
@@ -847,7 +800,7 @@ class _AddItemPageState extends State<AddItemPage> {
                         AppSpacing.horizontalSm,
                         Expanded(
                           child: Text(
-                            'تم اختيار المعدة',
+                            'المعدات المختارة',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               color: AppColors.success,
@@ -858,32 +811,19 @@ class _AddItemPageState extends State<AddItemPage> {
                     ),
                     AppSpacing.verticalSm,
                     AppInfoRow(
-                      label: 'المعدة',
-                      value: _selectedEquipmentName ?? '—',
+                      label: 'عدد المعدات',
+                      value: '${_selectedEquipmentIds.length}',
                       icon: Icons.precision_manufacturing_outlined,
                     ),
-                    AppSpacing.verticalSm,
-                    AppInfoRow(
-                      label: 'الكود',
-                      value: _selectedEquipmentCode?.isEmpty == false
-                          ? _selectedEquipmentCode!
-                          : '—',
-                      icon: Icons.tag_outlined,
-                    ),
-                    AppSpacing.verticalSm,
-                    AppInfoRow(
-                      label: 'وحدة العمل',
-                      value: _selectedEquipmentWorkUnit?.isEmpty == false
-                          ? _selectedEquipmentWorkUnit!
-                          : 'غير محددة',
-                      icon: Icons.speed_outlined,
-                    ),
-                    if (_selectedEquipmentMeter != null) ...[
-                      AppSpacing.verticalSm,
+                    for (var i = 0; i < _selectedEquipmentIds.length; i++) ...[
+                      AppSpacing.verticalXs,
                       AppInfoRow(
-                        label: 'قراءة العداد الحالية',
-                        value: _selectedEquipmentMeter!.toString(),
-                        icon: Icons.speed_outlined,
+                        label: i == 0
+                            ? 'المعدة الرئيسية'
+                            : 'معدة إضافية ${i + 1}',
+                        value:
+                            _equipmentLabelById(docs, _selectedEquipmentIds[i]),
+                        icon: Icons.construction_outlined,
                       ),
                     ],
                   ],
@@ -894,6 +834,86 @@ class _AddItemPageState extends State<AddItemPage> {
         );
       },
     );
+  }
+
+  Widget _buildEquipmentOption(
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    final subtitle = _equipmentSubtitle(doc.data());
+
+    return CheckboxListTile(
+      value: _selectedEquipmentIds.contains(doc.id),
+      onChanged: (value) => _toggleEquipment(doc.id, value == true),
+      controlAffinity: ListTileControlAffinity.leading,
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: 2,
+      ),
+      title: Text(
+        _equipmentLabel(doc.data()),
+        style: AppTextStyles.body.copyWith(
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      subtitle: subtitle.isEmpty
+          ? null
+          : Text(subtitle, style: AppTextStyles.small),
+    );
+  }
+
+  /// لقب المعدة: الاسم مع الكود عند وجوده.
+  String _equipmentLabel(Map<String, dynamic> data) {
+    final name = _text(
+      data['name'],
+      fallback: _text(data['type'], fallback: 'معدة'),
+    );
+    final code = _text(data['code']);
+    return code.isEmpty ? name : '$name — $code';
+  }
+
+  /// سطر فرعي يوضح وحدة العمل وقراءة العداد عند توفرهما.
+  String _equipmentSubtitle(Map<String, dynamic> data) {
+    final parts = <String>[];
+    final workUnit = _text(data['workUnit']);
+    if (workUnit.isNotEmpty) parts.add('وحدة العمل: $workUnit');
+    final meter = _equipmentMeter(data);
+    if (meter != null) parts.add('العداد: ${_formatMeter(meter)}');
+    return parts.join(' · ');
+  }
+
+  double? _equipmentMeter(Map<String, dynamic> data) {
+    final raw = data['currentMeter'];
+    if (raw is num) return raw.toDouble();
+    if (raw == null) return null;
+    return _parseNumber(raw.toString());
+  }
+
+  String _formatMeter(double meter) {
+    if (meter == meter.roundToDouble()) return meter.toInt().toString();
+    return meter.toStringAsFixed(2);
+  }
+
+  String _equipmentLabelById(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+    String id,
+  ) {
+    for (final doc in docs) {
+      if (doc.id == id) return _equipmentLabel(doc.data());
+    }
+    return 'معدة غير موجودة';
+  }
+
+  void _toggleEquipment(String id, bool selected) {
+    setState(() {
+      if (selected) {
+        if (!_selectedEquipmentIds.contains(id)) {
+          _selectedEquipmentIds = <String>[..._selectedEquipmentIds, id];
+        }
+      } else {
+        _selectedEquipmentIds =
+            _selectedEquipmentIds.where((item) => item != id).toList();
+      }
+    });
   }
 
   Widget _buildUnitDropdown() {
@@ -916,7 +936,7 @@ class _AddItemPageState extends State<AddItemPage> {
           if (value == null) {
             _selectedEngineerId = null;
             _selectedEngineerName = null;
-            _selectedEquipmentId = null;
+            _selectedEquipmentIds = <String>[];
           }
         });
       },
@@ -985,6 +1005,37 @@ class _AddItemPageState extends State<AddItemPage> {
     try {
       final itemRef = _firestore.collection('items').doc();
 
+      // قراءة المعدة/المعدات المُختارة من حصر المعدات، مع بقاء الحقول
+      // المفردة = أول معدة للتوافق مع باقي الصفحات.
+      final equipmentIdsList = <String>[];
+      final equipmentNamesList = <String>[];
+      final equipmentCodesList = <String>[];
+      final equipmentWorkUnitsList = <String>[];
+      final equipmentMetersList = <double?>[];
+
+      for (final id in _selectedEquipmentIds) {
+        final equipmentDoc =
+            await _firestore.collection('equipment').doc(id).get();
+
+        if (!equipmentDoc.exists) {
+          throw Exception(
+            'إحدى المعدات المحددة لم تعد موجودة في حصر المعدات',
+          );
+        }
+
+        final data = equipmentDoc.data() ?? <String, dynamic>{};
+        equipmentIdsList.add(id);
+        equipmentNamesList.add(
+          _text(
+            data['name'],
+            fallback: _text(data['type'], fallback: 'معدة'),
+          ),
+        );
+        equipmentCodesList.add(_text(data['code']));
+        equipmentWorkUnitsList.add(_text(data['workUnit']));
+        equipmentMetersList.add(_equipmentMeter(data));
+      }
+
       final itemData = <String, dynamic>{
         'projectId': widget.projectId,
         'projectName': _projectName,
@@ -1025,11 +1076,24 @@ class _AddItemPageState extends State<AddItemPage> {
         'supervisorName': _projectSupervisor?.name,
         'supervisorLinkedToProject': _projectSupervisor != null,
 
-        'equipmentId': _selectedEquipmentId,
-        'equipmentCode': _selectedEquipmentCode,
-        'equipmentName': _selectedEquipmentName,
-        'equipmentWorkUnit': _selectedEquipmentWorkUnit,
-        'equipmentCurrentMeter': _selectedEquipmentMeter,
+        // أول معدة (توافق مع باقي الصفحات) + كل المعدات المرتبطة بالبند.
+        'equipmentId': equipmentIdsList.isEmpty ? null : equipmentIdsList.first,
+        'equipmentCode':
+            equipmentCodesList.isEmpty ? null : equipmentCodesList.first,
+        'equipmentName':
+            equipmentNamesList.isEmpty ? null : equipmentNamesList.first,
+        'equipmentWorkUnit': equipmentWorkUnitsList.isEmpty
+            ? null
+            : equipmentWorkUnitsList.first,
+        'equipmentCurrentMeter': equipmentMetersList.isEmpty
+            ? null
+            : equipmentMetersList.first,
+        'equipmentIds': equipmentIdsList,
+        'equipmentNames': equipmentNamesList,
+        'equipmentCodes': equipmentCodesList,
+        'equipmentWorkUnits': equipmentWorkUnitsList,
+        'equipmentMetersAtAssignment': equipmentMetersList,
+        'equipmentCount': equipmentIdsList.length,
 
         'durationDays': durationDays,
 
@@ -1135,11 +1199,7 @@ class _AddItemPageState extends State<AddItemPage> {
       _selectedPreviousPriceYear = '';
       _selectedEngineerId = null;
       _selectedEngineerName = null;
-      _selectedEquipmentId = null;
-      _selectedEquipmentCode = null;
-      _selectedEquipmentName = null;
-      _selectedEquipmentWorkUnit = null;
-      _selectedEquipmentMeter = null;
+      _selectedEquipmentIds = <String>[];
       _selectedUnit = null;
       _seedAnalysisPrices = !custom && _isSanaaProject;
     });
@@ -1419,9 +1479,9 @@ class _AddItemPageState extends State<AddItemPage> {
               ),
               AppSpacing.verticalSm,
               _canSelectEquipment
-                  ? _buildEquipmentDropdown()
+                  ? _buildEquipmentSection()
                   : _buildLockedInfo(
-                      'أكمل بيانات البند والكمية والوحدة أولاً لتتمكن من اختيار المعدة.',
+                      'أكمل بيانات البند والكمية والوحدة أولاً لتتمكن من اختيار المعدات.',
                     ),
 
               AppSpacing.verticalLg,

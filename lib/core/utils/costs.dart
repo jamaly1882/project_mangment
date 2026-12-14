@@ -496,6 +496,22 @@ class ProjectCosts {
     return false;
   }
 
+  /// هل حفظ البند أي بيانات تكلفة: إجمالي مخطط، أو تكلفة وحدة،
+  /// أو تكلفة فعلية، أو تكلفة المنفذ، أو أسطر تكلفة مفصّلة؟
+  static bool hasCostData(Map<String, dynamic>? data) {
+    if (data == null) return false;
+
+    if (nonNegative(data[totalField]) > 0) return true;
+    if (totalOf(data) > 0) return true;
+    if (totalUnitCost(data) > 0) return true;
+    if (nonNegative(data[actualTotalField]) > 0) return true;
+    if (actualTotalOf(data) > 0) return true;
+    if (nonNegative(data[executedCostField]) > 0) return true;
+
+    final lines = data['costsLineCount'];
+    return lines is num && lines.toInt() > 0;
+  }
+
   /// لكل قسم: القيمة الفعلية إن وُجدت، وإلا القيمة المخططة.
   static Map<String, double> effectiveBreakdownOf(
     Map<String, dynamic>? data,
