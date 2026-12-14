@@ -720,25 +720,24 @@ class ReportPageMasthead extends StatelessWidget {
                   textDirection: TextDirection.rtl,
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
-                    // القطع بعرض كامل ليتساوى حافة السطور اليمنى، وبدون هذا
-                    // يتصرف CrossAxisAlignment.end داخل RTL كمحاذاة يسرى
-                    // فيتناسب عرض كل سطر ويتخطي الحافة اليمنى.
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    // الكتلة المركزية في المنتصف، فتبقى محور كل الأسطر واحدًا
+                    // فيصرف CrossAxisAlignment.end داخل RTL الأسطر على عرضها الخاص.
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       const Text(
                         'الجمهورية اليمنية',
-                        textAlign: TextAlign.right,
+                        textAlign: TextAlign.center,
                         style: TextStyle(fontWeight: FontWeight.bold, fontSize: 10),
                       ),
                       if (governorate.trim().isNotEmpty)
                         Text(
                           'محافظة ${governorate.trim()}',
-                          textAlign: TextAlign.right,
+                          textAlign: TextAlign.center,
                           style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 8.5),
                         ),
                       const Text(
-                        'الوحدة التنفيذية\nلصيانة الطرق والأماكن العامة',
-                        textAlign: TextAlign.right,
+                        'الوحدة التنفيذية لصيانة الطرق\nوالأماكن العامة',
+                        textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 8),
                       ),
                     ],
