@@ -11,7 +11,7 @@ import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../../firebase_options.dart' as firebase_options;
 
-import '../admin/admin_page.dart' as admin_page;
+import '../admin/admin_page.dart' deferred as admin_page;
 import 'role_route.dart';
 
 class LoginPage extends StatefulWidget {
@@ -296,6 +296,7 @@ class _LoginPageState extends State<LoginPage> {
       if (firebaseUser.email?.toLowerCase() ==
           _adminEmail.toLowerCase()) {
         loginStep = 'تحميل لوحة المدير';
+        await admin_page.loadLibrary();
         if (!mounted) {
           return;
         }
