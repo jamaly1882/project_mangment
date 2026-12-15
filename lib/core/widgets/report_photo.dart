@@ -52,11 +52,20 @@ class _ReportPhotoState extends State<ReportPhoto> {
       future: _bytes,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return widget.errorBuilder?.call(context, snapshot.error!, StackTrace.empty) ??
-              const Center(child: Tooltip(
-                message: 'تعذر تحميل الصورة؛ تحقق من اتصال الإنترنت وصلاحية المشروع ثم أعد فتح التقرير',
-                child: Icon(Icons.broken_image_outlined),
-              ));
+          final errorMessage = snapshot.error is ReportPhotoLoadException
+              ? (snapshot.error as ReportPhotoLoadException).message
+              : 'تعذر تحميل الصورة؛ تحقق من الاتصال وصلاحية المشروع ثم أعد فتح التقرير.';
+          return widget.errorBuilder?.call(
+                context,
+                snapshot.error!,
+                StackTrace.empty,
+              ) ??
+              Center(
+                child: Tooltip(
+                  message: errorMessage,
+                  child: const Icon(Icons.broken_image_outlined),
+                ),
+              );
         }
         if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
         return Image.memory(snapshot.data!, width: widget.width,
