@@ -61,9 +61,27 @@ class _ReportPhotoState extends State<ReportPhoto> {
                 StackTrace.empty,
               ) ??
               Center(
-                child: Tooltip(
-                  message: errorMessage,
-                  child: const Icon(Icons.broken_image_outlined),
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Tooltip(
+                        message: errorMessage,
+                        child: const Icon(Icons.broken_image_outlined),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        errorMessage,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Colors.red.shade700,
+                            ),
+                      ),
+                    ],
+                  ),
                 ),
               );
         }
