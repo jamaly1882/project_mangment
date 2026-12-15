@@ -1,5 +1,3 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
 const FIREBASE_PROJECT_ID = "project-manager-9280b";
 const MEDIA_BUCKET = "project_manger_backt";
 const PHOTO_ROOT = "admin/assets/";
@@ -264,6 +262,91 @@ async function isMappedPhoto(
   return false;
 }
 
+function encodeStoragePath(path: string): string {
+  return path.split("/").map((segment) => encodeURIComponent(segment)).join("/");
+}
+
+function absoluteSignedUrl(rawUrl: string, supabaseUrl: string): URL | null {
+  try {
+    const origin = new URL(supabaseUrl).origin;
+    const storageBase = `${origin}/storage/v1`;
+    let resolved: URL;
+
+    if (rawUrl.startsWith("https://") || rawUrl.startsWith("http://")) {
+      resolved = new URL(rawUrl);
+    } else if (rawUrl.startsWith("/storage/v1/")) {
+      resolved = new URL(rawUrl, origin);
+    } else if (rawUrl.startsWith("/object/")) {
+      resolved = new URL(`${storageBase}${rawUrl}`);
+    } else if (rawUrl.startsWith("object/")) {
+      resolved = new URL(`${storageBase}/${rawUrl}`);
+    } else {
+      return null;
+    }
+
+    if (resolved.origin !== origin || resolved.username || resolved.password) {
+      return null;
+    }
+    return resolved;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function createSignedStorageUrl(
+  supabaseUrl: string,
+  serviceRoleKey: string,
+  object: StorageObject,
+): Promise<string | null> {
+  const origin = new URL(supabaseUrl).origin;
+  const endpoint = new URL(
+    `/storage/v1/object/sign/${encodeURIComponent(object.bucket)}/${encodeStoragePath(object.path)}`,
+    origin,
+  );
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      apikey: serviceRoleKey,
+      Authorization: `Bearer ${serviceRoleKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ expiresIn: SIGNED_URL_SECONDS }),
+  });
+
+  if (!response.ok) {
+    const detail = (await response.text()).slice(0, 500);
+    console.error("report-photo-url: storage signing failed", response.status, detail);
+    return null;
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch (_) {
+    return null;
+  }
+  if (payload === null || typeof payload !== "object") return null;
+
+  const body = payload as Record<string, unknown>;
+  const rawSignedUrl = typeof body.signedURL === "string"
+    ? body.signedURL
+    : typeof body.signedUrl === "string"
+    ? body.signedUrl
+    : "";
+  if (!rawSignedUrl) return null;
+
+  const signedUrl = absoluteSignedUrl(rawSignedUrl, supabaseUrl);
+  const signedObject = signedUrl === null
+    ? null
+    : parseStorageObject(signedUrl.toString(), supabaseUrl);
+  if (signedUrl === null || signedObject === null ||
+    signedObject.bucket !== object.bucket || signedObject.path !== object.path ||
+    !signedUrl.searchParams.has("token")) {
+    return null;
+  }
+  return signedUrl.toString();
+}
+
 Deno.serve(async (request: Request): Promise<Response> => {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -273,8 +356,11 @@ Deno.serve(async (request: Request): Promise<Response> => {
   }
 
   const authorization = request.headers.get("Authorization") ?? "";
-  const match = authorization.match(/^Bearer\s+(.+)$/i);
-  const firebaseToken = match?.[1]?.trim() ?? "";
+  const separator = authorization.indexOf(" ");
+  const authScheme = separator < 0 ? "" : authorization.slice(0, separator).trim();
+  const firebaseToken = authScheme.toLowerCase() === "bearer"
+    ? authorization.slice(separator + 1).trim()
+    : "";
   if (!firebaseToken || firebaseToken.length > 8192 || !isCurrentFirebaseToken(firebaseToken)) {
     return jsonResponse({ error: "unauthorized" }, 401);
   }
@@ -319,18 +405,16 @@ Deno.serve(async (request: Request): Promise<Response> => {
       return jsonResponse({ error: "photo_not_found" }, 404);
     }
 
-    const supabase = createClient(supabaseUrl, serviceRoleKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
-    const { data, error } = await supabase.storage
-      .from(object.bucket)
-      .createSignedUrl(object.path, SIGNED_URL_SECONDS);
-    if (error || !data?.signedUrl) {
-      console.error("report-photo-url: storage signing failed", error?.message ?? "empty URL");
+    const signedUrl = await createSignedStorageUrl(
+      supabaseUrl,
+      serviceRoleKey,
+      object,
+    );
+    if (!signedUrl) {
       return jsonResponse({ error: "photo_unavailable" }, 502);
     }
 
-    return jsonResponse({ signedUrl: new URL(data.signedUrl, supabaseUrl).toString() });
+    return jsonResponse({ signedUrl });
   } catch (error) {
     console.error("report-photo-url: request failed", error instanceof Error ? error.message : "unknown");
     return jsonResponse({ error: "photo_unavailable" }, 502);
