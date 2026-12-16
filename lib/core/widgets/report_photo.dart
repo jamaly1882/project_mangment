@@ -4,9 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../services/report_photo_loader.dart';
 
-/// Download bytes through the authorized report-photo service rather than an
-/// unauthenticated HTML image request. Keep the future stable across rebuilds
-/// without caching failures, and let the user retry a transient network error.
+/// Download bytes through Storage rather than an unauthenticated HTML image
+/// request. Keep the future stable across rebuilds without caching failures.
 class ReportPhoto extends StatefulWidget {
   const ReportPhoto(this.url, {
     super.key,
@@ -34,7 +33,7 @@ class _ReportPhotoState extends State<ReportPhoto> {
   @override
   void initState() {
     super.initState();
-    _reload();
+    _bytes = loadReportPhoto(widget.url, projectId: widget.projectId);
   }
 
   @override
@@ -42,120 +41,54 @@ class _ReportPhotoState extends State<ReportPhoto> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.url != widget.url ||
         oldWidget.projectId != widget.projectId) {
-      _reload();
+      _bytes = loadReportPhoto(widget.url, projectId: widget.projectId);
     }
-  }
-
-  void _reload() {
-    _bytes = loadReportPhoto(widget.url, projectId: widget.projectId);
-  }
-
-  void _retry() {
-    setState(_reload);
-  }
-
-  String _errorMessage(Object error) => error is ReportPhotoLoadException
-      ? error.message
-      : 'تعذر تحميل الصورة؛ تحقق من الاتصال وصلاحية المشروع ثم أعد المحاولة.';
-
-  Widget _errorWidget(
-    BuildContext context,
-    Object error,
-    StackTrace? stackTrace,
-  ) {
-    final errorMessage = _errorMessage(error);
-    final custom = widget.errorBuilder?.call(
-      context,
-      error,
-      stackTrace ?? StackTrace.empty,
-    );
-    if (custom != null) {
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          custom,
-          Align(
-            alignment: Alignment.bottomRight,
-            child: IconButton(
-              tooltip: '$errorMessage\nاضغط لإعادة المحاولة',
-              onPressed: _retry,
-              icon: const Icon(Icons.refresh, size: 18),
-              style: IconButton.styleFrom(
-                backgroundColor: Colors.white.withValues(alpha: .82),
-                foregroundColor: Colors.red.shade700,
-                minimumSize: const Size(32, 32),
-                padding: const EdgeInsets.all(5),
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final compact = constraints.hasBoundedHeight &&
-            constraints.maxHeight < 120;
-        return Tooltip(
-          message: '$errorMessage\nاضغط لإعادة المحاولة',
-          child: InkWell(
-            onTap: _retry,
-            child: Center(
-              child: compact
-                  ? Icon(Icons.refresh, color: Colors.red.shade700)
-                  : Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.refresh, color: Colors.red.shade700),
-                          const SizedBox(height: 6),
-                          Text(
-                            errorMessage,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(color: Colors.red.shade700),
-                          ),
-                        ],
-                      ),
-                    ),
-            ),
-          ),
-        );
-      },
-    );
   }
 
   @override
   Widget build(BuildContext context) => SizedBox(
-        width: widget.width,
-        height: widget.height,
-        child: FutureBuilder<Uint8List>(
-          future: _bytes,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return _errorWidget(
+    width: widget.width, height: widget.height,
+    child: FutureBuilder<Uint8List>(
+      future: _bytes,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          final errorMessage = snapshot.error is ReportPhotoLoadException
+              ? (snapshot.error as ReportPhotoLoadException).message
+              : 'تعذر تحميل الصورة؛ تحقق من الاتصال وصلاحية المشروع ثم أعد فتح التقرير.';
+          return widget.errorBuilder?.call(
                 context,
                 snapshot.error!,
-                snapshot.stackTrace,
+                StackTrace.empty,
+              ) ??
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Tooltip(
+                        message: errorMessage,
+                        child: const Icon(Icons.broken_image_outlined),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        errorMessage,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Colors.red.shade700,
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
               );
-            }
-            if (!snapshot.hasData) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            return Image.memory(
-              snapshot.data!,
-              width: widget.width,
-              height: widget.height,
-              fit: widget.fit,
-              errorBuilder: (context, error, stackTrace) =>
-                  _errorWidget(context, error, stackTrace),
-            );
-          },
-        ),
-      );
+        }
+        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+        return Image.memory(snapshot.data!, width: widget.width,
+          height: widget.height, fit: widget.fit, errorBuilder: widget.errorBuilder);
+      },
+    ),
+  );
 }

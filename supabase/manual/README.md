@@ -1,6 +1,6 @@
 # Report photo permissions — optional direct-read ACL design
 
-The app reads private report photos through the deployed `report-photo-url` Edge Function. It uses the caller's Firebase ID token to ask Firestore Security Rules whether the caller may read the project and photo mapping, then proxies the authorized image bytes from private Storage. The legacy short-lived signed-URL response remains available to older app builds. The Supabase `service_role` key stays in the Edge Function environment. This flow does not require a public bucket or a broad Storage `SELECT` policy.
+The app now reads private report photos through the deployed `report-photo-url` Edge Function. It uses the caller's Firebase ID token to ask Firestore Security Rules whether the caller may read the project and the photo mapping, then returns a short-lived signed URL. The Supabase `service_role` key stays in the Edge Function environment. This flow does not require a public bucket or a broad Storage `SELECT` policy.
 
 `report_photo_read_acl.sql` remains a manual design template for a future direct-Storage-read ACL. It is **not** required by the app flow, is **not** deployed automatically, and must not be executed unchanged. Its empty ACL denies every read.
 
