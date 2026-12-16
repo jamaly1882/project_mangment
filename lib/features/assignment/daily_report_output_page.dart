@@ -1115,7 +1115,6 @@ class _TemplatePreview extends StatelessWidget {
           urls[index],
           projectId: data.projectId,
           fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined)),
         ),
       ),
     );

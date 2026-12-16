@@ -1206,12 +1206,12 @@ class _PreviewBody extends StatelessWidget {
                 BoxDecoration(border: Border.all(color: _grid, width: 0.55)),
             child: Column(children: [
               Expanded(
-                child: ReportPhoto(urls[i],
-                    projectId: draft.projectId,
-                    fit: BoxFit.cover,
-                    width: double.infinity,
-                    errorBuilder: (_, __, ___) => const Center(
-                        child: Icon(Icons.broken_image_outlined))),
+                child: ReportPhoto(
+                  urls[i],
+                  projectId: draft.projectId,
+                  fit: BoxFit.cover,
+                  width: double.infinity,
+                ),
               ),
               Container(
                 color: const Color(0xfff7f8fa),
