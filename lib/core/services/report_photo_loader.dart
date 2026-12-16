@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../config/supabase_config.dart';
@@ -14,19 +15,12 @@ String reportPhotoObjectUrl(String value) {
   final uri = Uri.tryParse(value.trim());
   final project = Uri.parse(SupabaseConfig.projectUrl).host.split('.').first;
   final parts = uri?.pathSegments ?? const <String>[];
-  if (uri == null ||
-      uri.scheme != 'https' ||
-      uri.host != 'supabase.com' ||
-      uri.port != 443 ||
-      uri.userInfo.isNotEmpty ||
-      parts.length != 7 ||
-      parts[0] != 'dashboard' ||
-      parts[1] != 'project' ||
-      parts[2] != project ||
-      parts[3] != 'storage' ||
-      parts[4] != 'files' ||
-      parts[5] != 'buckets' ||
-      parts[6] != SupabaseConfig.mediaBucket) {
+  if (uri == null || uri.scheme != 'https' || uri.host != 'supabase.com' ||
+      uri.port != 443 || uri.userInfo.isNotEmpty ||
+      parts.length != 7 || parts[0] != 'dashboard' ||
+      parts[1] != 'project' || parts[2] != project ||
+      parts[3] != 'storage' || parts[4] != 'files' ||
+      parts[5] != 'buckets' || parts[6] != SupabaseConfig.mediaBucket) {
     return value.trim();
   }
   final folder = uri.queryParameters['path'] ?? '';
@@ -34,24 +28,14 @@ String reportPhotoObjectUrl(String value) {
   final segments = <String>[...folder.split('/'), file];
   final root = SupabaseConfig.mediaRootFolder.split('/');
   if (segments.length <= root.length ||
-      !List.generate(root.length, (i) => segments[i] == root[i])
-          .every((value) => value) ||
-      segments.any((part) =>
-          part.isEmpty ||
-          part == '.' ||
-          part == '..' ||
-          part.contains('/') ||
-          part.contains('\\'))) {
+      !List.generate(root.length, (i) => segments[i] == root[i]).every((v) => v) ||
+      segments.any((part) => part.isEmpty || part == '.' || part == '..' ||
+          part.contains('/') || part.contains('\\'))) {
     return value.trim();
   }
   final origin = Uri.parse(SupabaseConfig.projectUrl);
   return origin.replace(pathSegments: <String>[
-    'storage',
-    'v1',
-    'object',
-    'public',
-    SupabaseConfig.mediaBucket,
-    ...segments,
+    'storage', 'v1', 'object', 'public', SupabaseConfig.mediaBucket, ...segments,
   ]).toString();
 }
 
@@ -126,31 +110,51 @@ String _reportPhotoFunctionErrorCode(String body) {
   return 'invalid_response';
 }
 
-/// Loads a report image without exposing the private Storage bucket.
-///
-/// Objects in the report bucket are proxied by the authorization Edge Function
-/// after it checks the Firebase user and project. This avoids a second browser
-/// request to a signed Storage URL, which was the point at which report images
-/// could disappear on web because of Storage/CORS or an expired URL. An older
-/// deployed function may still answer with JSON containing `signedUrl`; that
-/// response remains supported during rolling deployments.
 Future<Uint8List> loadReportPhoto(String url, {String? projectId}) async {
   final resolvedUrl = reportPhotoObjectUrl(url);
   final object = reportStorageObject(resolvedUrl);
   if (object != null) {
     final project = (projectId ?? '').trim();
 
+    // The report-photo bucket is private. Never fall back to its public URL:
+    // that only produces a misleading 400 and bypasses the signed-URL flow.
     if (object.bucket == SupabaseConfig.mediaBucket) {
       if (project.isEmpty) {
         throw const ReportPhotoLoadException(
-          'معرّف المشروع مفقود، ولا يمكن تحميل الصورة الآمنة.',
+          'معرّف المشروع مفقود، ولا يمكن طلب رابط آمن للصورة.',
         );
       }
-      return _downloadPrivateReportPhoto(
-        url: resolvedUrl,
-        object: object,
-        projectId: project,
-      );
+
+      final Uri signedUrl;
+      try {
+        signedUrl = await _signedReportPhotoUrl(
+          url: resolvedUrl,
+          object: object,
+          projectId: project,
+        );
+      } on ReportPhotoLoadException {
+        rethrow;
+      } catch (_) {
+        throw const ReportPhotoLoadException(
+          'تعذّر الاتصال بخدمة إنشاء الرابط الآمن للصورة.',
+        );
+      }
+      try {
+        return await _downloadImage(signedUrl);
+      } catch (_) {
+        final user = FirebaseAuth.instance.currentUser;
+        if (user != null) {
+          _signedUrlCache.remove(_signedUrlCacheKey(
+            userId: user.uid,
+            projectId: project,
+            bucket: object.bucket,
+            path: object.path,
+          ));
+        }
+        throw const ReportPhotoLoadException(
+          'تعذّر تنزيل الصورة من الرابط الموقّت. تحقّق من طلب object/sign في Network.',
+        );
+      }
     }
 
     // Preserve the legacy behavior for non-report buckets that may be public
@@ -183,116 +187,6 @@ Future<Uint8List> loadReportPhoto(String url, {String? projectId}) async {
     throw const ReportPhotoLoadException('رابط الصورة غير صالح.');
   }
   return _downloadImage(uri);
-}
-
-Future<Uint8List> _downloadPrivateReportPhoto({
-  required String url,
-  required ({String bucket, String path}) object,
-  required String projectId,
-}) async {
-  final user = FirebaseAuth.instance.currentUser;
-  if (user == null) {
-    throw const ReportPhotoLoadException(
-      'يجب تسجيل الدخول لتحميل صور التقرير.',
-    );
-  }
-
-  var response = await _requestPrivateReportPhoto(
-    user: user,
-    url: url,
-    projectId: projectId,
-  );
-
-  // A browser tab can stay open past the Firebase token lifetime. Refresh once
-  // on an authentication failure rather than leaving every image broken.
-  if (response.statusCode == 401 &&
-      FirebaseAuth.instance.currentUser?.uid == user.uid) {
-    response = await _requestPrivateReportPhoto(
-      user: user,
-      url: url,
-      projectId: projectId,
-      forceRefresh: true,
-    );
-  }
-
-  if (FirebaseAuth.instance.currentUser?.uid != user.uid) {
-    throw const ReportPhotoLoadException(
-      'تغيّر الحساب أثناء تحميل صورة التقرير.',
-    );
-  }
-  if (response.statusCode != 200) {
-    final errorCode = _reportPhotoFunctionErrorCode(response.body);
-    throw ReportPhotoLoadException(
-      'تعذر تحميل الصورة الآمنة: HTTP ${response.statusCode} ($errorCode).',
-    );
-  }
-
-  final contentType = response.headers['content-type']?.toLowerCase() ?? '';
-  if (contentType.contains('application/json')) {
-    // Backward compatibility with the previous function version, which only
-    // returned a signed URL even when the client requested image bytes.
-    final signedUrl = _validatedSignedUrl(response.body, object: object);
-    try {
-      return await _downloadImage(signedUrl);
-    } catch (_) {
-      throw const ReportPhotoLoadException(
-        'تعذّر تنزيل الصورة من الرابط الموقّت.',
-      );
-    }
-  }
-
-  if (!contentType.startsWith('image/')) {
-    throw const ReportPhotoLoadException(
-      'استجابة خدمة الصورة ليست ملف صورة.',
-    );
-  }
-  final bytes = response.bodyBytes;
-  if (bytes.isEmpty) {
-    throw const ReportPhotoLoadException('ملف الصورة فارغ.');
-  }
-  if (bytes.length > SupabaseConfig.maxUploadBytes) {
-    throw const ReportPhotoLoadException('حجم الصورة يتجاوز الحد المسموح.');
-  }
-  return bytes;
-}
-
-Future<http.Response> _requestPrivateReportPhoto({
-  required User user,
-  required String url,
-  required String projectId,
-  bool forceRefresh = false,
-}) async {
-  final token = await user.getIdToken(forceRefresh);
-  if (token == null || token.isEmpty) {
-    throw const ReportPhotoLoadException(
-      'تعذّر التحقق من حساب المستخدم لتحميل الصورة.',
-    );
-  }
-
-  final endpoint = Uri.parse(SupabaseConfig.projectUrl)
-      .resolve('/functions/v1/report-photo-url');
-  try {
-    return await http
-        .post(
-          endpoint,
-          headers: <String, String>{
-            'Authorization': 'Bearer $token',
-            'apikey': SupabaseConfig.publishableKey,
-            'Content-Type': 'application/json',
-            'Accept': 'image/*, application/json',
-          },
-          body: jsonEncode(<String, String>{
-            'photoUrl': url,
-            'projectId': projectId,
-            'responseMode': 'bytes',
-          }),
-        )
-        .timeout(const Duration(seconds: 45));
-  } catch (_) {
-    throw const ReportPhotoLoadException(
-      'تعذّر الاتصال بخدمة تحميل الصورة الآمنة.',
-    );
-  }
 }
 
 Future<Uri> _signedReportPhotoUrl({
@@ -354,39 +248,23 @@ Future<Uri> _signedReportPhotoUrl({
       'طلب الرابط الموقّت فشل: HTTP ${response.statusCode} ($errorCode).',
     );
   }
-  final resolved = _validatedSignedUrl(response.body, object: object);
-
-  if (_signedUrlCache.length >= 200) {
-    _signedUrlCache.remove(_signedUrlCache.keys.first);
-  }
-  _signedUrlCache[cacheKey] = _CachedSignedUrl(
-    resolved.toString(),
-    now.add(const Duration(minutes: 10)),
-  );
-  return resolved;
-}
-
-Uri _validatedSignedUrl(
-  String responseBody, {
-  required ({String bucket, String path}) object,
-}) {
   dynamic decodedResponse;
   try {
-    decodedResponse = jsonDecode(responseBody);
+    decodedResponse = jsonDecode(response.body);
   } catch (_) {
     throw const ReportPhotoLoadException(
-      'استجابة خدمة الصورة غير صالحة.',
+      'استجابة دالة رابط الصورة غير صالحة.',
     );
   }
   if (decodedResponse is! Map) {
     throw const ReportPhotoLoadException(
-      'استجابة خدمة الصورة غير صالحة.',
+      'استجابة دالة رابط الصورة غير صالحة.',
     );
   }
   final signed = (decodedResponse['signedUrl'] ?? '').toString().trim();
   if (signed.isEmpty) {
     throw const ReportPhotoLoadException(
-      'لم تُرجع الخدمة صورة أو رابطاً مؤقتاً.',
+      'لم تُرجع الدالة رابط الصورة المؤقت.',
     );
   }
   final parsed = Uri.tryParse(signed);
@@ -412,17 +290,21 @@ Uri _validatedSignedUrl(
       'رابط الصورة المؤقت لا يطابق الملف المطلوب.',
     );
   }
+
+  if (_signedUrlCache.length >= 200) {
+    _signedUrlCache.remove(_signedUrlCache.keys.first);
+  }
+  _signedUrlCache[cacheKey] = _CachedSignedUrl(
+    resolved.toString(),
+    now.add(const Duration(minutes: 10)),
+  );
   return resolved;
 }
 
 Future<Uint8List> _downloadImage(Uri uri) async {
-  final response = await http.get(uri).timeout(const Duration(seconds: 30));
-  if (response.statusCode < 200 || response.statusCode >= 300) {
-    throw StateError('تنزيل الصورة فشل: HTTP ${response.statusCode}');
-  }
-  if (response.bodyBytes.isEmpty) throw StateError('ملف الصورة فارغ');
-  if (response.bodyBytes.length > SupabaseConfig.maxUploadBytes) {
-    throw StateError('حجم الصورة يتجاوز الحد المسموح');
-  }
-  return response.bodyBytes;
+  final data = await NetworkAssetBundle(uri)
+      .load(uri.toString())
+      .timeout(const Duration(seconds: 30));
+  if (data.lengthInBytes == 0) throw StateError('ملف الصورة فارغ');
+  return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
 }

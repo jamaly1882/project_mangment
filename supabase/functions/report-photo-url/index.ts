@@ -5,7 +5,6 @@ const FIRESTORE_DOCUMENTS_URL =
   `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents`;
 const SIGNED_URL_SECONDS = 15 * 60;
 const MAX_QUERY_DOCUMENTS = 1000;
-const MAX_PHOTO_BYTES = 20 * 1024 * 1024;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -87,13 +86,12 @@ function hexProjectId(projectId: string): string {
     .join("");
 }
 
-// New uploads encode the exact project ID as hex; the first app version used
-// the exact plain Firestore ID. Both markers are unambiguous because they end
-// at an underscore. The caller must still pass canReadProject first.
+// New report/gallery uploads encode the exact project ID in the filename.
+// This authorizes an unsaved photo preview only after Firestore confirms the
+// caller can read that project. Older photos are checked against Firestore.
 function isTaggedForProject(path: string, projectId: string): boolean {
   const fileName = path.split("/").at(-1) ?? "";
-  return fileName.startsWith(`project_photo_p${hexProjectId(projectId)}_`) ||
-    fileName.startsWith(`project_photo_${projectId}_`);
+  return fileName.startsWith(`project_photo_p${hexProjectId(projectId)}_`);
 }
 
 function fieldString(fields: Record<string, unknown>, name: string): string {
@@ -295,53 +293,6 @@ function absoluteSignedUrl(rawUrl: string, supabaseUrl: string): URL | null {
   }
 }
 
-type StoragePhoto = { bytes: Uint8Array; contentType: string };
-
-/// Reads an authorized private object inside the function. Returning the image
-/// bytes from the same CORS-enabled endpoint avoids a second browser request to
-/// a signed Storage URL, which is less reliable on Flutter Web.
-async function downloadStoragePhoto(
-  supabaseUrl: string,
-  serviceRoleKey: string,
-  object: StorageObject,
-): Promise<StoragePhoto | null> {
-  const origin = new URL(supabaseUrl).origin;
-  const endpoint = new URL(
-    `/storage/v1/object/${encodeURIComponent(object.bucket)}/${encodeStoragePath(object.path)}`,
-    origin,
-  );
-  const response = await fetch(endpoint, {
-    headers: {
-      apikey: serviceRoleKey,
-      Authorization: `Bearer ${serviceRoleKey}`,
-    },
-  });
-
-  if (!response.ok) {
-    const detail = (await response.text()).slice(0, 500);
-    console.error("report-photo-url: storage download failed", response.status, detail);
-    return null;
-  }
-
-  const declaredLength = Number(response.headers.get("content-length") ?? "0");
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_PHOTO_BYTES) {
-    await response.body?.cancel();
-    return null;
-  }
-  const contentType = (response.headers.get("content-type") ?? "")
-    .split(";", 1)[0]
-    .trim()
-    .toLowerCase();
-  if (!contentType.startsWith("image/")) {
-    await response.body?.cancel();
-    return null;
-  }
-
-  const buffer = await response.arrayBuffer();
-  if (buffer.byteLength === 0 || buffer.byteLength > MAX_PHOTO_BYTES) return null;
-  return { bytes: new Uint8Array(buffer), contentType };
-}
-
 async function createSignedStorageUrl(
   supabaseUrl: string,
   serviceRoleKey: string,
@@ -426,7 +377,6 @@ Deno.serve(async (request: Request): Promise<Response> => {
   const input = body as Record<string, unknown>;
   const projectId = typeof input.projectId === "string" ? input.projectId.trim() : "";
   const photoUrl = typeof input.photoUrl === "string" ? input.photoUrl.trim() : "";
-  const responseMode = input.responseMode === "bytes" ? "bytes" : "signedUrl";
   if (!projectId || projectId.includes("/") || projectId.length > 512 || !photoUrl) {
     return jsonResponse({ error: "invalid_request" }, 400);
   }
@@ -455,27 +405,6 @@ Deno.serve(async (request: Request): Promise<Response> => {
       return jsonResponse({ error: "photo_not_found" }, 404);
     }
 
-    if (responseMode === "bytes") {
-      const photo = await downloadStoragePhoto(
-        supabaseUrl,
-        serviceRoleKey,
-        object,
-      );
-      if (!photo) {
-        return jsonResponse({ error: "photo_unavailable" }, 502);
-      }
-      return new Response(photo.bytes, {
-        status: 200,
-        headers: {
-          ...corsHeaders,
-          "Content-Type": photo.contentType,
-          "Content-Length": String(photo.bytes.byteLength),
-          "X-Content-Type-Options": "nosniff",
-        },
-      });
-    }
-
-    // Keep the signed-URL response for already deployed app versions.
     const signedUrl = await createSignedStorageUrl(
       supabaseUrl,
       serviceRoleKey,
