@@ -135,6 +135,68 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('filter selects stack instead of overlapping on phones',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AppPage(
+            padding: EdgeInsets.zero,
+            child: AppResponsiveGrid(
+              minItemWidth: 280,
+              spacing: 10,
+              children: <Widget>[
+                AppDropdown<String>(
+                  label: 'المشروع',
+                  value: 'p',
+                  isExpanded: true,
+                  items: const <DropdownMenuItem<String>>[
+                    DropdownMenuItem<String>(
+                      value: 'p',
+                      child: Text(
+                        'مشروع طريق المحافظة الدائري — المرحلة الثانية',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                  onChanged: (_) {},
+                ),
+                AppDropdown<String>(
+                  label: 'الحالة',
+                  value: 's',
+                  isExpanded: true,
+                  items: const <DropdownMenuItem<String>>[
+                    DropdownMenuItem<String>(
+                      value: 's',
+                      child: Text(
+                        'بانتظار قرار المشرف الرئيسي',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                  onChanged: (_) {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // حقل الحالة يقع أسفل حقل المشروع بدل أن يدخل فيه على الشاشات الضيقة.
+    expect(
+      tester.getTopLeft(find.text('الحالة')).dy,
+      greaterThan(tester.getBottomLeft(find.text('المشروع')).dy),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('responsive grid lets content define each row height',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 800));

@@ -1490,6 +1490,13 @@ class AppDropdown<T> extends StatelessWidget {
   final String? hint;
   final bool enabled;
 
+  /// يملأ عرض الحقل المتاح بدل أن يأخذ عرض أطول عنصر.
+  ///
+  /// يُفعَّل في الصفوف التي يقع فيها أكثر من حقل: بدونه يخرج النص الطويل (اسم
+  /// مشروع أو حالة) عن حدود الحقل ويرتسم فوق الحقل المجاور في الشاشات الضيقة،
+  /// فتبدو الحقول متراكبة.
+  final bool isExpanded;
+
   const AppDropdown({
     super.key,
     required this.label,
@@ -1500,6 +1507,7 @@ class AppDropdown<T> extends StatelessWidget {
     this.validator,
     this.hint,
     this.enabled = true,
+    this.isExpanded = false,
   });
 
   @override
@@ -1509,6 +1517,7 @@ class AppDropdown<T> extends StatelessWidget {
       child: DropdownButtonFormField<T>(
         initialValue: value,
         items: items,
+        isExpanded: isExpanded,
         onChanged:
             enabled ? onChanged : null,
         validator: validator,
