@@ -177,6 +177,66 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
     );
   }
 
+  /// بطاقة «تعديل وتحديث أسعار التكاليف»: مدخل واضح للتحديث الجماعي من جدول
+  /// واحد لكل بنود المشروع (الأقسام الستة: مواد، مواد غير أولية، معدات،
+  /// عمالة، سائقون ومشرفون، مصروفات أخرى).
+  Widget _buildPriceUpdateCard(List<String> projectIds) {
+    return AppCard(
+      padding: EdgeInsets.zero,
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ProjectPricesPage(
+            projectIds: projectIds,
+            access: _access,
+          ),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: AppColors.info.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(
+                Icons.price_change_outlined,
+                color: AppColors.info,
+              ),
+            ),
+            AppSpacing.horizontalMd,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'تعديل وتحديث أسعار التكاليف',
+                    style: AppTextStyles.cardTitle,
+                  ),
+                  AppSpacing.verticalXs,
+                  const Text(
+                    'الصق جدول الأسعار مرة واحدة ليُحدَّث كل بند في المشروع '
+                    'في أقسامه الستة، أو عدّل أسعار بند واحد على حدة.',
+                    style: AppTextStyles.bodySecondary,
+                  ),
+                ],
+              ),
+            ),
+            const Icon(
+              Icons.arrow_forward_ios,
+              size: 16,
+              color: AppColors.textSecondary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_access.isResolved) {
@@ -232,6 +292,10 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
 
                     // إدخال ومتابعة البنود من صلاحية مدير التكلفة والإنتاج.
                     _buildItemsManagementCard(),
+                    AppSpacing.verticalSm,
+
+                    // الزر المطلوب: تعديل/تحديث أسعار التكاليف بجدول واحد.
+                    _buildPriceUpdateCard(projectIds),
                     AppSpacing.verticalMd,
                     AppTextField(
                       controller: _searchController,
@@ -259,20 +323,6 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                             context,
                             MaterialPageRoute(
                               builder: (_) => ItemPricesPage(
-                                projectIds: projectIds,
-                                access: _access,
-                              ),
-                            ),
-                          ),
-                        ),
-                        AppOutlinedButton(
-                          label: 'استيراد جدول الأسعار على مستوى المشروع',
-                          icon: Icons.table_chart_outlined,
-                          expanded: true,
-                          onPressed: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => ProjectPricesPage(
                                 projectIds: projectIds,
                                 access: _access,
                               ),
