@@ -237,6 +237,66 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
     );
   }
 
+  /// بطاقة «إدخال تكاليف جديدة»: تفتح بنود المشاريع لاختيار بند وإضافة أسطر
+  /// تكاليف جديدة بأسعارها في أي من الأقسام الستة.
+  Widget _buildNewCostsCard(List<String> projectIds) {
+    return AppCard(
+      padding: EdgeInsets.zero,
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ItemPricesPage(
+            projectIds: projectIds,
+            access: _access,
+          ),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(
+                Icons.playlist_add_outlined,
+                color: AppColors.primary,
+              ),
+            ),
+            AppSpacing.horizontalMd,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'إدخال تكاليف جديدة',
+                    style: AppTextStyles.cardTitle,
+                  ),
+                  AppSpacing.verticalXs,
+                  const Text(
+                    'اختر البند أو ابحث باسمه، ثم أضف أسطر تكاليف جديدة '
+                    '(مواد، مواد غير أولية، معدات، عمالة، سائقون ومشرفون، '
+                    'مصروفات أخرى) وحدّد سعر كل سطر.',
+                    style: AppTextStyles.bodySecondary,
+                  ),
+                ],
+              ),
+            ),
+            const Icon(
+              Icons.arrow_forward_ios,
+              size: 16,
+              color: AppColors.textSecondary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_access.isResolved) {
@@ -294,8 +354,12 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                     _buildItemsManagementCard(),
                     AppSpacing.verticalSm,
 
-                    // الزر المطلوب: تعديل/تحديث أسعار التكاليف بجدول واحد.
+                    // تعديل/تحديث أسعار التكاليف بجدول واحد لكل بنود المشروع.
                     _buildPriceUpdateCard(projectIds),
+                    AppSpacing.verticalSm,
+
+                    // إدخال أسطر تكاليف جديدة بأسعارها في بند محدد.
+                    _buildNewCostsCard(projectIds),
                     AppSpacing.verticalMd,
                     AppTextField(
                       controller: _searchController,
@@ -308,27 +372,13 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                     ),
                     AppSectionTitle(
                       title: 'إعدادات وموازنات المشاريع',
-                      subtitle: 'أسعار البنود والتكاليف المحملة والضرائب',
+                      subtitle: 'التكاليف المحملة والموازنة التخطيطية والضرائب',
                       icon: Icons.tune_outlined,
                     ),
                     AppResponsiveGrid(
                       minItemWidth: 320,
                       spacing: 12,
                       children: <Widget>[
-                        AppOutlinedButton(
-                          label: 'أسعار التكاليف (الأقسام الستة على البنود)',
-                          icon: Icons.price_change_outlined,
-                          expanded: true,
-                          onPressed: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => ItemPricesPage(
-                                projectIds: projectIds,
-                                access: _access,
-                              ),
-                            ),
-                          ),
-                        ),
                         AppOutlinedButton(
                           label: 'تكاليف محملة على المشروع',
                           icon: Icons.account_balance_wallet_outlined,
