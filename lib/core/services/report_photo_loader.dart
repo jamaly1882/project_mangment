@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../config/supabase_config.dart';
@@ -141,7 +140,7 @@ Future<Uint8List> loadReportPhoto(String url, {String? projectId}) async {
       }
       try {
         return await _downloadImage(signedUrl);
-      } catch (_) {
+      } catch (error) {
         final user = FirebaseAuth.instance.currentUser;
         if (user != null) {
           _signedUrlCache.remove(_signedUrlCacheKey(
@@ -151,8 +150,11 @@ Future<Uint8List> loadReportPhoto(String url, {String? projectId}) async {
             path: object.path,
           ));
         }
-        throw const ReportPhotoLoadException(
-          'تعذّر تنزيل الصورة من الرابط الموقّت. تحقّق من طلب object/sign في Network.',
+        final detail = error is ReportPhotoLoadException
+            ? ' (${error.message})'
+            : '';
+        throw ReportPhotoLoadException(
+          'تعذّر تنزيل الصورة من الرابط الموقّت.$detail',
         );
       }
     }
@@ -301,10 +303,24 @@ Future<Uri> _signedReportPhotoUrl({
   return resolved;
 }
 
+/// تنزيل بايتات الصورة عبر `package:http`.
+///
+/// كان التنزيل يعتمد على `NetworkAssetBundle` المبني على `HttpClient` من
+/// `dart:io`، وهو غير مدعوم على Web فيتعطل بخطأ
+/// `Unsupported operation: Platform._version`، فلا تظهر أي صورة تقرير في نسخة
+/// الويب. أما `package:http` فيستعمل `BrowserClient` على الويب و`IOClient` على
+/// الجوال، فتعمل المسارات كلها بالسلوك نفسه.
 Future<Uint8List> _downloadImage(Uri uri) async {
-  final data = await NetworkAssetBundle(uri)
-      .load(uri.toString())
-      .timeout(const Duration(seconds: 30));
-  if (data.lengthInBytes == 0) throw StateError('ملف الصورة فارغ');
-  return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  final response =
+      await http.get(uri).timeout(const Duration(seconds: 30));
+  if (response.statusCode < 200 || response.statusCode >= 300) {
+    throw ReportPhotoLoadException(
+      'تعذّر تنزيل الصورة (HTTP ${response.statusCode}).',
+    );
+  }
+  final bytes = response.bodyBytes;
+  if (bytes.isEmpty) {
+    throw const ReportPhotoLoadException('ملف الصورة فارغ.');
+  }
+  return bytes;
 }

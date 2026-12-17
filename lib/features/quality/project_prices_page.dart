@@ -233,11 +233,13 @@ class _ProjectPricesPageState extends State<ProjectPricesPage> {
       context: context,
       builder: (_) => PriceImportDialog(
         controller: _tableController,
-        title: 'استيراد أسعار المشروع',
+        title: 'تحديث أسعار المشروع من جدول',
         subtitle:
             'الصق جدول التحليل. تُوزَّع الأسعار على بنود المشروع كلها '
             'بحسب اسم كل سطر: المهنة ← العمالة، المعدة ← المعدات، '
-            'ديزل/بترول/غاز/قاز/زيت ← المحروقات، وبقية المواد ← المواد.',
+            'ديزل/بترول/غاز/قاز/زيت ← المحروقات، وبقية المواد ← المواد، '
+            'وكل سطر يُصنَّف في أحد الأقسام الستة ويمكن تعديل قسمه قبل '
+            'التطبيق.',
       ),
     );
 
@@ -247,7 +249,7 @@ class _ProjectPricesPageState extends State<ProjectPricesPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('تأكيد استيراد الأسعار'),
+        title: const Text('تأكيد تحديث الأسعار'),
         content: SizedBox(
           width: 480,
           child: SingleChildScrollView(
@@ -367,7 +369,7 @@ class _ProjectPricesPageState extends State<ProjectPricesPage> {
   @override
   Widget build(BuildContext context) {
     return AppScaffold(
-      title: 'أسعار التكاليف — مستوى المشروع',
+      title: 'تعديل وتحديث أسعار التكاليف',
       showBackButton: true,
       child: AppPage(
         scrollable: false,
@@ -375,12 +377,13 @@ class _ProjectPricesPageState extends State<ProjectPricesPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const AppPageHeader(
-              title: 'استيراد جدول الأسعار',
+              title: 'تعديل وتحديث أسعار التكاليف',
               subtitle:
-                  'اختر المشروع ثم البند، والصق جدول التحليل فتُضاف أسطره '
-                  'إلى تكاليف العمالة والمعدات والمحروقات والمواد. '
-                  'ولكل المشروع استخدم زر «تطبيق على كل بنود المشروع».',
-              icon: Icons.table_chart_outlined,
+                  'حدّد المشروع ثم اضغط «تحديث الأسعار من جدول تلصقه» لتحديث '
+                  'الأقسام الستة (المواد، المواد غير الأولية، المعدات، العمالة، '
+                  'السائقون والمشرفون، المصروفات الأخرى) في كل بنود المشروع '
+                  'دفعة واحدة، أو «تعديل أسعار البنود» لتعديل بند بند.',
+              icon: Icons.price_change_outlined,
             ),
             AppSpacing.verticalMd,
             AppTextField(
@@ -452,105 +455,121 @@ class _ProjectPricesPageState extends State<ProjectPricesPage> {
                       final name = _text(data['name'], fallback: 'مشروع');
                       final code = _text(data['code']);
 
+                      final Future<bool> sanaaProject =
+                          _isSanaaProjectData(data);
+                      final bool busy =
+                          _applying || _importingProjectId != null;
+
                       return AppCard(
-                        onTap: _applying
-                            ? null
-                            : () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => ProjectItemsPricesPage(
-                                      projectId: doc.id,
-                                      projectName: name,
-                                    ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            Row(
+                              children: <Widget>[
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.qualityCostManager
+                                        .withValues(alpha: 0.10),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: const Icon(
+                                    Icons.table_chart_outlined,
+                                    color: AppColors.qualityCostManager,
                                   ),
                                 ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                color: AppColors.qualityCostManager
-                                    .withValues(alpha: 0.10),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: const Icon(
-                                Icons.table_chart_outlined,
-                                color: AppColors.qualityCostManager,
-                              ),
-                            ),
-                            AppSpacing.horizontalMd,
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    code.isEmpty ? name : '$name — $code',
-                                    style: AppTextStyles.cardTitle,
-                                    overflow: TextOverflow.ellipsis,
+                                AppSpacing.horizontalMd,
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      Text(
+                                        code.isEmpty
+                                            ? name
+                                            : '$name — $code',
+                                        style: AppTextStyles.cardTitle,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      AppSpacing.verticalXs,
+                                      const Text(
+                                        'حدّث أسعار الأقسام الستة لكل بنود '
+                                        'المشروع من جدول واحد، أو افتح البنود '
+                                        'لتعديل أسعار بند بند.',
+                                        style: AppTextStyles.bodySecondary,
+                                      ),
+                                    ],
                                   ),
-                                  AppSpacing.verticalXs,
-                                  FutureBuilder<bool>(
-                                    future: _isSanaaProjectData(data),
-                                    builder: (context, scopeSnapshot) => Text(
-                                      scopeSnapshot.data == true
-                                          ? 'اضغط لاختيار بند، أو ⬇ لاستيراد '
-                                              'التكاليف المرجعية لصنعاء'
-                                          : scopeSnapshot.connectionState ==
-                                                  ConnectionState.waiting
-                                              ? 'جاري التحقق من محافظة المشروع...'
-                                              : 'اضغط لاختيار بند وإدخال تكاليف '
-                                                  'المحافظة الخاصة',
-                                      style: AppTextStyles.bodySecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            FutureBuilder<bool>(
-                              future: _isSanaaProjectData(data),
-                              builder: (context, scopeSnapshot) {
-                                if (_importingProjectId == doc.id) {
-                                  return const SizedBox(
+                                ),
+                                if (_importingProjectId == doc.id)
+                                  const SizedBox(
                                     width: 20,
                                     height: 20,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
                                     ),
-                                  );
-                                }
-                                if (scopeSnapshot.data != true) {
-                                  return const SizedBox.shrink();
-                                }
-                                return IconButton(
-                                  tooltip: 'استيراد التكاليف المرجعية لصنعاء '
-                                      'لكل بنود المشروع',
-                                  onPressed: _applying
-                                      ? null
-                                      : () => _importAnalysisForProject(
-                                            data,
-                                            doc.id,
-                                          ),
-                                  icon: const Icon(
-                                    Icons.download_for_offline_outlined,
-                                    color: AppColors.qualityCostManager,
                                   ),
-                                );
-                              },
+                              ],
                             ),
-                            IconButton(
-                              tooltip: 'لصق جدول مختلف لكل بنود المشروع',
-                              onPressed: _applying
-                                  ? null
-                                  : () => _importFor(data, doc.id),
-                              icon: const Icon(
-                                Icons.playlist_add_check_outlined,
-                                color: AppColors.qualityCostManager,
-                              ),
-                            ),
-                            const Icon(
-                              Icons.chevron_left,
-                              color: AppColors.textSecondary,
+                            AppSpacing.verticalSm,
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: <Widget>[
+                                OutlinedButton.icon(
+                                  onPressed: busy
+                                      ? null
+                                      : () => _importFor(data, doc.id),
+                                  icon: const Icon(
+                                    Icons.find_in_page_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text(
+                                    'تحديث الأسعار من جدول تلصقه',
+                                  ),
+                                ),
+                                FutureBuilder<bool>(
+                                  future: sanaaProject,
+                                  builder: (context, scopeSnapshot) {
+                                    if (scopeSnapshot.data != true) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return OutlinedButton.icon(
+                                      onPressed: busy
+                                          ? null
+                                          : () => _importAnalysisForProject(
+                                                data,
+                                                doc.id,
+                                              ),
+                                      icon: const Icon(
+                                        Icons.download_for_offline_outlined,
+                                        size: 18,
+                                      ),
+                                      label: const Text(
+                                        'استيراد أسعار التحليل المرجعي',
+                                      ),
+                                    );
+                                  },
+                                ),
+                                TextButton.icon(
+                                  onPressed: busy
+                                      ? null
+                                      : () => Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) =>
+                                                  ProjectItemsPricesPage(
+                                                projectId: doc.id,
+                                                projectName: name,
+                                              ),
+                                            ),
+                                          ),
+                                  icon: const Icon(Icons.list_alt, size: 18),
+                                  label: const Text('تعديل أسعار البنود'),
+                                ),
+                              ],
                             ),
                           ],
                         ),

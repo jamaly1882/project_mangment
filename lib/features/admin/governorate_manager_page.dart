@@ -12,6 +12,7 @@ import 'department_users_page.dart';
 import 'issues_page.dart';
 import 'need_requests_page.dart';
 import 'projects_page.dart';
+import '../assignment/project_site_photos_page.dart';
 
 // =============================================================
 // لوحة المشرف الرئيسي للمحافظة
@@ -226,6 +227,16 @@ class _GovernorateManagerPageState extends State<GovernorateManagerPage> {
                               ? _scope.governorateName
                               : _scope.label,
                         ),
+                      ),
+                    ),
+                    _tile(
+                      icon: Icons.photo_library_outlined,
+                      title: 'صور المشاريع',
+                      subtitle:
+                          'صور مواقع محافظتك وصور تقاريرها اليومية داخل التطبيق',
+                      color: AppColors.success,
+                      onTap: () => _push(
+                        const ProjectSitePhotosPage(canUpload: false),
                       ),
                     ),
                   ],

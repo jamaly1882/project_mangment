@@ -121,6 +121,7 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
                   AppDropdown<String>(
                     label: 'المشروع *',
                     value: selectedProjectId,
+                    isExpanded: true,
                     items: [
                       for (final doc in projects)
                         DropdownMenuItem<String>(
@@ -129,6 +130,8 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
                             _text(doc.data()['code']).isNotEmpty
                                 ? '${_text(doc.data()['code'])} — ${_text(doc.data()['name'])}'
                                 : _text(doc.data()['name'], fallback: 'مشروع'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                     ],
@@ -140,6 +143,7 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
                   AppDropdown<String>(
                     label: 'التصنيف',
                     value: categoryKey,
+                    isExpanded: true,
                     items: [
                       for (final c in ProjectCosts.categories)
                         DropdownMenuItem<String>(
@@ -395,50 +399,57 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
                   icon: Icons.assignment_turned_in_outlined,
                 ),
                 AppSpacing.verticalMd,
-                Row(
-                  children: [
-                    Expanded(
-                      child: AppDropdown<String>(
-                        label: 'المشروع',
-                        value: _projectFilter,
-                        items: [
-                          const DropdownMenuItem<String>(
-                            value: 'all',
-                            child: Text('كل المشاريع'),
-                          ),
-                          for (final p in projects)
-                            DropdownMenuItem<String>(
-                              value: p.id,
-                              child: Text(
-                                _text(p.data()['name'], fallback: 'مشروع'),
-                              ),
+                // تصفية المشروع والحالة: عمودان على الشاشات الواسعة وعمود واحد
+                // على الهاتف، فلا يتراكب حقل «الحالة» مع حقل «المشروع».
+                AppResponsiveGrid(
+                  minItemWidth: 280,
+                  spacing: AppSpacing.sm,
+                  children: <Widget>[
+                    AppDropdown<String>(
+                      label: 'المشروع',
+                      value: _projectFilter,
+                      isExpanded: true,
+                      items: [
+                        const DropdownMenuItem<String>(
+                          value: 'all',
+                          child: Text('كل المشاريع'),
+                        ),
+                        for (final p in projects)
+                          DropdownMenuItem<String>(
+                            value: p.id,
+                            child: Text(
+                              _text(p.data()['name'], fallback: 'مشروع'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _projectFilter = v);
-                        },
-                      ),
+                          ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _projectFilter = v);
+                      },
                     ),
-                    AppSpacing.horizontalSm,
-                    Expanded(
-                      child: AppDropdown<String>(
-                        label: 'الحالة',
-                        value: _statusFilter,
-                        items: [
-                          const DropdownMenuItem<String>(
-                            value: 'all',
-                            child: Text('كل الحالات'),
-                          ),
-                          for (final e in _statusLabels.entries)
-                            DropdownMenuItem<String>(
-                              value: e.key,
-                              child: Text(e.value),
+                    AppDropdown<String>(
+                      label: 'الحالة',
+                      value: _statusFilter,
+                      isExpanded: true,
+                      items: [
+                        const DropdownMenuItem<String>(
+                          value: 'all',
+                          child: Text('كل الحالات'),
+                        ),
+                        for (final e in _statusLabels.entries)
+                          DropdownMenuItem<String>(
+                            value: e.key,
+                            child: Text(
+                              e.value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _statusFilter = v);
-                        },
-                      ),
+                          ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _statusFilter = v);
+                      },
                     ),
                   ],
                 ),
@@ -515,12 +526,19 @@ class _NeedRequestsPageState extends State<NeedRequestsPage> {
                                     Expanded(
                                       child: Text(
                                         _text(data['title'], fallback: 'طلب احتياج'),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
                                         style: AppTextStyles.cardTitle,
                                       ),
                                     ),
-                                    AppStatusBadge(
-                                      text: _statusLabels[status] ?? status,
-                                      color: _statusColor(status),
+                                    AppSpacing.horizontalSm,
+                                    // الشارة قابلة للتقلص: نص الحالة الطويل
+                                    // يلتف داخل حدوده ولا يزاحم عنوان الطلب.
+                                    Flexible(
+                                      child: AppStatusBadge(
+                                        text: _statusLabels[status] ?? status,
+                                        color: _statusColor(status),
+                                      ),
                                     ),
                                   ],
                                 ),

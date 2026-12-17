@@ -366,7 +366,8 @@ class _AdminPageState extends State<AdminPage> {
                 icon: Icons.photo_library_outlined,
                 title: 'صور المشاريع اليومية',
                 subtitle:
-                    'استعراض صور المواقع المرفوعة بتاريخ اليوم أو حسب التاريخ',
+                    'استعراض صور المواقع المرفوعة وصور التقارير اليومية '
+                    'بتاريخ اليوم أو حسب التاريخ',
                 onTap: () => _push(
                   const ProjectSitePhotosPage(canUpload: false),
                 ),

@@ -71,6 +71,91 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
   bool _sameDay(DateTime? a, DateTime b) =>
       a != null && a.year == b.year && a.month == b.month && a.day == b.day;
 
+  /// اشتراكان محفوظان حتى لا يُعاد الاشتراك في Firestore مع كل بناء.
+  Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>? _galleryStream;
+  Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>? _reportsStream;
+
+  /// مفتاح توحيد: نفس كائن Storage قد يُحفظ برابط عام أو برابط موقّع.
+  String _photoKey(String url) => url.split('?').first.trim();
+
+  /// مصدر الصورة كما يظهر في بطاقتها.
+  String _text(dynamic value, {String fallback = ''}) {
+    final text = value?.toString().trim() ?? '';
+    return text.isEmpty ? fallback : text;
+  }
+
+  bool _inScope(String projectId, Set<String> requested) {
+    if (_access.unrestricted) {
+      return requested.isEmpty || requested.contains(projectId);
+    }
+    return _access.allows(projectId) &&
+        (requested.isEmpty || requested.contains(projectId));
+  }
+
+  /// يدمج صور معرض الموقع (`daily_project_photos`) مع الصور المرفقة بالتقارير
+  /// اليومية (`daily_site_reports.photoUrls`) في قائمة واحدة بلا تكرار، حتى
+  /// تظهر كل الصور داخل التطبيق لا في التقرير وحده.
+  List<_GalleryPhoto> _mergePhotos({
+    required List<QueryDocumentSnapshot<Map<String, dynamic>>> galleryDocs,
+    required List<QueryDocumentSnapshot<Map<String, dynamic>>> reportDocs,
+  }) {
+    final Set<String> requested = widget.projectIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final Map<String, _GalleryPhoto> photos = <String, _GalleryPhoto>{};
+
+    for (final doc in galleryDocs) {
+      final data = doc.data();
+      final projectId = _text(data['projectId']);
+      if (!_inScope(projectId, requested)) continue;
+      final date = _toDate(data['reportDate']) ?? _toDate(data['createdAt']);
+      if (!_showAllDates && !_sameDay(date, _filterDate)) continue;
+      final url = _text(data['photoUrl']);
+      if (url.isEmpty) continue;
+      photos[_photoKey(url)] = _GalleryPhoto(
+        url: url,
+        projectId: projectId,
+        projectName: _text(data['projectName'], fallback: 'المشروع'),
+        date: date,
+        caption: _text(data['caption']),
+      );
+    }
+
+    for (final doc in reportDocs) {
+      final data = doc.data();
+      final projectId = _text(data['projectId']);
+      if (!_inScope(projectId, requested)) continue;
+      final date = _toDate(data['reportDate']);
+      if (!_showAllDates && !_sameDay(date, _filterDate)) continue;
+      final rawUrls = data['photoUrls'];
+      if (rawUrls is! List) continue;
+      final number = data['reportNumber'];
+      final source = number is num && number > 0
+          ? 'التقرير اليومي رقم ${number.round()}'
+          : 'التقرير اليومي';
+      for (final rawUrl in rawUrls) {
+        final url = _text(rawUrl);
+        if (url.isEmpty) continue;
+        final key = _photoKey(url);
+        if (photos.containsKey(key)) continue;
+        photos[key] = _GalleryPhoto(
+          url: url,
+          projectId: projectId,
+          projectName: _text(data['projectName'], fallback: 'المشروع'),
+          date: date,
+          caption: source,
+          fromReport: true,
+        );
+      }
+    }
+
+    final list = photos.values.toList(growable: false)
+      ..sort((a, b) => (b.date ?? DateTime(1970))
+          .compareTo(a.date ?? DateTime(1970)));
+    return list;
+  }
+
   String _dateText(DateTime date) =>
       '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')}';
 
@@ -107,10 +192,17 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
         ..sort((a, b) =>
             _projectName(a.data()).compareTo(_projectName(b.data())));
       if (!mounted) return;
+      final galleryStream =
+          access.recordsStream(_firestore.collection('daily_project_photos'));
+      final reportsStream =
+          access.recordsStream(_firestore.collection('daily_site_reports'));
+      if (!mounted) return;
       setState(() {
         _access = access;
         _projects = projects;
         _projectId = projects.isEmpty ? null : projects.first.id;
+        _galleryStream = galleryStream;
+        _reportsStream = reportsStream;
         _loadingProjects = false;
       });
     } catch (e) {
@@ -303,86 +395,272 @@ class _ProjectSitePhotosPageState extends State<ProjectSitePhotosPage> {
   }
 
   Widget _photosStream() {
+    final galleryStream = _galleryStream;
+    final reportsStream = _reportsStream;
+    if (galleryStream == null || reportsStream == null) {
+      if (_loadingProjects) return const Center(child: CircularProgressIndicator());
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'تعذر تحميل الصور؛ تحقق من نطاق المحافظة والمشاريع.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
     return StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
-      stream: _access.recordsStream(
-        _firestore.collection('daily_project_photos'),
-      ),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-        if (snapshot.hasError) return Center(child: Padding(padding: const EdgeInsets.all(20), child: Text('تعذر تحميل صور المشاريع:\n${snapshot.error}', textAlign: TextAlign.center)));
-        final Set<String> requested = widget.projectIds
-            .map((id) => id.trim())
-            .where((id) => id.isNotEmpty)
-            .toSet();
-        final photos = (snapshot.data ??
-                const <QueryDocumentSnapshot<Map<String, dynamic>>>[])
-            .where((doc) {
-              final data = doc.data();
-              final projectId = (data['projectId'] ?? '').toString().trim();
-              final date = _toDate(data['reportDate']);
-              final bool inScope = _access.unrestricted
-                  ? requested.isEmpty || requested.contains(projectId)
-                  : _access.allows(projectId) &&
-                      (requested.isEmpty || requested.contains(projectId));
-              return inScope &&
-                  (_showAllDates || _sameDay(date, _filterDate));
-            })
-            .toList()
-          ..sort((a, b) {
-            final da = _toDate(a.data()['createdAt']) ?? _toDate(a.data()['reportDate']) ?? DateTime(1970);
-            final db = _toDate(b.data()['createdAt']) ?? _toDate(b.data()['reportDate']) ?? DateTime(1970);
-            return db.compareTo(da);
-          });
-        if (photos.isEmpty) return const Center(child: Text('لا توجد صور مشاريع في هذا التاريخ.'));
-        return GridView.builder(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 360, mainAxisExtent: 250, crossAxisSpacing: 10, mainAxisSpacing: 10),
-          itemCount: photos.length,
-          itemBuilder: (context, index) {
-            final data = photos[index].data();
-            final date = _toDate(data['reportDate']);
-            return Card(
-              clipBehavior: Clip.antiAlias,
-              margin: EdgeInsets.zero,
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () => showDialog<void>(
-                      context: context,
-                      builder: (context) => Dialog(
-                        child: InteractiveViewer(
-                          child: ReportPhoto(
-                            (data['photoUrl'] ?? '').toString(),
-                            projectId: (data['projectId'] ?? _projectId ?? '').toString(),
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, __, ___) => const Padding(
-                              padding: EdgeInsets.all(32),
-                              child: Icon(Icons.broken_image_outlined, size: 48),
-                            ),
+      stream: reportsStream,
+      builder: (context, reportSnapshot) {
+        return StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+          stream: galleryStream,
+          builder: (context, gallerySnapshot) {
+            final bool waiting =
+                reportSnapshot.connectionState == ConnectionState.waiting ||
+                    gallerySnapshot.connectionState ==
+                        ConnectionState.waiting;
+            if (waiting) return const Center(child: CircularProgressIndicator());
+
+            final bool galleryFailed = gallerySnapshot.hasError;
+            final bool reportsFailed = reportSnapshot.hasError;
+            if (galleryFailed && reportsFailed) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text(
+                    'تعذر تحميل صور المشاريع:\n'
+                    '${gallerySnapshot.error ?? reportSnapshot.error}',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              );
+            }
+
+            final photos = _mergePhotos(
+              galleryDocs: gallerySnapshot.data ??
+                  const <QueryDocumentSnapshot<Map<String, dynamic>>>[],
+              reportDocs: reportSnapshot.data ??
+                  const <QueryDocumentSnapshot<Map<String, dynamic>>>[],
+            );
+
+            if (photos.isEmpty) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    _showAllDates
+                        ? 'لا توجد صور مرفوعة لهذه المشاريع بعد.'
+                        : 'لا توجد صور بتاريخ ${_dateText(_filterDate)}.',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              );
+            }
+
+            return Column(
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+                  child: Row(
+                    children: <Widget>[
+                      const Icon(Icons.photo_library_outlined,
+                          size: 16, color: AppColors.textSecondary),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '${photos.length} صورة — صور معرض الموقع وصور '
+                          'التقارير اليومية',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
                           ),
                         ),
                       ),
-                    ),
-                    child: ReportPhoto(
-                      (data['photoUrl'] ?? '').toString(),
-                      projectId: (data['projectId'] ?? _projectId ?? '').toString(),
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const Center(
-                        child: Icon(Icons.broken_image_outlined, size: 40),
-                      ),
-                    ),
+                      if (reportsFailed || galleryFailed)
+                        const Text(
+                          'بعض المصادر لم تُحمّل',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.danger,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                Padding(padding: const EdgeInsets.fromLTRB(10, 8, 10, 10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text((data['projectName'] ?? 'المشروع').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 3),
-                  Row(children: [const Icon(Icons.calendar_today_outlined, size: 13, color: AppColors.textSecondary), const SizedBox(width: 4), Text(date == null ? '—' : _dateText(date), style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)), if ((data['caption'] ?? '').toString().trim().isNotEmpty) const SizedBox(width: 10), if ((data['caption'] ?? '').toString().trim().isNotEmpty) Expanded(child: Text((data['caption'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)))]),
-                ])),
-              ]),
+                Expanded(
+                  child: GridView.builder(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 360,
+                      mainAxisExtent: 250,
+                      crossAxisSpacing: 10,
+                      mainAxisSpacing: 10,
+                    ),
+                    itemCount: photos.length,
+                    itemBuilder: (context, index) =>
+                        _photoCard(photos[index]),
+                  ),
+                ),
+              ],
             );
           },
         );
       },
     );
   }
+
+  Widget _photoCard(_GalleryPhoto photo) {
+    final String projectId =
+        photo.projectId.isNotEmpty ? photo.projectId : (_projectId ?? '');
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      margin: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Expanded(
+            child: GestureDetector(
+              onTap: () => showDialog<void>(
+                context: context,
+                builder: (context) => Dialog(
+                  child: InteractiveViewer(
+                    child: ReportPhoto(
+                      photo.url,
+                      projectId: projectId,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => const Padding(
+                        padding: EdgeInsets.all(32),
+                        child: Icon(Icons.broken_image_outlined, size: 48),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  ReportPhoto(
+                    photo.url,
+                    projectId: projectId,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const Center(
+                      child: Icon(Icons.broken_image_outlined, size: 40),
+                    ),
+                  ),
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: _sourceBadge(photo),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  photo.projectName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 3),
+                Row(
+                  children: <Widget>[
+                    const Icon(
+                      Icons.calendar_today_outlined,
+                      size: 13,
+                      color: AppColors.textSecondary,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      photo.date == null ? '—' : _dateText(photo.date!),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    if (photo.caption.isNotEmpty) ...<Widget>[
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          photo.caption,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sourceBadge(_GalleryPhoto photo) {
+    final bool fromReport = photo.fromReport;
+    final Color color =
+        fromReport ? AppColors.primary : AppColors.success;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(
+            fromReport
+                ? Icons.assignment_outlined
+                : Icons.photo_camera_outlined,
+            size: 11,
+            color: Colors.white,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            fromReport ? 'تقرير يومي' : 'معرض الموقع',
+            style: const TextStyle(
+              fontSize: 10,
+              color: Colors.white,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+}
+
+/// صورة واحدة في معرض الصور داخل التطبيق.
+class _GalleryPhoto {
+  const _GalleryPhoto({
+    required this.url,
+    required this.projectId,
+    required this.projectName,
+    required this.date,
+    this.caption = '',
+    this.fromReport = false,
+  });
+
+  final String url;
+  final String projectId;
+  final String projectName;
+  final DateTime? date;
+  final String caption;
+
+  /// true: صورة مرفقة بتقرير يومي، false: صورة من معرض الموقع.
+  final bool fromReport;
 }
