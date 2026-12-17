@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:azal/core/config/supabase_config.dart';
 import 'package:azal/core/services/report_photo_loader.dart';
 import 'package:azal/core/utils/report_photo_paths.dart';
@@ -5,6 +7,18 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   final base = SupabaseConfig.projectUrl;
+
+  test('downloads report photos with a web-compatible HTTP client', () {
+    final source =
+        File('lib/core/services/report_photo_loader.dart').readAsStringSync();
+    // `NetworkAssetBundle` builds a dart:io `HttpClient`, which throws
+    // `Unsupported operation: Platform._version` in the web build, so every
+    // report photo stayed blank on the deployed web app.
+    expect(source.contains('NetworkAssetBundle('), isFalse);
+    expect(source.contains("import 'dart:io'"), isFalse);
+    expect(source.contains("import 'package:flutter/services.dart'"), isFalse);
+  });
+
   for (final mode in ['public', 'sign', 'authenticated']) {
     test('extracts $mode object without retaining an expired token', () {
       final object = reportStorageObject(
