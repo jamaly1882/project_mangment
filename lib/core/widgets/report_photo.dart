@@ -45,6 +45,21 @@ class _ReportPhotoState extends State<ReportPhoto> {
     }
   }
 
+  /// يطبع سبب الفشل مرة واحدة لكل رابط في وحدة تحكم المتصفح/Logcat، فيظهر
+  /// رمز HTTP أو رمز خطأ الدالة الآمنة بدل صورة مكسورة صامتة.
+  void _logFailureOnce(Object error, String message) {
+    final key = '${widget.url}|$message';
+    if (!_loggedFailures.add(key)) return;
+    final safeUrl = widget.url.split('?').first;
+    final safeProject = (widget.projectId ?? '').isEmpty
+        ? 'بدون معرّف مشروع'
+        : 'المشروع ${widget.projectId}';
+    debugPrint('[report-photo] $safeProject — $safeUrl — $message'
+        '${error is ReportPhotoLoadException ? '' : ' — $error'}');
+  }
+
+  final Set<String> _loggedFailures = <String>{};
+
   @override
   Widget build(BuildContext context) => SizedBox(
     width: widget.width, height: widget.height,
@@ -55,6 +70,7 @@ class _ReportPhotoState extends State<ReportPhoto> {
           final errorMessage = snapshot.error is ReportPhotoLoadException
               ? (snapshot.error as ReportPhotoLoadException).message
               : 'تعذر تحميل الصورة؛ تحقق من الاتصال وصلاحية المشروع ثم أعد فتح التقرير.';
+          _logFailureOnce(snapshot.error!, errorMessage);
           return widget.errorBuilder?.call(
                 context,
                 snapshot.error!,
