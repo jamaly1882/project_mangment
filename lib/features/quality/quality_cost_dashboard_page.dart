@@ -160,7 +160,7 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                   Text('البنود', style: AppTextStyles.cardTitle),
                   AppSpacing.verticalXs,
                   const Text(
-                    'إضافة ومتابعة بنود المشروع',
+                    'إضافة الكميات التعاقدية ومتابعة بنود المشروع',
                     style: AppTextStyles.bodySecondary,
                   ),
                 ],
@@ -340,9 +340,9 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                       eyebrow: 'إدارة التكلفة والإنتاج',
                       title: 'بنود المشاريع',
                       subtitle:
-                          'أدخل البنود وكمياتها التعاقدية وتكاليفها وأسعارها. '
-                          'مهندس المشروع للعرض والإحصاءات، والمشرف لتسجيل '
-                          'الكميات المنفذة.',
+                          'أدخل الكميات التعاقدية لبنود المشاريع وتكاليفها '
+                          'وأسعارها. مهندس المشروع للعرض والإحصاءات، '
+                          'والمشرف لتسجيل الكميات المنفذة.',
                       icon: Icons.fact_check_outlined,
                       badgeText: linkedOnly ? 'المشاريع المرتبطة' : 'كل المشاريع',
                       badgeIcon: Icons.filter_alt_outlined,
@@ -609,7 +609,7 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                                       ),
                                       AppSpacing.verticalXs,
                                       Text(
-                                        'اضغط لإضافة البنود وإدخال الكميات التعاقدية والتكاليف',
+                                        'اضغط لإضافة الكميات التعاقدية وإدخال تكاليف البنود',
                                         style: AppTextStyles.bodySecondary,
                                       ),
                                     ],

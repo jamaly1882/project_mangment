@@ -123,17 +123,89 @@ class ItemsPage extends StatelessWidget {
   }
 
   // =========================================================
-  // إضافة بند
+  // إضافة كمية تعاقدية
   // =========================================================
 
-  void _addItem(BuildContext context) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => AddItemPage(
-          projectId: projectId,
-        ),
-      ),
+  /// تعرض خيارين: من كتالوج المحافظة (ملف الاستيراد) لإنشاء بند
+  /// جديد بكميته التعاقدية، أو من البنود المدخلة يدويًا (بند مخصص)
+  /// داخل المشروع لإدخال كميته التعاقدية أو تعديلها. إنشاء البند
+  /// المخصص صلاحية مدير إدارة المشاريع.
+  void _showAddQuantitySourceDialog(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Row(
+              children: [
+                Icon(
+                  Icons.add_chart_outlined,
+                  color: AppColors.primary,
+                ),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text('إضافة كمية تعاقدية'),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _SourceOptionCard(
+                    icon: Icons.category_outlined,
+                    color: AppColors.primary,
+                    title: 'من الكتالوج (ملف الاستيراد)',
+                    subtitle:
+                        'اختر بندًا ونوعًا من كتالوج المحافظة المستورد '
+                        'وأدخل الكمية التعاقدية وبيانات العقد.',
+                    onTap: () {
+                      Navigator.pop(dialogContext);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => AddItemPage(
+                            projectId: projectId,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  AppSpacing.verticalSm,
+                  _SourceOptionCard(
+                    icon: Icons.edit_note_outlined,
+                    color: AppColors.qualityCostManager,
+                    title: 'من البنود المدخلة يدويًا',
+                    subtitle:
+                        'اختر بندًا مخصصًا أُدخل يدويًا في المشروع '
+                        'وأدخل كميته التعاقدية أو عدّلها.',
+                    onTap: () {
+                      Navigator.pop(dialogContext);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => _ManualItemsQuantityPage(
+                            projectId: projectId,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('إلغاء'),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -530,12 +602,12 @@ class ItemsPage extends StatelessWidget {
       floatingActionButton: readOnly
           ? null
           : FloatingActionButton.extended(
-              onPressed: () => _addItem(context),
+              onPressed: () => _showAddQuantitySourceDialog(context),
               icon: const Icon(
-                Icons.add,
+                Icons.add_chart_outlined,
               ),
               label: const Text(
-                'إضافة بند',
+                'إضافة كمية تعاقدية',
               ),
             ),
       child: AppPage(
@@ -584,11 +656,12 @@ class ItemsPage extends StatelessWidget {
             // ===================================================
 
             if (documents.isEmpty) {
-              return const AppEmpty(
+              return AppEmpty(
                 icon: Icons.list_alt,
                 title: 'لا توجد بنود لهذا المشروع',
-                message:
-                    'اضغط على "إضافة بند" لإنشاء أول بند',
+                message: readOnly
+                    ? 'لم تُضاف بنود لهذا المشروع بعد.'
+                    : 'اضغط على "إضافة كمية تعاقدية" لإنشاء أول بند',
               );
             }
 
@@ -1316,6 +1389,484 @@ class _OpenCostsBadge extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+// =============================================================
+// خيار مصدر الكمية التعاقدية
+// =============================================================
+
+class _SourceOptionCard extends StatelessWidget {
+  const _SourceOptionCard({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      onTap: onTap,
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: Icon(icon, color: color),
+          ),
+          AppSpacing.horizontalSm,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: AppTextStyles.cardTitle),
+                AppSpacing.verticalXs,
+                Text(subtitle, style: AppTextStyles.small),
+              ],
+            ),
+          ),
+          const Icon(
+            Icons.chevron_left,
+            size: 18,
+            color: AppColors.textSecondary,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// =============================================================
+// البنود المدخلة يدويًا — إدخال الكمية التعاقدية
+// =============================================================
+// يعرض بنود المشروع التي أُدخلت يدويًا (customItem) فقط، ويدخل
+// مدير التكلفة والإنتاج كميتها التعاقدية أو يعدّلها. إنشاء البند
+// المخصص صلاحية مدير إدارة المشاريع.
+
+class _ManualItemsQuantityPage extends StatefulWidget {
+  final String projectId;
+
+  const _ManualItemsQuantityPage({required this.projectId});
+
+  @override
+  State<_ManualItemsQuantityPage> createState() =>
+      _ManualItemsQuantityPageState();
+}
+
+class _ManualItemsQuantityPageState extends State<_ManualItemsQuantityPage> {
+  CollectionReference<Map<String, dynamic>> get _items =>
+      FirebaseFirestore.instance.collection('items');
+
+  String _text(dynamic value, {String fallback = ''}) {
+    final text = value?.toString().trim() ?? '';
+    return text.isEmpty ? fallback : text;
+  }
+
+  double _toDouble(dynamic value) {
+    if (value is num) return value.toDouble();
+    return double.tryParse(value?.toString() ?? '') ?? 0;
+  }
+
+  String _formatNumber(double value) {
+    if (value == value.roundToDouble()) return value.toInt().toString();
+    return value.toStringAsFixed(2);
+  }
+
+  double? _parseNumber(String value) {
+    final normalized = value
+        .replaceAll('٠', '0')
+        .replaceAll('١', '1')
+        .replaceAll('٢', '2')
+        .replaceAll('٣', '3')
+        .replaceAll('٤', '4')
+        .replaceAll('٥', '5')
+        .replaceAll('٦', '6')
+        .replaceAll('٧', '7')
+        .replaceAll('٨', '8')
+        .replaceAll('٩', '9')
+        .replaceAll('٫', '.')
+        .replaceAll(',', '.')
+        .trim();
+
+    return double.tryParse(normalized);
+  }
+
+  /// حوار إدخال الكمية التعاقدية للبند المخصص المختار.
+  Future<void> _showContractQuantityDialog(
+    String itemId,
+    Map<String, dynamic> data,
+  ) async {
+    final contractQuantity = _toDouble(data['contractQuantity']);
+    final executedQuantity = _toDouble(data['executedQuantity']);
+    final unit = _text(data['unit']);
+    final name = _text(data['name'], fallback: 'بند مخصص');
+
+    final controller = TextEditingController(
+      text: contractQuantity == contractQuantity.roundToDouble()
+          ? contractQuantity.toInt().toString()
+          : contractQuantity.toString(),
+    );
+
+    final double? newContract = await showDialog<double>(
+      context: context,
+      builder: (dialogContext) {
+        String? errorText;
+
+        return StatefulBuilder(
+          builder: (context, setState) {
+            return Directionality(
+              textDirection: TextDirection.rtl,
+              child: AlertDialog(
+                title: const Row(
+                  children: [
+                    Icon(
+                      Icons.assignment_outlined,
+                      color: AppColors.primary,
+                    ),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text('الكمية التعاقدية'),
+                    ),
+                  ],
+                ),
+                content: SizedBox(
+                  width: 420,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(name, style: AppTextStyles.cardTitle),
+                      AppSpacing.verticalMd,
+                      AppInfoRow(
+                        icon: Icons.assignment,
+                        label: 'الكمية التعاقدية الحالية',
+                        value: '${_formatNumber(contractQuantity)} $unit',
+                      ),
+                      AppSpacing.verticalSm,
+                      AppInfoRow(
+                        icon: Icons.done_all,
+                        label: 'الكمية المنفذة',
+                        value: '${_formatNumber(executedQuantity)} $unit',
+                      ),
+                      AppSpacing.verticalLg,
+                      TextField(
+                        controller: controller,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        autofocus: true,
+                        decoration: InputDecoration(
+                          labelText: 'الكمية التعاقدية',
+                          hintText: 'أدخل الكمية التعاقدية',
+                          suffixText: unit.isEmpty ? null : unit,
+                          prefixIcon: const Icon(Icons.numbers_outlined),
+                          errorText: errorText,
+                          border: const OutlineInputBorder(),
+                        ),
+                        onChanged: (value) {
+                          final entered = _parseNumber(value);
+
+                          setState(() {
+                            if (entered == null) {
+                              errorText = 'أدخل كمية صحيحة';
+                            } else if (entered <= 0) {
+                              errorText = 'يجب أن تكون الكمية أكبر من صفر';
+                            } else if (entered < executedQuantity) {
+                              errorText = 'لا تقل عن الكمية المنفذة '
+                                  '(${_formatNumber(executedQuantity)} $unit)';
+                            } else {
+                              errorText = null;
+                            }
+                          });
+                        },
+                      ),
+                      AppSpacing.verticalSm,
+                      Text(
+                        'لا يمكن أن تقل الكمية التعاقدية عن الكمية المنفذة '
+                        '(${_formatNumber(executedQuantity)} $unit).',
+                        style: AppTextStyles.bodySecondary,
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('إلغاء'),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: () {
+                      final entered = _parseNumber(controller.text);
+
+                      if (entered == null || entered <= 0) {
+                        setState(() {
+                          errorText = 'أدخل كمية صحيحة أكبر من صفر';
+                        });
+                        return;
+                      }
+
+                      if (entered < executedQuantity) {
+                        setState(() {
+                          errorText = 'لا تقل عن الكمية المنفذة '
+                              '(${_formatNumber(executedQuantity)} $unit)';
+                        });
+                        return;
+                      }
+
+                      Navigator.pop(dialogContext, entered);
+                    },
+                    icon: const Icon(Icons.save),
+                    label: const Text('حفظ الكمية'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    controller.dispose();
+
+    if (newContract == null) return;
+
+    await _saveContractQuantity(itemId, newContract);
+  }
+
+  /// حفظ الكمية التعاقدية بعد التحقق منها داخل معاملة.
+  Future<void> _saveContractQuantity(
+    String itemId,
+    double quantity,
+  ) async {
+    try {
+      await FirebaseFirestore.instance.runTransaction((transaction) async {
+        final ref = _items.doc(itemId);
+        final snapshot = await transaction.get(ref);
+
+        if (!snapshot.exists) {
+          throw Exception('البند غير موجود');
+        }
+
+        final data = snapshot.data() ?? <String, dynamic>{};
+        final executed = _toDouble(data['executedQuantity']);
+
+        if (quantity < executed) {
+          throw Exception(
+            'لا يمكن أن تقل الكمية التعاقدية عن الكمية المنفذة',
+          );
+        }
+
+        transaction.update(ref, <String, dynamic>{
+          'contractQuantity': quantity,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      });
+
+      try {
+        await ProjectCostSync.applyTotals(widget.projectId);
+      } catch (e) {
+        debugPrint('تعذرت مزامنة تكاليف المشروع: $e');
+      }
+
+      if (!mounted) return;
+
+      AppWidgets.showSuccess(context, 'تم حفظ الكمية التعاقدية بنجاح');
+    } catch (e) {
+      if (!mounted) return;
+
+      AppWidgets.showError(
+        context,
+        e.toString().replaceFirst('Exception: ', ''),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppScaffold(
+      title: 'البنود المدخلة يدويًا',
+      showBackButton: true,
+      child: AppPage(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: _items
+              .where('projectId', isEqualTo: widget.projectId)
+              .snapshots(),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const AppLoading(message: 'جاري تحميل البنود...');
+            }
+
+            if (snapshot.hasError) {
+              return const AppError(message: 'حدث خطأ أثناء تحميل البنود');
+            }
+
+            final docs = (snapshot.data?.docs ??
+                    <QueryDocumentSnapshot<Map<String, dynamic>>>[])
+                .where((doc) => doc.data()['customItem'] == true)
+                .toList();
+
+            docs.sort(
+              (a, b) => _text(a.data()['name'])
+                  .compareTo(_text(b.data()['name'])),
+            );
+
+            if (docs.isEmpty) {
+              return const AppEmpty(
+                icon: Icons.edit_note_outlined,
+                title: 'لا توجد بنود مدخلة يدويًا',
+                message:
+                    'يُضاف البند المخصص من إدارة المشاريع، ثم تُدخل '
+                    'الكمية التعاقدية هنا.',
+              );
+            }
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const AppPageHeader(
+                  title: 'البنود المدخلة يدويًا',
+                  subtitle: 'اختر بندًا لإدخال كميته التعاقدية أو تعديلها.',
+                  icon: Icons.edit_note_outlined,
+                ),
+                AppSpacing.verticalMd,
+                for (final doc in docs) ...[
+                  _ManualItemCard(
+                    data: doc.data(),
+                    onTap: () =>
+                        _showContractQuantityDialog(doc.id, doc.data()),
+                  ),
+                  AppSpacing.verticalSm,
+                ],
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+// =============================================================
+// بطاقة بند مدخل يدويًا مع الكمية التعاقدية
+// =============================================================
+
+class _ManualItemCard extends StatelessWidget {
+  const _ManualItemCard({
+    required this.data,
+    required this.onTap,
+  });
+
+  final Map<String, dynamic> data;
+  final VoidCallback onTap;
+
+  double _toDouble(dynamic value) {
+    if (value is num) return value.toDouble();
+    return double.tryParse(value?.toString() ?? '') ?? 0;
+  }
+
+  String _formatNumber(double value) {
+    if (value == value.roundToDouble()) return value.toInt().toString();
+    return value.toStringAsFixed(2);
+  }
+
+  String _text(dynamic value, {String fallback = ''}) {
+    final text = value?.toString().trim() ?? '';
+    return text.isEmpty ? fallback : text;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = _text(data['name'], fallback: 'بند مخصص');
+    final code = _text(data['code']);
+    final unit = _text(data['unit']);
+    final contract = _toDouble(data['contractQuantity']);
+    final executed = _toDouble(data['executedQuantity']);
+    final remaining = contract - executed;
+
+    return AppCard(
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: AppColors.qualityCostManager.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(
+                  Icons.edit_note_outlined,
+                  color: AppColors.qualityCostManager,
+                ),
+              ),
+              AppSpacing.horizontalMd,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      code.isEmpty ? name : '$name — $code',
+                      style: AppTextStyles.cardTitle,
+                    ),
+                    AppSpacing.verticalXs,
+                    const Text(
+                      'بند مدخل يدويًا داخل هذا المشروع',
+                      style: AppTextStyles.bodySecondary,
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.chevron_left,
+                size: 18,
+                color: AppColors.textSecondary,
+              ),
+            ],
+          ),
+          AppSpacing.verticalMd,
+          AppInfoRow(
+            icon: Icons.assignment,
+            label: 'الكمية التعاقدية',
+            value: '${_formatNumber(contract)} $unit',
+          ),
+          AppSpacing.verticalXs,
+          AppInfoRow(
+            icon: Icons.done_all,
+            label: 'الكمية المنفذة',
+            value: '${_formatNumber(executed)} $unit',
+          ),
+          AppSpacing.verticalXs,
+          AppInfoRow(
+            icon: Icons.pending_actions,
+            label: 'المتبقي',
+            value: '${_formatNumber(remaining)} $unit',
+          ),
+          AppSpacing.verticalSm,
+          AppOutlinedButton(
+            label: 'الكمية التعاقدية',
+            icon: Icons.add_chart_outlined,
+            expanded: true,
+            onPressed: onTap,
+          ),
+        ],
       ),
     );
   }
