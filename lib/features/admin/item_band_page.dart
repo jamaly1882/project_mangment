@@ -122,11 +122,6 @@ class _ItemBandPageState extends State<ItemBandPage> {
       text: doc?.data()?['name']?.toString() ?? '',
     );
 
-    // كود البند في الترميز الهرمي: rd_01 / rd_02 / rd_03 …
-    final codeController = TextEditingController(
-      text: doc?.data()?['code']?.toString() ?? '',
-    );
-
     final formKey = GlobalKey<FormState>();
 
     final bool isEditing = doc != null;
@@ -171,6 +166,8 @@ class _ItemBandPageState extends State<ItemBandPage> {
                         prefixIcon: Icon(
                           Icons.category_outlined,
                         ),
+                        helperText:
+                            'كود البند يُؤخذ من ملف الاستيراد ولا يُدخل يدويًا.',
                       ),
                       validator: (value) {
                         if (value == null ||
@@ -178,27 +175,6 @@ class _ItemBandPageState extends State<ItemBandPage> {
                           return 'أدخل اسم البند';
                         }
 
-                        return null;
-                      },
-                    ),
-                    AppSpacing.verticalSm,
-                    TextFormField(
-                      controller: codeController,
-                      textDirection: TextDirection.ltr,
-                      textInputAction: TextInputAction.done,
-                      decoration: const InputDecoration(
-                        labelText: 'كود البند',
-                        hintText: 'rd_01',
-                        prefixIcon: Icon(Icons.tag_outlined),
-                        helperText:
-                            'rd الطرق · bd المباني · dd السدود — ثم رقم البند',
-                      ),
-                      validator: (value) {
-                        final text = (value ?? '').trim();
-                        if (text.isEmpty) return null;
-                        if (!bandCodePattern.hasMatch(text)) {
-                          return 'الصيغة: rd_01';
-                        }
                         return null;
                       },
                     ),
@@ -237,9 +213,6 @@ class _ItemBandPageState extends State<ItemBandPage> {
                   final String name =
                       controller.text.trim();
 
-                  final String code =
-                      codeController.text.trim();
-
                   try {
                     // ==================================================
                     // التأكد من عدم التكرار
@@ -265,30 +238,8 @@ class _ItemBandPageState extends State<ItemBandPage> {
                       return;
                     }
 
-                    // منع تكرار كود البند.
-                    if (code.isNotEmpty) {
-                      final codeTaken = scopedSnapshot.docs.any(
-                        (item) =>
-                            item.id != doc?.id &&
-                            (item.data()['code'] ?? '').toString().trim() == code,
-                      );
-
-                      if (codeTaken) {
-                        if (!dialogContext.mounted) {
-                          return;
-                        }
-
-                        AppWidgets.showWarning(
-                          dialogContext,
-                          'الكود $code مستخدم لبند آخر',
-                        );
-
-                        return;
-                      }
-                    }
-
                     // ==================================================
-                    // إضافة بند جديد
+                    // إضافة بند جديد — الكود يُؤخذ من ملف الاستيراد فقط
                     // ==================================================
 
                     if (!isEditing) {
@@ -296,7 +247,6 @@ class _ItemBandPageState extends State<ItemBandPage> {
                           Map<String, dynamic>> newDoc =
                           await items.add({
                         'name': name,
-                        'code': code.isEmpty ? null : code,
                         'governorateId': _scope.governorateId,
                         'governorateName': _scopeGovernorateName,
                         'active': true,
@@ -326,9 +276,9 @@ class _ItemBandPageState extends State<ItemBandPage> {
                     // تعديل البند
                     // ==================================================
 
+                    // الكود لا يُعدَّل هنا؛ يبقى كما ورد من ملف الاستيراد.
                     await doc.reference.update({
                       'name': name,
-                      'code': code.isEmpty ? null : code,
                       'updatedAt':
                           FieldValue.serverTimestamp(),
                     });
@@ -370,7 +320,6 @@ class _ItemBandPageState extends State<ItemBandPage> {
     // ==========================================================
 
     controller.dispose();
-    codeController.dispose();
 
     // ==========================================================
     // إلغاء

@@ -150,16 +150,18 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
       text: data?['name']?.toString() ?? '',
     );
 
-    // كود البند في خلاصة أسعار 1447هـ (اختياري للأنواع القديمة).
     final existingPriceSource =
         (data?['previousPriceSource'] ?? '').toString().trim();
     final bool existingPriceIsSanaa =
         existingPriceSource.contains(GovernorateNames.sanaa);
-    final codeController = TextEditingController(
-      text: !_isSanaaScope && existingPriceIsSanaa
-          ? ''
-          : (data?['code'] ?? data?['previousPriceCode'])?.toString() ?? '',
-    );
+
+    // كود النوع يُؤخذ من ملف الاستيراد ولا يُدخل يدويًا؛ ويُمحى الكود
+    // القديم المنسوب لصنعاء حين يُحفظ النوع خارج كتالوج صنعاء.
+    final String rawCode = !_isSanaaScope && existingPriceIsSanaa
+        ? ''
+        : ((data?['code'] ?? data?['previousPriceCode'])?.toString() ?? '');
+    final String? preservedCode =
+        rawCode.trim().isEmpty ? null : rawCode.trim();
 
     // أسعار 1447هـ المعلّمة كمصدر صنعاء لا تُعرض خارج كتالوج صنعاء.
     final dynamic rawExistingPrice = data?['previousPrice'];
@@ -231,51 +233,24 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
                         },
                       ),
                       AppSpacing.verticalSm,
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: codeController,
-                              textDirection: TextDirection.ltr,
-                              decoration: const InputDecoration(
-                                labelText: 'كود النوع',
-                                hintText: 'rd_0101',
-                                prefixIcon: Icon(Icons.tag_outlined),
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedUnit,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'الوحدة',
+                          prefixIcon: Icon(Icons.straighten_outlined),
+                        ),
+                        items: units
+                            .map(
+                              (unit) => DropdownMenuItem<String>(
+                                value: unit,
+                                child: Text(unit),
                               ),
-                              validator: (value) {
-                                final text = (value ?? '').trim();
-                                if (text.isEmpty) return null;
-                                if (!typeCodePattern.hasMatch(text)) {
-                                  return 'الصيغة: rd_0101';
-                                }
-                                return null;
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              initialValue: selectedUnit,
-                              isExpanded: true,
-                              decoration: const InputDecoration(
-                                labelText: 'الوحدة',
-                                prefixIcon: Icon(Icons.straighten_outlined),
-                              ),
-                              items: units
-                                  .map(
-                                    (unit) => DropdownMenuItem<String>(
-                                      value: unit,
-                                      child: Text(unit),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (value) {
-                                selectedUnit = value;
-                              },
-                            ),
-                          ),
-                        ],
+                            )
+                            .toList(),
+                        onChanged: (value) {
+                          selectedUnit = value;
+                        },
                       ),
                       AppSpacing.verticalSm,
                       TextFormField(
@@ -341,8 +316,6 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
                   }
 
                   final String name = controller.text.trim();
-                  final String codeText = codeController.text.trim();
-                  final String? code = codeText.isEmpty ? null : codeText;
                   final String priceText = previousPriceController.text
                       .trim()
                       .replaceAll('٫', '.')
@@ -390,36 +363,12 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
                       return;
                     }
 
-                    // منع تكرار كود البند داخل البند نفسه.
-                    if (code != null) {
-                      final codeSnapshot = await typesReference
-                          .where('code', isEqualTo: code)
-                          .get();
-
-                      final bool codeTaken = codeSnapshot.docs.any(
-                        (item) => item.id != doc?.id,
-                      );
-
-                      if (codeTaken) {
-                        if (!mounted) {
-                          return;
-                        }
-
-                        AppWidgets.showWarning(
-                          context,
-                          'الكود $code مستخدم لنوع آخر في هذا البند',
-                        );
-
-                        return;
-                      }
-                    }
-
                     // ==================================================
-                    // إضافة النوع
+                    // إضافة النوع — الكود يبقى كما ورد من ملف الاستيراد
                     // ==================================================
 
                     final priceFields = <String, dynamic>{
-                      'code': code,
+                      'code': preservedCode,
                       'unit': selectedUnit,
                       'previousPrice': previousPrice,
                       'previousPriceYear': previousPrice == null || priceYear.isEmpty
@@ -487,7 +436,6 @@ class _ItemTypesPageState extends State<ItemTypesPage> {
     );
 
     controller.dispose();
-    codeController.dispose();
     previousPriceController.dispose();
     previousPriceYearController.dispose();
 

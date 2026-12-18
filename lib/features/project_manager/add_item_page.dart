@@ -31,8 +31,6 @@ class _AddItemPageState extends State<AddItemPage> {
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
   final TextEditingController _codeController = TextEditingController();
-  final TextEditingController _customItemNameController =
-      TextEditingController();
   final TextEditingController _quantityController = TextEditingController();
   final TextEditingController _durationController = TextEditingController();
 
@@ -53,7 +51,6 @@ class _AddItemPageState extends State<AddItemPage> {
 
   String? _selectedTypeId;
   String? _selectedTypeName;
-  bool _isCustomItem = false;
 
   String? _selectedEngineerId;
   String? _selectedEngineerName;
@@ -67,10 +64,6 @@ class _AddItemPageState extends State<AddItemPage> {
 
   /// المعدات المُختارة للبند — يمكن أن يكون أكثر من معدة.
   List<String> _selectedEquipmentIds = <String>[];
-
-  /// أول معدة مختارة (حقل واحد للتوافق مع باقي الصفحات).
-  String? get _selectedEquipmentId =>
-      _selectedEquipmentIds.isEmpty ? null : _selectedEquipmentIds.first;
 
   String? _selectedUnit;
 
@@ -133,7 +126,6 @@ class _AddItemPageState extends State<AddItemPage> {
   @override
   void dispose() {
     _codeController.dispose();
-    _customItemNameController.dispose();
     _quantityController.dispose();
     _durationController.dispose();
     super.dispose();
@@ -232,15 +224,13 @@ class _AddItemPageState extends State<AddItemPage> {
       _selectedItemDefinitionName != null &&
       _selectedItemDefinitionName!.trim().isNotEmpty;
 
-  bool get _hasItemName => _isCustomItem
-      ? _customItemNameController.text.trim().isNotEmpty
-      : _selectedTypeId != null &&
-          _selectedTypeName != null &&
-          _selectedTypeName!.trim().isNotEmpty;
+  bool get _hasItemName =>
+      _selectedTypeId != null &&
+      _selectedTypeName != null &&
+      _selectedTypeName!.trim().isNotEmpty;
 
   bool get _canSelectEngineer =>
       _hasItemName &&
-      (_isCustomItem || _codeController.text.trim().isNotEmpty) &&
       (_parseNumber(_quantityController.text) ?? 0) > 0 &&
       _selectedUnit != null &&
       _selectedUnit!.trim().isNotEmpty;
@@ -250,7 +240,7 @@ class _AddItemPageState extends State<AddItemPage> {
 
   bool get _canSave =>
       _canSelectEquipment &&
-      (_isCustomItem || _selectedEquipmentId != null) &&
+      _selectedEquipmentIds.isNotEmpty &&
       _durationController.text.trim().isNotEmpty &&
       (int.tryParse(_durationController.text.trim()) ?? 0) > 0;
 
@@ -494,6 +484,9 @@ class _AddItemPageState extends State<AddItemPage> {
               if (suggestedUnit != null && _units.contains(suggestedUnit)) {
                 _selectedUnit = suggestedUnit;
               }
+
+              // كود البند يُملأ من كود النوع (وهو قادم من ملف الاستيراد).
+              _codeController.text = previousCode ?? '';
               _selectedEngineerId = null;
               _selectedEngineerName = null;
               _selectedEquipmentIds = <String>[];
@@ -601,7 +594,7 @@ class _AddItemPageState extends State<AddItemPage> {
             AppSpacing.horizontalSm,
             const Expanded(
               child: Text(
-                'أكمل البند والنوع والكود والكمية والوحدة أولاً لتحديد المهندس.',
+                'أكمل البند والنوع والكمية والوحدة أولاً لتحديد المهندس.',
                 style: AppTextStyles.bodySecondary,
               ),
             ),
@@ -747,13 +740,10 @@ class _AddItemPageState extends State<AddItemPage> {
           );
 
         if (docs.isEmpty) {
-          return AppCard(
-            color: _isCustomItem ? AppColors.background : AppColors.warning,
+          return const AppCard(
+            color: AppColors.warning,
             child: Text(
-              _isCustomItem
-                  ? 'يمكن تجاوز المعدة عند الإنشاء، وستحتاج إلى ربطها '
-                      'عند حفظ تفاصيل التنفيذ.'
-                  : 'لا توجد معدات نشطة. أضف المعدات من صفحة حصر المعدات أولاً.',
+              'لا توجد معدات نشطة. أضف المعدات من صفحة حصر المعدات أولاً.',
             ),
           );
         }
@@ -775,7 +765,7 @@ class _AddItemPageState extends State<AddItemPage> {
                 ],
               ),
             ),
-            if (_selectedEquipmentIds.isEmpty && !_isCustomItem) ...[
+            if (_selectedEquipmentIds.isEmpty) ...[
               AppSpacing.verticalXs,
               Text(
                 'اختر معدة واحدة على الأقل.',
@@ -960,9 +950,7 @@ class _AddItemPageState extends State<AddItemPage> {
       return;
     }
 
-    final itemName = _isCustomItem
-        ? _customItemNameController.text.trim()
-        : (_selectedTypeName ?? '').trim();
+    final itemName = (_selectedTypeName ?? '').trim();
     if (itemName.isEmpty) {
       AppWidgets.showWarning(context, 'أدخل اسم البند.');
       return;
@@ -1041,14 +1029,11 @@ class _AddItemPageState extends State<AddItemPage> {
         'projectName': _projectName,
 
         'name': itemName,
-        // البند المخصص يتبع هذا المشروع فقط ولا يرتبط بكتالوج RD/BD.
-        'itemDefinitionName': _isCustomItem
-            ? itemName
-            : _selectedItemDefinitionName,
+        'itemDefinitionName': _selectedItemDefinitionName,
         'typeName': itemName,
-        'customItem': _isCustomItem,
-        if (!_isCustomItem) 'itemDefinitionId': _selectedItemDefinitionId,
-        if (!_isCustomItem) 'typeId': _selectedTypeId,
+        'customItem': false,
+        'itemDefinitionId': _selectedItemDefinitionId,
+        'typeId': _selectedTypeId,
 
         'code': _codeController.text.trim().isEmpty
             ? null
@@ -1057,14 +1042,12 @@ class _AddItemPageState extends State<AddItemPage> {
         'unit': _selectedUnit,
 
         // الأسعار المرجعية تخص البنود المرتبطة بكتالوج المحافظة فقط.
-        if (!_isCustomItem) 'previousPrice': _selectedPreviousPrice,
-        if (!_isCustomItem) 'previousPriceCode': _selectedPreviousPriceCode,
-        if (!_isCustomItem)
-          'previousPriceYear': _selectedPreviousPriceYear.isEmpty
-              ? null
-              : _selectedPreviousPriceYear,
-        if (!_isCustomItem &&
-            _selectedPreviousPrice != null &&
+        'previousPrice': _selectedPreviousPrice,
+        'previousPriceCode': _selectedPreviousPriceCode,
+        'previousPriceYear': _selectedPreviousPriceYear.isEmpty
+            ? null
+            : _selectedPreviousPriceYear,
+        if (_selectedPreviousPrice != null &&
             _selectedPreviousPrice! > 0 &&
             (_selectedPreviousPriceSource ?? '').trim().isNotEmpty)
           'previousPriceSource': _selectedPreviousPriceSource,
@@ -1109,7 +1092,7 @@ class _AddItemPageState extends State<AddItemPage> {
 
         // أسعار التحليل تُحفظ مع البند نفسه: بلا كميات (تكلفة صفر)
         // حتى يدخل المشرف كمياته، فلا حاجة لكتابة إضافية بعد الإنشاء.
-        if (_seedAnalysisPrices && !_isCustomItem) ...UnitAnalysisSeed.saveData(
+        if (_seedAnalysisPrices) ...UnitAnalysisSeed.saveData(
           contractQuantity: quantity,
         ),
 
@@ -1184,93 +1167,12 @@ class _AddItemPageState extends State<AddItemPage> {
     );
   }
 
-  void _setCustomItemMode(bool custom) {
-    if (_isCustomItem == custom) return;
-
-    setState(() {
-      _isCustomItem = custom;
-      _selectedItemDefinitionId = null;
-      _selectedItemDefinitionName = null;
-      _selectedTypeId = null;
-      _selectedTypeName = null;
-      _selectedPreviousPrice = null;
-      _selectedPreviousPriceCode = null;
-      _selectedPreviousPriceSource = null;
-      _selectedPreviousPriceYear = '';
-      _selectedEngineerId = null;
-      _selectedEngineerName = null;
-      _selectedEquipmentIds = <String>[];
-      _selectedUnit = null;
-      _seedAnalysisPrices = !custom && _isSanaaProject;
-    });
-  }
-
-  Widget _buildItemEntryMode() {
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'طريقة إضافة البند',
-            style: AppTextStyles.body.copyWith(fontWeight: FontWeight.bold),
-          ),
-          AppSpacing.verticalSm,
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              ChoiceChip(
-                label: const Text('من كتالوج المحافظة'),
-                selected: !_isCustomItem,
-                onSelected: _saving ? null : (_) => _setCustomItemMode(false),
-              ),
-              ChoiceChip(
-                label: const Text('بند مخصص للمشروع'),
-                selected: _isCustomItem,
-                onSelected: _saving ? null : (_) => _setCustomItemMode(true),
-              ),
-            ],
-          ),
-          AppSpacing.verticalXs,
-          Text(
-            _isCustomItem
-                ? 'يُحفظ البند داخل هذا المشروع فقط، دون اختيار تصنيف '
-                    'أو كود RD/BD.'
-                : 'اختر بندًا ونوعًا من كتالوج المحافظة.',
-            style: AppTextStyles.bodySecondary,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCustomItemNameField() {
-    if (!_projectLoaded) {
-      return const AppLoading(message: 'جاري التحقق من محافظة المشروع...');
-    }
-    if ((_projectGovernorateId ?? '').isEmpty) {
-      return const AppError(
-        message: 'لا يمكن إضافة بند مخصص قبل التحقق من محافظة المشروع.',
-      );
-    }
-
-    return AppTextField(
-      controller: _customItemNameController,
-      label: 'اسم البند *',
-      hint: 'اكتب اسمًا خاصًا بهذا المشروع',
-      prefixIcon: Icons.edit_note_outlined,
-      onChanged: (_) => setState(() {}),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final itemDisplayName = _isCustomItem
-        ? _customItemNameController.text.trim()
-        : (_selectedTypeName ?? '').trim();
+    final itemDisplayName = (_selectedTypeName ?? '').trim();
 
     return AppScaffold(
-      title: 'إضافة بند',
+      title: 'إضافة كمية تعاقدية',
       showBackButton: true,
       child: AppPage(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
@@ -1279,10 +1181,11 @@ class _AddItemPageState extends State<AddItemPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const AppPageHeader(
-                title: 'إضافة بند جديد',
+                title: 'إضافة كمية تعاقدية',
                 subtitle:
-                    'إضافة بند من كتالوج المحافظة أو بند مخصص للمشروع.',
-                icon: Icons.add_business_outlined,
+                    'اختر بندًا ونوعًا من كتالوج المحافظة (ملف الاستيراد) '
+                    'وأدخل كميته التعاقدية وبيانات عقده.',
+                icon: Icons.add_chart_outlined,
               ),
 
               AppSpacing.verticalLg,
@@ -1338,24 +1241,17 @@ class _AddItemPageState extends State<AddItemPage> {
                 icon: Icons.category_outlined,
               ),
               AppSpacing.verticalSm,
-              _buildItemEntryMode(),
+              _buildDefinitionDropdown(),
+
+              AppSpacing.verticalMd,
+              const AppSectionTitle(
+                title: 'نوع البند',
+                icon: Icons.list_alt_outlined,
+              ),
               AppSpacing.verticalSm,
-              if (_isCustomItem)
-                _buildCustomItemNameField()
-              else
-                _buildDefinitionDropdown(),
+              _buildTypeDropdown(),
 
-              if (!_isCustomItem) ...[
-                AppSpacing.verticalMd,
-                const AppSectionTitle(
-                  title: 'نوع البند',
-                  icon: Icons.list_alt_outlined,
-                ),
-                AppSpacing.verticalSm,
-                _buildTypeDropdown(),
-              ],
-
-              if (!_isCustomItem && _selectedPreviousPrice != null &&
+              if (_selectedPreviousPrice != null &&
                   _selectedPreviousPrice! > 0) ...[
                 AppSpacing.verticalSm,
                 AppCard(
@@ -1423,8 +1319,8 @@ class _AddItemPageState extends State<AddItemPage> {
 
               AppTextField(
                 controller: _codeController,
-                label: _isCustomItem ? 'كود العقد (اختياري)' : 'كود البند *',
-                hint: _isCustomItem ? 'إن وُجد' : 'أدخل كود البند',
+                label: 'كود البند',
+                hint: 'يُملأ تلقائيًا من كود النوع (من ملف الاستيراد)',
                 prefixIcon: Icons.qr_code_2_outlined,
                 onChanged: (_) => setState(() {}),
               ),
@@ -1470,12 +1366,9 @@ class _AddItemPageState extends State<AddItemPage> {
 
               AppSpacing.verticalLg,
 
-              AppSectionTitle(
+              const AppSectionTitle(
                 title: 'المعدة',
                 icon: Icons.precision_manufacturing_outlined,
-                subtitle: _isCustomItem
-                    ? 'يمكن تجاوزها عند الإنشاء، ثم ربطها عند حفظ التفاصيل.'
-                    : null,
               ),
               AppSpacing.verticalSm,
               _canSelectEquipment
@@ -1513,16 +1406,7 @@ class _AddItemPageState extends State<AddItemPage> {
                 color: AppColors.background,
                 child: !_projectLoaded
                     ? const Text('جاري التحقق من نطاق المشروع...')
-                    : _isCustomItem
-                        ? const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 8),
-                            child: Text(
-                              'البند المخصص لا يستورد أسعارًا مرجعية تلقائيًا. '
-                              'أضف المواد والتكاليف التي يحتاجها من تفاصيل البند.',
-                              style: AppTextStyles.bodySecondary,
-                            ),
-                          )
-                        : _isSanaaProject
+                    : _isSanaaProject
                             ? SwitchListTile(
                                 contentPadding: EdgeInsets.zero,
                                 title: const Text(
