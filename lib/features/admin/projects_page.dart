@@ -1,10 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/map_launcher.dart';
 import '../../core/services/project_cost_sync.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
+import '../../core/utils/project_location.dart';
 import '../../core/utils/project_statistics.dart';
 import '../../core/widgets/app_widgets.dart';
 
@@ -807,6 +809,9 @@ class _ProjectCardState
                 ?.toString() ??
             'غير محدد';
 
+    final location =
+        ProjectLocation.fromProject(data);
+
     final status =
         data['status']?.toString() ??
             'active';
@@ -1017,6 +1022,13 @@ class _ProjectCardState
               value: manager,
             ),
 
+            if (location != null)
+              AppInfoRow(
+                icon: Icons.location_on_outlined,
+                label: 'الموقع الجغرافي (GPS)',
+                value: location.label,
+              ),
+
             AppInfoRow(
               icon: Icons.info_outline,
               label: 'الحالة',
@@ -1156,6 +1168,29 @@ class _ProjectCardState
               alignment:
                   WrapAlignment.end,
               children: [
+                if (location != null)
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final opened =
+                          await MapLauncher.openLocation(
+                        location,
+                      );
+
+                      if (!opened && context.mounted) {
+                        AppWidgets.showError(
+                          context,
+                          'تعذر فتح الخرائط على هذا الجهاز.',
+                        );
+                      }
+                    },
+                    icon: const Icon(
+                      Icons.map_outlined,
+                      size: 18,
+                    ),
+                    label:
+                        const Text('الموقع على الخريطة'),
+                  ),
+
                 OutlinedButton.icon(
                   onPressed:
                       widget.onEdit,
@@ -1247,6 +1282,12 @@ class _ProjectFormDialogState
   late final TextEditingController
       _durationController;
 
+  late final TextEditingController
+      _latitudeController;
+
+  late final TextEditingController
+      _longitudeController;
+
   DateTime? _startDate;
 
   String? _selectedGovernorateId;
@@ -1292,6 +1333,23 @@ class _ProjectFormDialogState
               '',
     );
 
+    // الموقع الجغرافي المسجّل سابقًا (إن وُجد) يُعبّأ في الحقول.
+    final existingLocation =
+        ProjectLocation.fromProject(data);
+
+    _latitudeController =
+        TextEditingController(
+      text:
+          existingLocation?.latitudeText ??
+              '',
+    );
+
+    _longitudeController =
+        TextEditingController(
+      text:
+          existingLocation?.longitudeText ??
+              '',
+    );
 
     _selectedGovernorateId =
         (widget.governorateId?.trim().isNotEmpty == true
@@ -1325,6 +1383,8 @@ class _ProjectFormDialogState
     _nameController.dispose();
     _codeController.dispose();
     _durationController.dispose();
+    _latitudeController.dispose();
+    _longitudeController.dispose();
 
     super.dispose();
   }
@@ -1540,6 +1600,31 @@ class _ProjectFormDialogState
       );
 
       // ========================================================
+      // الموقع الجغرافي (GPS)
+      //
+      // اختياري: يُترك فارغًا إن لم يتوفر، ويُرفض إن كان
+      // ناقصًا أو خارج النطاق الجغرافي.
+      // ========================================================
+
+      ProjectLocation? location = null;
+
+      try {
+        location = ProjectLocation.parse(
+          latitude: _latitudeController.text,
+          longitude: _longitudeController.text,
+        );
+      } on FormatException catch (e) {
+        if (!mounted) return;
+
+        AppWidgets.showError(
+          context,
+          '${e.message}',
+        );
+
+        return;
+      }
+
+      // ========================================================
       // بيانات المشروع
       // ========================================================
 
@@ -1586,6 +1671,13 @@ class _ProjectFormDialogState
 
       };
 
+      if (location != null) {
+        projectData[ProjectLocation.latitudeField] =
+            location.latitude;
+        projectData[ProjectLocation.longitudeField] =
+            location.longitude;
+      }
+
       // ========================================================
       // إضافة مشروع
       // ========================================================
@@ -1624,6 +1716,7 @@ class _ProjectFormDialogState
             'تعذر تهيئة تكاليف المشروع: $e',
           );
         }
+
       }
 
       // ========================================================
@@ -1633,6 +1726,14 @@ class _ProjectFormDialogState
       else {
         projectData['updatedAt'] =
             FieldValue.serverTimestamp();
+
+        // مسح الموقع إن أُفرغت الحقول عند التعديل.
+        if (location == null) {
+          projectData[ProjectLocation.latitudeField] =
+              FieldValue.delete();
+          projectData[ProjectLocation.longitudeField] =
+              FieldValue.delete();
+        }
 
         await _firestore
             .collection('projects')
@@ -2079,6 +2180,44 @@ class _ProjectFormDialogState
 
               return null;
             },
+          ),
+
+          AppSpacing.verticalMd,
+
+          // ========================================================
+          // الموقع الجغرافي (GPS) — يُحدَّد عند إنشاء المشروع
+          // ويمكن تعديله لاحقًا؛ الفراغ يعني عدم توفر الموقع.
+          // ========================================================
+
+          AppResponsiveGrid(
+            minItemWidth: 240,
+            spacing: AppSpacing.sm,
+            children: <Widget>[
+              AppTextField(
+                controller: _latitudeController,
+                label: 'خط العرض (GPS)',
+                hint: 'مثال: 15.3694',
+                prefixIcon: Icons.location_on_outlined,
+                helperText:
+                    'يمكن لصق «خط العرض، خط الطول» معًا هنا',
+                keyboardType: const TextInputType
+                    .numberWithOptions(
+                  decimal: true,
+                  signed: true,
+                ),
+              ),
+              AppTextField(
+                controller: _longitudeController,
+                label: 'خط الطول (GPS)',
+                hint: 'مثال: 44.191',
+                prefixIcon: Icons.my_location,
+                keyboardType: const TextInputType
+                    .numberWithOptions(
+                  decimal: true,
+                  signed: true,
+                ),
+              ),
+            ],
           ),
 
           AppSpacing.verticalLg,
