@@ -1288,6 +1288,9 @@ class _ProjectFormDialogState
   late final TextEditingController
       _longitudeController;
 
+  /// هل بدأ إدخال الإحداثيات؟ يُظهر زر «معاينة على الخريطة».
+  bool _gpsStarted = false;
+
   DateTime? _startDate;
 
   String? _selectedGovernorateId;
@@ -1351,6 +1354,13 @@ class _ProjectFormDialogState
               '',
     );
 
+    // زر «معاينة على الخريطة» يظهر فور بدء إدخال الإحداثيات.
+    _gpsStarted =
+        _latitudeController.text.trim().isNotEmpty ||
+        _longitudeController.text.trim().isNotEmpty;
+    _latitudeController.addListener(_handleGpsInputChanged);
+    _longitudeController.addListener(_handleGpsInputChanged);
+
     _selectedGovernorateId =
         (widget.governorateId?.trim().isNotEmpty == true
             ? widget.governorateId
@@ -1387,6 +1397,63 @@ class _ProjectFormDialogState
     _longitudeController.dispose();
 
     super.dispose();
+  }
+
+  // ============================================================
+  // معاينة الموقع الجغرافي (GPS) قبل الحفظ
+  // ============================================================
+
+  /// إظهار/إخفاء زر «معاينة على الخريطة» حسب بدء إدخال الإحداثيات.
+  void _handleGpsInputChanged() {
+    final bool started =
+        _latitudeController.text.trim().isNotEmpty ||
+        _longitudeController.text.trim().isNotEmpty;
+
+    if (started == _gpsStarted) return;
+    if (!mounted) return;
+
+    setState(() => _gpsStarted = started);
+  }
+
+  /// فتح الإحداثيات المكتوبة حاليًا في خرائط جوجل قبل الحفظ.
+  ///
+  /// يدعم اللصق المدمج «خط العرض، خط الطول» في الحقل الأول،
+  /// ويرفض القيم الناقصة أو خارج النطاق برسالة عربية صريحة.
+  Future<void> _previewGpsLocation() async {
+    ProjectLocation? location;
+
+    try {
+      location = ProjectLocation.parse(
+        latitude: _latitudeController.text,
+        longitude: _longitudeController.text,
+      );
+    } on FormatException catch (e) {
+      if (!mounted) return;
+
+      AppWidgets.showError(context, '${e.message}');
+      return;
+    }
+
+    if (location == null) {
+      if (!mounted) return;
+
+      AppWidgets.showWarning(
+        context,
+        'أدخل خط العرض وخط الطول أولًا '
+        '(أو الصق الإحداثيتين معًا في حقل خط العرض).',
+      );
+      return;
+    }
+
+    final bool opened =
+        await MapLauncher.openLocation(location);
+
+    if (!opened && mounted) {
+      AppWidgets.showError(
+        context,
+        'تعذر فتح الخرائط على هذا الجهاز.',
+      );
+    }
   }
 
   // ============================================================
@@ -2219,6 +2286,19 @@ class _ProjectFormDialogState
               ),
             ],
           ),
+
+          AppSpacing.verticalSm,
+
+          // زر المعاينة يظهر بعد بدء إدخال الإحداثيات
+          // (قبل الحفظ) لفتح الموقع في خرائط جوجل فورًا.
+          if (_gpsStarted) ...[
+            AppOutlinedButton(
+              label: 'معاينة على الخريطة',
+              icon: Icons.map_outlined,
+              expanded: true,
+              onPressed: _previewGpsLocation,
+            ),
+          ],
 
           AppSpacing.verticalLg,
 
