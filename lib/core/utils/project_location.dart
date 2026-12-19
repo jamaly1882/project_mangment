@@ -34,12 +34,12 @@ class ProjectLocation {
     final buffer = StringBuffer();
     for (final rune in input.runes) {
       final String ch = String.fromCharCode(rune);
-      final int? arabic = _arabicIndicDigits.indexOf(ch);
+      final int arabic = _arabicIndicDigits.indexOf(ch);
       if (arabic >= 0) {
         buffer.write(arabic);
         continue;
       }
-      final int? extended = _extendedArabicDigits.indexOf(ch);
+      final int extended = _extendedArabicDigits.indexOf(ch);
       if (extended >= 0) {
         buffer.write(extended);
         continue;
