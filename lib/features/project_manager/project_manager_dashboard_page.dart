@@ -3,10 +3,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/services/map_launcher.dart';
 import '../../core/services/project_cost_sync.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
+import '../../core/utils/project_location.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../../core/widgets/cost_widgets.dart';
 import '../accounting/project_planning_budget_page.dart';
@@ -261,6 +263,7 @@ class ProjectManagerDashboardPage extends StatelessWidget {
     String? governorateName,
     String? districtName,
     String? managerName,
+    ProjectLocation? location,
   }) {
     final Color statusColor = projectStatusColor(projectStatus);
     final List<Widget> projectDetails = <Widget>[
@@ -281,6 +284,12 @@ class ProjectManagerDashboardPage extends StatelessWidget {
           Icons.person_outline,
           'مدير المشروع',
           managerName.trim(),
+        ),
+      if (location != null)
+        _projectHeroDetail(
+          Icons.gps_fixed,
+          'الموقع الجغرافي (GPS)',
+          location.label,
         ),
     ];
 
@@ -418,6 +427,28 @@ class ProjectManagerDashboardPage extends StatelessWidget {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
+                      if (ProjectLocation.fromProject(project) != null)
+                        AppOutlinedButton(
+                          label: 'الموقع على الخريطة',
+                          icon: Icons.map_outlined,
+                          onPressed: () async {
+                            final location =
+                                ProjectLocation.fromProject(
+                              project,
+                            );
+                            if (location == null) return;
+                            final opened =
+                                await MapLauncher.openLocation(
+                              location,
+                            );
+                            if (!opened && context.mounted) {
+                              AppWidgets.showError(
+                                context,
+                                'تعذر فتح الخرائط على هذا الجهاز.',
+                              );
+                            }
+                          },
+                        ),
                       AppOutlinedButton(
                         label: 'التكاليف المحملة على المشروع',
                         icon: Icons.account_balance_wallet_outlined,
@@ -613,6 +644,10 @@ class ProjectManagerDashboardPage extends StatelessWidget {
                           districtName,
                       managerName:
                           managerName,
+                      location:
+                          ProjectLocation.fromProject(
+                        project,
+                      ),
                     ),
 
                     AppSpacing.verticalXl,
