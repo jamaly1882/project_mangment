@@ -580,4 +580,85 @@ void main() {
       expect(allowance.maxAllowed, double.infinity);
     });
   });
+
+  // ============================================================
+  // قرار المسؤول: سقف 20% + أيام التمديد (1 أو 2)
+  // ============================================================
+  group('canApproveExtraQuantity — الموافقة مشروطة بـ20%', () {
+    ItemApproval approval({
+      String kind = ApprovalKind.extraQuantity,
+      String status = ApprovalStatus.pending,
+      double contract = 1000,
+      double requestedQuantity = 0,
+      double requestedPercent = 0,
+    }) =>
+        ItemApproval(
+          id: 'a1',
+          itemId: 'i1',
+          projectId: 'p1',
+          kind: kind,
+          status: status,
+          contractQuantity: contract,
+          requestedQuantity: requestedQuantity,
+          requestedPercent: requestedPercent,
+        );
+
+    test('طلب10% معلّق: يُوافق', () {
+      final a = approval(requestedQuantity: 100);
+      expect(extraRequestedPercent(a), 10);
+      expect(canApproveExtraQuantity(a), isTrue);
+    });
+
+    test('طلب عند الحد تمامًا (200 من 1000 = 20%): يُوافق', () {
+      final a = approval(requestedQuantity: 200);
+      expect(canApproveExtraQuantity(a), isTrue);
+    });
+
+    test('طلب يتجاوز السقف (250 من 1000 = 25%): لا يُوافق', () {
+      final a = approval(requestedQuantity: 250);
+      expect(extraRequestedPercent(a), 25);
+      expect(canApproveExtraQuantity(a), isFalse);
+    });
+
+    test(
+        'النسبة المخزّنة20% لكن الكمية الفعلية300 (30%): لا يُوافق — '
+        'تُقرأ الكمية لا النسبة المقيّدة', () {
+      final a = approval(requestedQuantity: 300, requestedPercent: 20);
+      expect(canApproveExtraQuantity(a), isFalse);
+    });
+
+    test('طلب مرفوض أو معتمد سابقًا: لا يُوافق', () {
+      final rejected = approval(
+        status: ApprovalStatus.rejected,
+        requestedQuantity: 100,
+      );
+      final approved = approval(
+        status: ApprovalStatus.approved,
+        requestedQuantity: 100,
+      );
+
+      expect(canApproveExtraQuantity(rejected), isFalse);
+      expect(canApproveExtraQuantity(approved), isFalse);
+    });
+
+    test('طلب تجاوز تكاليف: لا يمر بقاعدة كمية البند', () {
+      final a = approval(kind: ApprovalKind.costOverrun);
+      expect(canApproveExtraQuantity(a), isFalse);
+    });
+
+    test('بلا كمية تعاقدية: لا يُوافق', () {
+      final a = approval(contract: 0, requestedQuantity: 50);
+      expect(canApproveExtraQuantity(a), isFalse);
+    });
+
+    test('extraRequestedPercent: بلا كمية تعود إلى النسبة المخزّنة', () {
+      final a = approval(contract: 0, requestedPercent: 12);
+      expect(extraRequestedPercent(a), 12);
+    });
+
+    test('extraRequestedPercent: بلا كمية مطلوبة تعود إلى المخزّنة', () {
+      final a = approval(requestedQuantity: 0, requestedPercent: 7);
+      expect(extraRequestedPercent(a), 7);
+    });
+  });
 }

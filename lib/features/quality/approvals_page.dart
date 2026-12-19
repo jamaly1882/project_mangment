@@ -88,7 +88,7 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
                           'بحد أقصى ${maxCostOverrunPercent.toStringAsFixed(0)}% '
                           'من المخططة.'
                       : 'طلبات تمديد زمن البند بعد انتهاء مدة العقد. '
-                          'الموافقة تفتح لواجهة المشرف إدخال الكميات لمدة محددة.',
+                          'الموافقة تضيف يومًا أو يومين فقط إلى نهاية البند.',
               icon: _icon,
             ),
             AppSpacing.verticalLg,
@@ -262,9 +262,21 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
             ] else ...[
               AppSpacing.verticalXs,
               AppInfoRow(
+                label: 'الأيام المطلوبة من المشرف',
+                value: approval.requestedDays > 0
+                    ? (approval.requestedDays == 2
+                        ? 'يومان'
+                        : '${ProjectCosts.formatNumber(approval.requestedDays)} يوم')
+                    : 'غير محددة',
+                icon: Icons.hourglass_top,
+              ),
+              AppSpacing.verticalXs,
+              AppInfoRow(
                 label: 'الأيام المعتمدة',
                 value: approval.approvedDays > 0
-                    ? '${ProjectCosts.formatNumber(approval.approvedDays)} يوم'
+                    ? (approval.approvedDays == 2
+                        ? 'يومان'
+                        : '${ProjectCosts.formatNumber(approval.approvedDays)} يوم')
                     : 'لم تُعتمد بعد',
                 icon: Icons.event_available_outlined,
               ),
@@ -306,7 +318,30 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
     final String unit = approval.unit;
     final double contract = approval.contractQuantity;
 
-    // يُدخل مدير التكلفة والإنتاج الكمية بالوحدات (لغة الميدان)، وتُحوَّل إلى
+    // ==========================================================
+    // سقف20%: ما زاد عن الكمية التعاقدية بـ20% لا يُوافق عليه.
+    // ==========================================================
+    if (!canApproveExtraQuantity(approval)) {
+      final double actualPercent = extraRequestedPercent(approval);
+      if (!mounted) return;
+      await AppWidgets.showConfirmDialog(
+        context: context,
+        title: 'تجاوز الحد الأقصى',
+        message: 'طلب الكمية الإضافية يتجاوز '
+            '${ProjectCosts.formatNumber(maxExtraQuantityPercent)}% '
+            'من الكمية التعاقدية '
+            '(النسبة المطلوبة: '
+            '${ProjectCosts.formatNumber(actualPercent)}%). '
+            'لا تُمنح الموافقة على ما زاد عن السقف؛ يمكنك رفض الطلب '
+            'أو طلب من المشرف تعديله ضمن الحد الأقصى.',
+        confirmText: 'فهمت',
+        cancelText: 'إغلاق',
+        danger: true,
+      );
+      return;
+    }
+
+    // يُدخل المسؤول الكمية بالوحدات (لغة الميدان)، وتُحوَّل إلى
     // نسبة لأن حساب المباحات في البند مبني على النسبة.
     final double maxExtra = contract > 0
         ? contract * maxExtraQuantityPercent / 100
@@ -404,30 +439,109 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
     setState(() {});
   }
 
+  /// تمديد الوقت: يوم أو يومان فقط — يضيفها المدير إلى نهاية البند.
   Future<void> _approveTime(ItemApproval approval) async {
-    final days = await _askNumber(
-      title: 'تمديد زمن البند',
-      label: 'عدد الأيام',
-      max: 365,
-      initial: 30,
-      hint: 'مثال: 15',
+    final double requested = approval.requestedDays;
+    int days = requested == 2 ? 2 : 1;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return Directionality(
+              textDirection: TextDirection.rtl,
+              child: AlertDialog(
+                title: const Row(
+                  children: [
+                    Icon(Icons.more_time_outlined, color: AppColors.info),
+                    SizedBox(width: 10),
+                    Expanded(child: Text('تمديد زمن البند')),
+                  ],
+                ),
+                content: SizedBox(
+                  width: 400,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (approval.itemName.isNotEmpty)
+                        Text(
+                          'البند: ${approval.itemName}',
+                          style: AppTextStyles.bodySecondary,
+                        ),
+                      AppSpacing.verticalSm,
+                      if (requested > 0)
+                        AppInfoRow(
+                          label: 'الأيام المطلوبة من المشرف',
+                          value: requested == 2 ? 'يومان' : 'يوم واحد',
+                          icon: Icons.hourglass_top,
+                        ),
+                      AppSpacing.verticalSm,
+                      Text(
+                        'اختر مدة التمديد التي تضيفها إلى نهاية البند '
+                        '(يوم أو يومان):',
+                        style: AppTextStyles.bodySecondary,
+                      ),
+                      AppSpacing.verticalXs,
+                      RadioListTile<int>(
+                        value: 1,
+                        groupValue: days,
+                        dense: true,
+                        title: const Text('يوم واحد'),
+                        onChanged: (value) {
+                          if (value != null) {
+                            setDialogState(() => days = value);
+                          }
+                        },
+                      ),
+                      RadioListTile<int>(
+                        value: 2,
+                        groupValue: days,
+                        dense: true,
+                        title: const Text('يومان'),
+                        onChanged: (value) {
+                          if (value != null) {
+                            setDialogState(() => days = value);
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext, false),
+                    child: const Text('إلغاء'),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: () => Navigator.pop(dialogContext, true),
+                    icon: const Icon(Icons.check_circle_outline, size: 18),
+                    label: Text(days == 2 ? 'اعتماد يومين' : 'اعتماد يوم'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
 
-    if (days == null || days <= 0) return;
+    if (confirmed != true) return;
 
     final user = _auth.currentUser;
 
     try {
       await ItemApprovals.approveTimeExtension(
         approval: approval,
-        days: days,
+        days: days.toDouble(),
         decidedBy: user?.uid ?? '',
       );
 
       if (!mounted) return;
       AppWidgets.showSuccess(
         context,
-        'تم تمديد زمن البند ${ProjectCosts.formatNumber(days)} يومًا، '
+        'تم تمديد زمن البند ${days == 2 ? 'يومين' : 'يوم واحد'}، '
         'وسيتمكن المشرف من إدخال الكميات.',
       );
       setState(() {});

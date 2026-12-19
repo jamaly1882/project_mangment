@@ -84,10 +84,10 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
   Map<String, dynamic>? _assignmentData;
   Map<CostLineKind, List<String>> _allowedCostLabels = {};
 
-  /// مباحات البند: الكمية الإضافية والزمن (من مدير التكلفة والإنتاج).
+  /// مباحات البند: الكمية الإضافية والزمن (من مدير إدارة المشاريع).
   ItemAllowance? _allowance;
 
-  /// طلب كمية إضافية قيد مراجعة مدير التكلفة والإنتاج (إن وُجد).
+  /// طلب كمية إضافية قيد مراجعة مدير إدارة المشاريع (إن وُجد).
   ItemApproval? _pendingExtra;
 
   /// طلب تجاوز تكاليف قيد مراجعة مدير التكلفة والإنتاج (إن وُجد).
@@ -442,7 +442,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
         debugPrint('تعذر حساب تكاليف المشروع: $e');
       }
 
-      // هل يوجد طلب كمية إضافية قيد المراجعة عند مدير التكلفة والإنتاج؟
+      // هل يوجد طلب كمية إضافية قيد المراجعة عند مدير إدارة المشاريع؟
       ItemApproval? pendingExtra;
       try {
         pendingExtra = await ItemApprovals.pendingFor(
@@ -1032,10 +1032,11 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
   // ============================================================
 
   // ============================================================
-  // الكمية الإضافية: الطلب من مدير التكلفة والإنتاج
+  // الكمية الإضافية والوقت: الطلب من مدير إدارة المشاريع
   // ============================================================
 
-  /// يرسل طلبًا إلى مدير التكلفة والإنتاج ويعيد هل نجح الإرسال.
+  /// إرسال طلب إلى المسؤول: الكمية/الوقت إلى مدير إدارة المشاريع،
+  /// والتكاليف إلى مدير التكلفة والإنتاج.
   ///
   /// كل الطلبات تمر من هنا؛ والفشل يُعرض برسالة عربية صريحة
   /// بدل أن يضيع الطلب بصمت.
@@ -1046,6 +1047,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
     required double totalAfter,
     required double requestedQuantity,
     required double requestedPercent,
+    double requestedDays = 0,
     String note = '',
   }) async {
     final user = _auth.currentUser;
@@ -1075,6 +1077,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
         requestedQuantity: requestedQuantity,
         requestedTotal: totalAfter,
         requestedPercent: requestedPercent,
+        requestedDays: requestedDays,
         note: note,
         requestedBy: user.uid,
       );
@@ -1085,7 +1088,8 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
       if (mounted) {
         AppWidgets.showError(
           context,
-          'تعذر إرسال الطلب إلى مدير التكلفة والإنتاج:\n$error',
+          'تعذر إرسال الطلب إلى ${ApprovalKind.approverLabel(kind)}:\n'
+              '$error',
         );
       }
       return false;
@@ -1149,6 +1153,11 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
     double extra = initialExtra;
     String? errorText;
 
+    // نوع الإجراء داخل النافذة: زيادة كمية (موافقة حتى 20%)
+    // أو زيادة وقت (يوم أو يومان يضيفهما مدير إدارة المشاريع).
+    String actionType = 'quantity';
+    int timeDays = 1;
+
     final input = await showDialog<_ExtraRequestInput>(
       context: context,
       builder: (dialogContext) {
@@ -1159,11 +1168,22 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
                 contract > 0 ? extra / contract * 100 : 0;
 
             return AlertDialog(
-              title: const Row(
+              title: Row(
                 children: [
-                  Icon(Icons.add_chart, color: AppColors.warning),
-                  SizedBox(width: 10),
-                  Expanded(child: Text('كمية إضافية')),
+                  Icon(
+                    actionType == 'time'
+                        ? Icons.more_time
+                        : Icons.add_chart,
+                    color: AppColors.warning,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      actionType == 'time'
+                          ? 'زيادة وقت'
+                          : 'كمية إضافية',
+                    ),
+                  ),
                 ],
               ),
               content: SizedBox(
@@ -1175,16 +1195,40 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
                     children: [
                       Text(
                         'مجموع الكمية المنفذة يتجاوز الكمية التعاقدية '
-                        'لهذا البند. أدخل الكمية الإضافية التي تحتاجها '
-                        'ويُرسل الطلب إلى مدير التكلفة والإنتاج للموافقة.',
+                        'لهذا البند. حدد نوع الإجراء المطلوب ثم أرسل '
+                        'الطلب إلى مدير إدارة المشاريع للموافقة.',
                         style: AppTextStyles.bodySecondary,
                       ),
                       AppSpacing.verticalMd,
-                      AppInfoRow(
-                        label: 'الكمية التعاقدية',
-                        value: '${_formatNumber(contract)} $unit',
-                        icon: Icons.assignment_outlined,
+                      DropdownButtonFormField<String>(
+                        value: actionType,
+                        decoration: const InputDecoration(
+                          labelText: 'نوع الإجراء',
+                          prefixIcon: Icon(Icons.tune),
+                          border: OutlineInputBorder(),
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'quantity',
+                            child: Text('زيادة كمية'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'time',
+                            child: Text('زيادة وقت'),
+                          ),
+                        ],
+                        onChanged: (value) {
+                          if (value == null) return;
+                          setDialogState(() => actionType = value);
+                        },
                       ),
+                      AppSpacing.verticalMd,
+                      if (actionType == 'quantity') ...[
+                        AppInfoRow(
+                          label: 'الكمية التعاقدية',
+                          value: '${_formatNumber(contract)} $unit',
+                          icon: Icons.assignment_outlined,
+                        ),
                       AppSpacing.verticalXs,
                       AppInfoRow(
                         label: 'الكمية المنفذة',
@@ -1255,11 +1299,61 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
                       ),
                       AppSpacing.verticalSm,
                       Text(
-                        'لا تُحفظ أي كمية الآن؛ بعد موافقة مدير التكلفة والإنتاج '
-                        'يُضاف إلى الحد المسموح للبند وتستطيع تسجيل '
-                        'الكمية من جديد.',
+                        'لا تُحفظ أي كمية الآن؛ بعد موافقة مدير إدارة '
+                        'المشاريع يُضاف إلى الحد المسموح للبند وتستطيع '
+                        'تسجيل الكمية من جديد.',
                         style: AppTextStyles.small,
                       ),
+                      ] else ...[
+                        // ===== زيادة الوقت =====
+                        AppInfoRow(
+                          label: 'الكمية التعاقدية',
+                          value: '${_formatNumber(contract)} $unit',
+                          icon: Icons.assignment_outlined,
+                        ),
+                        AppSpacing.verticalXs,
+                        AppInfoRow(
+                          label: 'الكمية المنفذة',
+                          value: '${_formatNumber(executed)} $unit',
+                          icon: Icons.done_all,
+                        ),
+                        AppSpacing.verticalSm,
+                        Text(
+                          'اختر مدة الزيادة التي يعتمدها مدير إدارة '
+                          'المشاريع (يوم أو يومان):',
+                          style: AppTextStyles.bodySecondary,
+                        ),
+                        RadioListTile<int>(
+                          value: 1,
+                          groupValue: timeDays,
+                          dense: true,
+                          title: const Text('يوم واحد'),
+                          contentPadding: EdgeInsets.zero,
+                          onChanged: (value) {
+                            if (value != null) {
+                              setDialogState(() => timeDays = value);
+                            }
+                          },
+                        ),
+                        RadioListTile<int>(
+                          value: 2,
+                          groupValue: timeDays,
+                          dense: true,
+                          title: const Text('يومان'),
+                          contentPadding: EdgeInsets.zero,
+                          onChanged: (value) {
+                            if (value != null) {
+                              setDialogState(() => timeDays = value);
+                            }
+                          },
+                        ),
+                        AppSpacing.verticalSm,
+                        Text(
+                          'لا تُحتسب الأيام قبل الموافقة؛ بعدها يُضاف '
+                          'التمديد إلى تاريخ انتهاء البند.',
+                          style: AppTextStyles.small,
+                        ),
+                      ],
                       AppSpacing.verticalMd,
                       TextField(
                         controller: noteController,
@@ -1282,6 +1376,20 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
                 ),
                 ElevatedButton.icon(
                   onPressed: () {
+                    // زيادة الوقت: تُرسل بطلب تمديد (يوم أو يومان).
+                    if (actionType == 'time') {
+                      Navigator.pop(
+                        dialogContext,
+                        _ExtraRequestInput(
+                          extra: 0,
+                          note: noteController.text.trim(),
+                          isTime: true,
+                          days: timeDays,
+                        ),
+                      );
+                      return;
+                    }
+
                     final double? parsed =
                         _toDouble(controller.text.trim());
 
@@ -1309,7 +1417,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
                     );
                   },
                   icon: const Icon(Icons.send),
-                  label: const Text('إرسال إلى مدير التكلفة والإنتاج'),
+                  label: const Text('إرسال إلى مدير إدارة المشاريع'),
                 ),
               ],
             );
@@ -1322,6 +1430,33 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
     noteController.dispose();
 
     if (!mounted || input == null) return;
+
+    // ===== زيادة الوقت: طلب تمديد بدل طلب الكمية =====
+    if (input.isTime) {
+      final bool sentTime = await _sendApprovalRequest(
+        kind: ApprovalKind.timeExtension,
+        contractQuantity: contract,
+        executedQuantity: executed,
+        totalAfter: executed,
+        requestedQuantity: 0,
+        requestedPercent: 0,
+        requestedDays: input.days.toDouble(),
+        note: input.note.isEmpty
+            ? 'طلب زيادة وقت بعد تجاوز الكمية التعاقدية'
+            : input.note,
+      );
+
+      if (!mounted || !sentTime) return;
+
+      AppWidgets.showSuccess(
+        context,
+        'تم إرسال طلب زيادة وقت '
+        '(${input.days == 2 ? 'يومان' : 'يوم واحد'}) '
+        'إلى مدير إدارة المشاريع. '
+        'لا تُحتسب الأيام قبل الموافقة.',
+      );
+      return;
+    }
 
     final double percent =
         (input.extra / contract * 100)
@@ -1345,7 +1480,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
     AppWidgets.showSuccess(
       context,
       'تم إرسال طلب كمية إضافية ${_formatNumber(input.extra)} $unit '
-      'إلى مدير التكلفة والإنتاج. '
+      'إلى مدير إدارة المشاريع. '
       'لن تُحفظ الكمية حتى تتم الموافقة.',
     );
   }
@@ -1378,7 +1513,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
     // ==========================================================
     // قراءة أحدث بيانات البند قبل القرار
     // ==========================================================
-    // مدير التكلفة والإنتاج قد يكون وافق للتو على كمية إضافية أو رفض الطلب،
+    // مدير إدارة المشاريع قد يكون وافق للتو على كمية أو رفض الطلب،
     // فالقرار لا يُبنى على بيانات قديمة (كان الطلب يظهر مرتين).
     try {
       final fresh =
@@ -1410,8 +1545,8 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
     // ==========================================================
     // قبل الكتابة: هل يتجاوز الإدخال الحد المسموح؟
     // ==========================================================
-    // إن تجاوز، تُفتح واجهة «كمية إضافية» ويُرسل الطلب إلى مدير
-    // التكلفة والإنتاج، ولا تُحفظ الكمية حتى يوافق (كما هو مطلوب).
+    // إن تجاوز، تُفتح واجهة «كمية إضافية» (كمية أو وقت) ويُرسل
+    // الطلب إلى مدير إدارة المشاريع، ولا تُحفظ الكمية حتى يوافق.
     final allowance =
         _allowance ?? ItemAllowance.fromData(_itemData ?? const {});
     final enteredDouble = entered;
@@ -1436,7 +1571,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
 
     setState(() => _savingQuantity = true);
 
-    // تُعلن قبل try لتكون مرئية داخل catch عند رفع الطلب لمدير التكلفة والإنتاج.
+    // تُعلن قبل try لتكون مرئية داخل catch عند رفع الطلب للمسؤول.
     double previousExecuted = 0;
     double newExecuted = 0;
     double contractQuantity = 0;
@@ -1485,13 +1620,13 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
           throw Exception(
             'انتهى زمن هذا البند'
             '${end == null ? '' : ' في ${_formatDateValue(end)}'}'
-            '. رُفع طلب تمديد إلى مدير التكلفة والإنتاج، '
+            '. رُفع طلب تمديد إلى مدير إدارة المشاريع، '
             'ولا يمكن تسجيل كميات حتى تتم الموافقة.',
           );
         }
 
         // 2) الكمية: التعاقدية، وأي كمية إضافية لن تتجاوز 20% بموافقة
-        //    مدير التكلفة والإنتاج.
+        //    مدير إدارة المشاريع.
         if (contractQuantity > 0 && newExecuted > allowance.maxQuantity) {
           final remaining = allowance.remaining;
 
@@ -1502,7 +1637,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
               'الكمية المضافة تتجاوز الكمية التعاقدية. '
               'المتبقي: ${_formatNumber(remaining)} '
               '${_stringValue(data['unit'])}. '
-              'رُفع طلب كمية إضافية إلى مدير التكلفة والإنتاج '
+              'رُفع طلب كمية إضافية إلى مدير إدارة المشاريع '
               '(الحد الأقصى 20% من الكمية التعاقدية).',
             );
           }
@@ -1622,7 +1757,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
         '${_stringValue(_itemData?['unit'])}',
       );
     } catch (e) {
-      // رفع الطلب إلى مدير التكلفة والإنتاج إن كان السبب كمية أو زمنًا.
+      // رفع الطلب إلى مدير إدارة المشاريع إن كان السبب كمية أو زمنًا.
       if (requestedExtra || requestedTime) {
         final double excess = requestedExtra
             ? (newExecuted - contractQuantity)
@@ -1738,7 +1873,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
                     child: Text(
                       [
                         if (_allowance?.extraApproved ?? false)
-                          'سمح لك مدير التكلفة والإنتاج بإدخال كمية إضافية حتى '
+                          'سمح لك مدير إدارة المشاريع بإدخال كمية إضافية حتى '
                               '${_formatNumber(_allowance!.extraPercent)}% '
                               'من الكمية التعاقدية.',
                         if ((_allowance?.extensionDays ?? 0) > 0)
@@ -1759,7 +1894,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
             subtitle:
                 'أدخل الكمية التي نفذتها في هذا البند؛ تُضاف إلى الكمية '
                 'المنفذة السابقة ولا تتجاوز الكمية التعاقدية (إلا بكمية '
-                'إضافية معتمدة من مدير التكلفة والإنتاج بحد 20%)، وتُحدَّث معها '
+                'إضافية معتمدة من مدير إدارة المشاريع بحد 20%)، وتُحدَّث معها '
                 'تكلفة التنفيذ وتكاليف المشروع تلقائيًا. '
                 'أول إدخال يسجّل تاريخ بداية البند ويُحسب منه تاريخ الانتهاء.',
             icon: Icons.playlist_add_check,
@@ -1805,7 +1940,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
           if (allowance.extraApproved) ...[
             AppSpacing.verticalSm,
             AppInfoRow(
-              label: 'كمية إضافية معتمدة من مدير التكلفة والإنتاج',
+              label: 'كمية إضافية معتمدة من مدير إدارة المشاريع',
               value: '+${_formatNumber(allowance.extraAllowance)} $unit '
                   '(${_formatNumber(allowance.extraPercent)}%)',
               icon: Icons.verified_outlined,
@@ -1830,11 +1965,16 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
                   AppSpacing.horizontalSm,
                   Expanded(
                     child: Text(
-                      'طلب كمية إضافية قيد مراجعة مدير التكلفة والإنتاج: '
-                      '+${_formatNumber(_pendingExtra!.effectiveQuantity)} '
-                      '$unit '
-                      '(${_formatNumber(_pendingExtra!.effectivePercent)}%). '
-                      'لا يمكن تجاوز الكمية التعاقدية حتى تتم الموافقة.',
+                      _pendingExtra!.kind == ApprovalKind.timeExtension
+                          ? 'طلب زيادة وقت قيد مراجعة مدير إدارة '
+                              'المشاريع (${_pendingExtra!.requestedDays == 2 ? 'يومان' : 'يوم واحد'}). '
+                              'لا تُحتسب الأيام قبل الموافقة.'
+                          : 'طلب كمية إضافية قيد مراجعة مدير إدارة '
+                              'المشاريع: '
+                              '+${_formatNumber(_pendingExtra!.effectiveQuantity)} '
+                              '$unit '
+                              '(${_formatNumber(_pendingExtra!.effectivePercent)}%). '
+                              'لا يمكن تجاوز الكمية التعاقدية حتى تتم الموافقة.',
                       style: AppTextStyles.small.copyWith(
                         color: AppColors.warning,
                       ),
@@ -1848,7 +1988,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
             AppSpacing.verticalSm,
             Text(
               'الكمية المنفذة تجاوزت الكمية التعاقدية دون موافقة. '
-              'راجع مدير التكلفة والإنتاج.',
+              'راجع مدير إدارة المشاريع.',
               style: AppTextStyles.small.copyWith(color: AppColors.danger),
             ),
           ],
@@ -1904,7 +2044,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
             AppSpacing.verticalSm,
             Text(
               'استُهلكت الكمية المسموحة لهذا البند. إن كانت لديك كمية '
-              'أخرى فاطلب كمية إضافية من مدير التكلفة والإنتاج.',
+              'أخرى فاطلب كمية إضافية من مدير إدارة المشاريع.',
               style: AppTextStyles.small,
               textAlign: TextAlign.center,
             ),
@@ -3224,9 +3364,15 @@ class _ExtraRequestInput {
   const _ExtraRequestInput({
     required this.extra,
     required this.note,
+    this.isTime = false,
+    this.days = 1,
   });
 
   final double extra;
+
+  /// نوع الطلب: كمية (extra) أو وقت (isTime + days).
+  final bool isTime;
+  final int days;
   final String note;
 }
 
