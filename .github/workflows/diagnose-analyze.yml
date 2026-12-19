@@ -1,0 +1,50 @@
+name: Diagnose Dart errors (annotations)
+
+# workflow مؤقت: يحوّل أخطاء المدقّق والبناء إلى annotations
+# تُقرأ عبر API لتشخيص فشل البناء في بيئة بلا سجلات مباشرة.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Analyze (structured errors → annotations)
+        run: |
+          flutter analyze --no-pub > analyze.log 2>&1 || true
+          echo "== analyze head =="
+          head -20 analyze.log
+          echo "== error lines =="
+          grep -E "^\s*error\s*•" analyze.log || true
+          grep -E "^\s*error\s*•" analyze.log | head -8 | while IFS= read -r line; do
+            echo "::error title=flutter analyze::$line"
+          done
+
+      - name: Build web (capture errors → annotations)
+        run: |
+          set -o pipefail
+          flutter build web --release 2>&1 | tee build.log || {
+            echo "== build failed; error lines =="
+            grep -nE "Error|error:" build.log | head -30 || true
+            grep -E "Error|error:" build.log | head -8 | while IFS= read -r line; do
+              echo "::error title=flutter build::$line"
+            done
+            exit 1
+          }
