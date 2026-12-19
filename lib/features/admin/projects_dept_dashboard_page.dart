@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 
 import '../../core/constants/roles.dart';
 import '../../core/services/governorate_scope.dart';
+import '../../core/services/item_approvals.dart';
+import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/project_statistics.dart';
 import '../../core/widgets/app_widgets.dart';
+import '../quality/approvals_page.dart';
 import 'department_users_page.dart';
 import 'item_band_page.dart';
 import 'material_page.dart' as materials;
@@ -33,6 +36,9 @@ class _ProjectsDeptDashboardPageState
   /// نطاق المحافظة (فارغ = كل المحافظات).
   GovernorateScope _scope = GovernorateScope.unresolved;
 
+  /// نطاق الوصول لمشاريع المحافظة (لعرض طلبات البنود وفتحها).
+  ProjectAccess _access = ProjectAccess.pending;
+
   @override
   void initState() {
     super.initState();
@@ -41,8 +47,12 @@ class _ProjectsDeptDashboardPageState
 
   Future<void> _loadScope() async {
     final scope = await GovernorateScope.current();
+    final access = await ProjectAccess.resolve();
     if (!mounted) return;
-    setState(() => _scope = scope);
+    setState(() {
+      _scope = scope;
+      _access = access;
+    });
   }
 
   /// استعلام المشاريع المقيّد بالمحافظة (حقل واحد، بلا فهرس مركّب).
@@ -110,6 +120,53 @@ class _ProjectsDeptDashboardPageState
               padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
               children: [
                 _header(),
+                const SizedBox(height: 28),
+                // ======================================================
+                // أيقونتا طلبات تجاوز الكمية والوقت (قرار هذا الدور)
+                // ======================================================
+                const Text(
+                  'طلبات تحتاج مراجعتك',
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.bold,
+                    color: _ink,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'يظهر عدد الطلبات المعلّقة لكل أيقونة؛ الموافقة على الكمية '
+                  'لا تتجاوز 20% من كمية البند، والوقت يوم أو يومين.',
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (!_access.isResolved)
+                  _loading()
+                else
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      _approvalCard(
+                        context,
+                        title: 'تجاوز كمية البند',
+                        subtitle: 'الكميات المنفذة الزائدة — بموافقة حتى 20%',
+                        icon: Icons.add_chart_outlined,
+                        color: AppColors.warning,
+                        kind: ApprovalKind.extraQuantity,
+                      ),
+                      _approvalCard(
+                        context,
+                        title: 'تجاوز الوقت للبند',
+                        subtitle: 'تمديد مدة البند — يوم أو يومان',
+                        icon: Icons.more_time_outlined,
+                        color: AppColors.info,
+                        kind: ApprovalKind.timeExtension,
+                      ),
+                    ],
+                  ),
                 const SizedBox(height: 28),
                 _sectionHeader(
                   context,
@@ -382,6 +439,110 @@ class _ProjectsDeptDashboardPageState
         icon: Icon(icon, size: 19),
         label: Text(title),
         style: OutlinedButton.styleFrom(backgroundColor: AppColors.surface, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16)),
+      );
+
+  /// أيقونة طلب تجاوز (كمية/وقت): تُظهر عدد الطلبات المعلّقة في
+  /// مشاريع محافظتك، وتفتح صفحة البت فيها.
+  Widget _approvalCard(
+    BuildContext context, {
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color color,
+    required String kind,
+  }) =>
+      StreamBuilder<List<ItemApproval>>(
+        stream: ItemApprovals.stream(
+          access: _access,
+          kind: kind,
+          status: ApprovalStatus.pending,
+        ),
+        builder: (context, snapshot) {
+          final bool loading = !snapshot.hasData;
+          final int pending = snapshot.data?.length ?? 0;
+          final Widget badge = loading
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: pending > 0
+                        ? color.withValues(alpha: 0.14)
+                        : AppColors.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    '$pending',
+                    style: TextStyle(
+                      color: pending > 0 ? color : AppColors.textSecondary,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                  ),
+                );
+          return Material(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(20),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => _push(
+                context,
+                ApprovalsPage(
+                  kind: kind,
+                  projectIds: _access.projectIds.toList(),
+                  access: _access,
+                ),
+              ),
+              child: Container(
+                width: 320,
+                padding: const EdgeInsets.all(16),
+                decoration: _cardDecoration(),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: 0.09),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(icon, color: color),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: _ink,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            subtitle,
+                            style: const TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    badge,
+                    const SizedBox(width: 4),
+                    const Icon(Icons.chevron_left, color: AppColors.textLight),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
       );
 
   Widget _loading() => const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()));

@@ -806,8 +806,10 @@ service cloud.firestore {
       allow create: if canCreateScopedRecord(request.resource.data) &&
         isProjectSupervisor() &&
         request.resource.data.get('requestedBy', '') == request.auth.uid;
+      // البت في طلبات الكمية/الوقت/التكاليف: مدير إدارة المشاريع
+      // (تجاوز الكمية ≤20% وتمديد يوم أو يومين) أو مدير التكلفة والإنتاج.
       allow update: if isGeneralManager() || (
-        isQualityCostManager() &&
+        (isQualityCostManager() || isProjectsDepartmentManager()) &&
         canAccessScopedRecord(resource.data) && canAccessScopedRecord(request.resource.data) &&
         scopeUnchanged() &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([

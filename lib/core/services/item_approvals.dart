@@ -8,9 +8,10 @@ import 'project_access.dart';
 //
 // القاعدة:
 //   • الكمية القصوى المسموحة للمشرف = الكمية التعاقدية، إلا إذا وافق
-//     مدير التكلفة والإنتاج على كمية إضافية بحد أقصى 20% من التعاقدية.
+//     المسؤول (مدير إدارة المشاريع أو مدير التكلفة والإنتاج) على كمية
+//     إضافية بحد أقصى 20% من التعاقدية.
 //   • زمن البند = مدة العقد من أول يوم يسجّل فيه المشرف كمية منفذة،
-//     إلا إذا وافق مدير التكلفة والإنتاج على تمديد.
+//     إلا إذا وافق المسؤول على تمديد (يوم أو يومان).
 //
 // كل طلب يُخزَّن في `item_approvals`، وتُنسخ الموافقة إلى وثيقة البند
 // بحقول واضحة ليقرأها المشرف دون استعلام إضافي:
@@ -49,6 +50,19 @@ class ApprovalKind {
         return 'طلب';
     }
   }
+
+  /// المسؤول الذي تُوجَّه إليه رسائل الإرسال حسب نوع الطلب.
+  ///
+  /// الكمية والوقت يبت فيهما مدير إدارة المشاريع (أيقونتا تجاوز
+  /// الكمية وتجاوز الوقت في لوحته)، والتكاليف لمدير التكلفة والإنتاج.
+  static String approverLabel(String kind) {
+    switch (kind) {
+      case costOverrun:
+        return 'مدير التكلفة والإنتاج';
+      default:
+        return 'مدير إدارة المشاريع';
+    }
+  }
 }
 
 /// حالات الطلب.
@@ -80,7 +94,7 @@ const double maxExtraQuantityPercent = 20;
 /// يدخل الفعلية. أي تجاوز فوق هذه النسبة يُحوّل إلى طلب موافقة.
 const double maxCostOverrunPercent = 20;
 
-/// خطأ في إرسال طلب إلى مدير التكلفة والإنتاج، برسالة عربية جاهزة للعرض.
+/// خطأ في إرسال طلب إلى المسؤول، برسالة عربية جاهزة للعرض.
 class ItemApprovalException implements Exception {
   const ItemApprovalException(this.message);
 
@@ -90,11 +104,40 @@ class ItemApprovalException implements Exception {
   String toString() => message;
 }
 
+/// نسبة التجاوز الفعلية المطلوبة في طلب الكمية (من الكمية التعاقدية).
+///
+/// تختلف عن `requestedPercent` المخزَّنة: النسبة المخزَّنة مقيّدة بسقف
+/// 20% لحظة الإدخال، بينما الكمية المطلوبة قد تتجاوز السقف؛ فنحسب
+/// النسبة الفعلية من الكمية حتى يرى المسؤول الحقيقة.
+double extraRequestedPercent(ItemApproval approval) {
+  if (approval.contractQuantity <= 0) {
+    return approval.requestedPercent;
+  }
+  if (approval.requestedQuantity > 0) {
+    return approval.requestedQuantity /
+        approval.contractQuantity *
+        100;
+  }
+  return approval.requestedPercent;
+}
+
+/// هل يملك المسؤول صلاحية الموافقة على طلب الكمية الإضافية؟
+///
+/// القاعدة: طلب معلّق، وتجاوزه لا يتجاوز 20% من الكمية التعاقدية.
+/// ما زاد عن ذلك يُعرض عليه للمراجعة (يرفض أو يطلب تعديلًا)، لا يُوافق.
+bool canApproveExtraQuantity(ItemApproval approval) {
+  if (approval.kind != ApprovalKind.extraQuantity) return false;
+  if (!approval.isPending) return false;
+  if (approval.contractQuantity <= 0) return false;
+  return extraRequestedPercent(approval) <=
+      maxExtraQuantityPercent + 0.0001;
+}
+
 /// حساب «الكمية الإضافية» قبل تسجيل كمية منفذة.
 ///
 /// يفصل هذا الصنف كل الحساب في مكان واحد قابل للاختبار، فتستخدمه
 /// صفحة المشرف في القرار: هل الإدخال داخل الحد المسموح؟ وهل يحتاج
-/// طلب كمية إضافية من مدير التكلفة والإنتاج؟ وكم النسبة المطلوبة؟
+/// طلب كمية إضافية إلى مدير إدارة المشاريع؟ وكم النسبة المطلوبة؟
 ///
 /// مثال: تعاقدية 700، منفذة 650، والمشرف أدخل 100:
 ///   الإجمالي 750  ← يتجاوز التعاقدية بـ 50
@@ -405,7 +448,7 @@ class ItemApproval {
 
   /// الكمية الإضافية المطلوبة بالوحدات (ما يتجاوز الكمية التعاقدية).
   ///
-  /// هي الرقم الذي يقرأه مدير التكلفة والإنتاج ويوافق عليه؛ النسبة مشتقة منها.
+  /// هي الرقم الذي يقرأه المسؤول ويوافق عليه؛ النسبة مشتقة منها.
   final double requestedQuantity;
 
   /// إجمالي الكمية المنفذة المطلوب الوصول إليه بعد الموافقة
@@ -815,11 +858,12 @@ class ItemApprovals {
       rethrow;
     } on FirebaseException catch (e) {
       throw ItemApprovalException(
-        'تعذر إرسال الطلب إلى مدير التكلفة والإنتاج (${e.code}).',
+        'تعذر إرسال الطلب إلى ${ApprovalKind.approverLabel(kind)} '
+        '(${e.code}).',
       );
     } catch (e) {
       throw ItemApprovalException(
-        'تعذر إرسال الطلب إلى مدير التكلفة والإنتاج.\n$e',
+        'تعذر إرسال الطلب إلى ${ApprovalKind.approverLabel(kind)}.\n$e',
       );
     }
   }
@@ -834,6 +878,20 @@ class ItemApprovals {
     required String decidedBy,
     String note = '',
   }) async {
+    // لا تُعتمد إلا طلبات معلّقة من النوع نفسه: قد يبت فيها أكثر من
+    // مسؤول (مدير إدارة المشاريع ومدير التكلفة والإنتاج) فلا يُعاد
+    // البت في طلب قُرّر سابقًا.
+    if (approval.kind != ApprovalKind.extraQuantity) {
+      throw const ItemApprovalException(
+        'هذا الطلب ليس طلب كمية إضافية.',
+      );
+    }
+    if (!approval.isPending) {
+      throw const ItemApprovalException(
+        'تم البت في هذا الطلب سابقًا؛ حدّث القائمة.',
+      );
+    }
+
     final double safePercent =
         percent.clamp(0, maxExtraQuantityPercent).toDouble();
 
@@ -878,6 +936,22 @@ class ItemApprovals {
     required String decidedBy,
     String note = '',
   }) async {
+    if (approval.kind != ApprovalKind.timeExtension) {
+      throw const ItemApprovalException(
+        'هذا الطلب ليس طلب تمديد وقت.',
+      );
+    }
+    if (!approval.isPending) {
+      throw const ItemApprovalException(
+        'تم البت في هذا الطلب سابقًا؛ حدّث القائمة.',
+      );
+    }
+    if (days < 1 || days > 2) {
+      throw const ItemApprovalException(
+        'التمديد المعتمد يوم أو يومان فقط.',
+      );
+    }
+
     final itemRef = _firestore.collection('items').doc(approval.itemId);
     final snapshot = await itemRef.get();
     final data = snapshot.data() ?? <String, dynamic>{};
@@ -984,6 +1058,12 @@ class ItemApprovals {
     required String decidedBy,
     String note = '',
   }) async {
+    if (!approval.isPending) {
+      throw const ItemApprovalException(
+        'تم البت في هذا الطلب سابقًا؛ حدّث القائمة.',
+      );
+    }
+
     await _collection.doc(approval.id).set(
       <String, dynamic>{
         'status': ApprovalStatus.rejected,
