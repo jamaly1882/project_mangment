@@ -757,7 +757,13 @@ class DailyReportTemplateData {
         projectData['governorateName'] ?? report['governorate'],
         fallback: 'صنعاء',
       ),
-      contractValue: contractValue > 0 ? contractValue : _itemsContractValue(boqRows),
+      contractValue: contractValue > 0
+          ? contractValue
+          : (ProjectCosts.nonNegative(projectData['boqGrandTotal']) > 0
+              ? ProjectCosts.nonNegative(projectData['boqGrandTotal'])
+              : (ProjectCosts.nonNegative(projectData['boqTotal']) > 0
+                  ? ProjectCosts.nonNegative(projectData['boqTotal'])
+                  : _itemsContractValue(boqRows))),
       contractDuration: ProjectCosts.nonNegative(projectData['duration']),
       reportNumber: reportNumber,
       date: dayStart,
@@ -820,10 +826,12 @@ class DailyReportTemplateData {
     return ad.compareTo(bd);
   }
 
-  /// سعر الوحدة: السعر المخزن، ثم تكلفة التحليل، ثم السعر السابق.
+  /// سعر الوحدة: السعر المخزن، ثم سعر جدول الكميات، ثم تكلفة التحليل، ثم السعر السابق.
   static double _unitPriceOf(Map<String, dynamic> item) {
     final direct = ProjectCosts.nonNegative(item['unitPrice']);
     if (direct > 0) return direct;
+    final boqPrice = ProjectCosts.nonNegative(item['boqUnitPrice']);
+    if (boqPrice > 0) return boqPrice;
     final analysis = ProjectCosts.totalUnitCost(item);
     if (analysis > 0) return analysis;
     return ProjectCosts.nonNegative(item['previousPrice']);
@@ -876,7 +884,7 @@ class DailyReportTemplateData {
       a.year == b.year && a.month == b.month && a.day == b.day;
 
   static String _itemName(Map<String, dynamic> item) {
-    final name = _text(item['typeName'] ?? item['name']);
+    final name = _text(item['name'] ?? item['typeName']);
     return name.isEmpty ? 'بند بدون اسم' : name;
   }
 

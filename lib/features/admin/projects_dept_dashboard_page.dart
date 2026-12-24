@@ -7,12 +7,13 @@ import '../../core/services/governorate_scope.dart';
 import '../../core/services/item_approvals.dart';
 import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/costs.dart';
 import '../../core/utils/project_statistics.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../quality/approvals_page.dart';
 import 'department_users_page.dart';
-import 'item_band_page.dart';
 import 'material_page.dart' as materials;
+import 'project_boq_import_page.dart';
 import 'project_managers_page.dart';
 import 'projects_page.dart';
 
@@ -65,11 +66,28 @@ class _ProjectsDeptDashboardPageState
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
   }
 
-  /// صفحة المشاريع مقيّدة بمحافظة الحساب.
+  /// صفحة المشاريع مقيّدة بمحافظة الحساب مع خيار استيراد إكسل لكل مشروع.
   ProjectsPage _projectsPage() => ProjectsPage(
         governorateId: _scope.isScoped ? _scope.governorateId : null,
         governorateName: _scope.isScoped ? _scope.governorateName : null,
+        showExcelImport: true,
       );
+
+  void _openBoqImport(
+    BuildContext context, {
+    required String projectId,
+    required String projectName,
+    String projectCode = '',
+  }) {
+    _push(
+      context,
+      ProjectBoqImportPage(
+        projectId: projectId,
+        projectName: projectName,
+        projectCode: projectCode,
+      ),
+    );
+  }
 
   DepartmentUsersPage _usersPage() => DepartmentUsersPage(
         title: 'مستخدمو إدارة المشاريع',
@@ -171,7 +189,8 @@ class _ProjectsDeptDashboardPageState
                 _sectionHeader(
                   context,
                   title: 'المشاريع',
-                  subtitle: 'معاينة حتى 5 مشاريع؛ القائمة الكاملة في إدارة المشاريع',
+                  subtitle:
+                      'اختر أي مشروع لاستيراد أي ملف بنود (Excel / PDF / Word / CSV / أي ملف)',
                   button: 'إدارة المشاريع',
                   onPressed: () => _push(context, _projectsPage()),
                 ),
@@ -304,8 +323,8 @@ class _ProjectsDeptDashboardPageState
                   spacing: 10,
                   runSpacing: 10,
                   children: [
+                    _tool(context, Icons.folder_copy_outlined, 'إدارة المشاريع واستيراد إكسل', () => _push(context, _projectsPage())),
                     _tool(context, Icons.engineering_outlined, 'مديرو المشاريع', () => _push(context, const ProjectManagersPage())),
-                    _tool(context, Icons.list_alt_outlined, 'بنود العمل', () => _push(context, const ItemBandPage())),
                     _tool(context, Icons.inventory_2_outlined, 'المواد', () => _push(context, const materials.MaterialPage())),
                   ],
                 ),
@@ -320,7 +339,8 @@ class _ProjectsDeptDashboardPageState
   Widget _header() => const AppDashboardHero(
         eyebrow: 'إدارة المشاريع',
         title: 'لوحة مدير إدارة المشاريع',
-        subtitle: 'كل ما تحتاجه لمتابعة المشاريع وفريق العمل في مكان واحد.',
+        subtitle:
+            'أنشئ المشاريع، واستورد ملف إكسل لبنود كل مشروع (اسم البند والوحدة والسعر والإجمالي)، وأدر فريق العمل في مكان واحد.',
         icon: Icons.account_tree_outlined,
         badgeText: 'إدارة المشاريع',
         badgeIcon: Icons.badge_outlined,
@@ -366,42 +386,124 @@ class _ProjectsDeptDashboardPageState
 
   Widget _projectCard(BuildContext context, QueryDocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data();
+    final name = (data['name'] ?? 'مشروع بدون اسم').toString();
+    final code = (data['code'] ?? '').toString();
     final active = (data['status'] ?? 'active') == 'active';
-    final location = [data['governorateName'], data['districtName']].where((v) => v != null && v.toString().trim().isNotEmpty).join(' • ');
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(16),
-      decoration: _cardDecoration(),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const CircleAvatar(
-            backgroundColor: AppColors.surfaceSubtle,
-            child: Icon(Icons.business_outlined, color: _blue),
-          ),
-          const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text((data['name'] ?? 'مشروع بدون اسم').toString(), style: const TextStyle(fontWeight: FontWeight.bold, color: _ink)),
-            const SizedBox(height: 4),
-            Text('رقم المشروع: ${data['code'] ?? '—'}', style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-          ])),
-          _badge(active ? 'نشط' : 'غير نشط', active),
-        ]),
-        const SizedBox(height: 12),
-        Text('المدير: ${(data['managerName'] ?? '').toString().trim().isEmpty ? 'غير معين' : data['managerName']}', style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-        if (location.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(location, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12))),
-        const Divider(height: 24),
-        Wrap(spacing: 8, children: [
-          TextButton.icon(
-            onPressed: () => showDialog<void>(context: context, barrierDismissible: false, builder: (_) => ProjectFormDialog(projectId: doc.id, existingData: data)),
-            icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('تعديل'),
-          ),
-          TextButton.icon(
-            onPressed: () => confirmDeleteProject(context, doc.id, data),
-            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
-            icon: const Icon(Icons.delete_outline, size: 18), label: const Text('حذف'),
-          ),
-        ]),
-      ]),
+    final location = [data['governorateName'], data['districtName']]
+        .where((v) => v != null && v.toString().trim().isNotEmpty)
+        .join(' • ');
+    final int boqCount = ProjectCosts.nonNegative(data['boqItemsCount']).round();
+    final double boqTotal = ProjectCosts.nonNegative(data['boqGrandTotal']) > 0
+        ? ProjectCosts.nonNegative(data['boqGrandTotal'])
+        : ProjectCosts.nonNegative(data['boqTotal']);
+    final String boqFile = (data['boqFileName'] ?? '').toString().trim();
+
+    return Material(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => _openBoqImport(
+          context,
+          projectId: doc.id,
+          projectName: name,
+          projectCode: code,
+        ),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(16),
+          decoration: _cardDecoration(),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const CircleAvatar(
+                backgroundColor: AppColors.surfaceSubtle,
+                child: Icon(Icons.business_outlined, color: _blue),
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(name, style: const TextStyle(fontWeight: FontWeight.bold, color: _ink)),
+                const SizedBox(height: 4),
+                Text('رقم المشروع: ${code.trim().isEmpty ? '—' : code}', style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+              ])),
+              _badge(active ? 'نشط' : 'غير نشط', active),
+            ]),
+            const SizedBox(height: 12),
+            Text('المدير: ${(data['managerName'] ?? '').toString().trim().isEmpty ? 'غير معين' : data['managerName']}', style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+            if (location.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(location, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12))),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: boqCount > 0
+                    ? AppColors.success.withValues(alpha: 0.08)
+                    : AppColors.primary.withValues(alpha: 0.07),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    boqCount > 0 ? Icons.table_chart_outlined : Icons.upload_file_outlined,
+                    size: 16,
+                    color: boqCount > 0 ? AppColors.success : _blue,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      boqCount > 0
+                          ? 'البنود المستوردة: $boqCount بند'
+                              '${boqTotal > 0 ? ' • الإجمالي: ${ProjectCosts.formatNumber(boqTotal)}' : ''}'
+                              '${boqFile.isNotEmpty ? ' ($boqFile)' : ''}'
+                          : 'لم يُستورد ملف إكسل للبنود بعد — اضغط لاستيراد البنود',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: boqCount > 0 ? AppColors.success : _blue,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 22),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                ElevatedButton.icon(
+                  onPressed: () => _openBoqImport(
+                    context,
+                    projectId: doc.id,
+                    projectName: name,
+                    projectCode: code,
+                  ),
+                  icon: const Icon(Icons.upload_file_outlined, size: 18),
+                  label: Text(
+                    boqCount > 0
+                        ? 'بنود المشروع واستيراد ملف ($boqCount بند)'
+                        : 'استيراد ملف بنود المشروع (أي ملف)',
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    barrierDismissible: false,
+                    builder: (_) => ProjectFormDialog(projectId: doc.id, existingData: data),
+                  ),
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: const Text('تعديل'),
+                ),
+                TextButton.icon(
+                  onPressed: () => confirmDeleteProject(context, doc.id, data),
+                  style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: const Text('حذف'),
+                ),
+              ],
+            ),
+          ]),
+        ),
+      ),
     );
   }
 

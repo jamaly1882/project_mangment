@@ -9,6 +9,7 @@ import '../../core/utils/costs.dart';
 import '../../core/utils/project_location.dart';
 import '../../core/utils/project_statistics.dart';
 import '../../core/widgets/app_widgets.dart';
+import 'project_boq_import_page.dart';
 
 /// Deletes only the project document. Related records are not removed by Firestore.
 Future<bool> confirmDeleteProject(
@@ -44,6 +45,7 @@ class ProjectsPage extends StatefulWidget {
     super.key,
     this.governorateId,
     this.governorateName,
+    this.showExcelImport = true,
   });
 
   /// تقييد الصفحة بمحافظة (يُمرَّر من شاشة مشرف المحافظة أو مديرها).
@@ -51,6 +53,9 @@ class ProjectsPage extends StatefulWidget {
   /// فارغ = كل المحافظات (المشرف الرئيسي العام).
   final String? governorateId;
   final String? governorateName;
+
+  /// إظهار خيار «استيراد ملف إكسل للبنود» عند اختيار المشروع (لمدير إدارة المشاريع).
+  final bool showExcelImport;
 
   @override
   State<ProjectsPage> createState() => _ProjectsPageState();
@@ -290,6 +295,30 @@ class _ProjectsPageState extends State<ProjectsPage> {
   }
 
   // ============================================================
+  // استيراد ملف إكسل لبنود المشروع
+  // ============================================================
+
+  void _openBoqImport(
+    String projectId,
+    Map<String, dynamic> data,
+  ) {
+    final String name =
+        (data['name'] ?? 'مشروع بدون اسم').toString().trim();
+    final String code =
+        (data['code'] ?? '').toString().trim();
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => ProjectBoqImportPage(
+          projectId: projectId,
+          projectName: name.isEmpty ? 'مشروع بدون اسم' : name,
+          projectCode: code,
+        ),
+      ),
+    );
+  }
+
+  // ============================================================
   // الصفحة
   // ============================================================
 
@@ -326,8 +355,9 @@ class _ProjectsPageState extends State<ProjectsPage> {
 
               AppPageHeader(
                 title: 'إدارة المشاريع',
-                subtitle:
-                    'إضافة ومتابعة وإدارة مشاريع النظام',
+                subtitle: widget.showExcelImport
+                    ? 'إضافة المشاريع واختيار أي مشروع لاستيراد أي ملف لبنوده (Excel / PDF / Word / CSV / أي ملف)'
+                    : 'إضافة ومتابعة وإدارة مشاريع النظام',
                 icon: Icons.business,
               ),
 
@@ -373,8 +403,9 @@ class _ProjectsPageState extends State<ProjectsPage> {
 
               AppSectionTitle(
                 title: 'المشاريع المضافة',
-                subtitle:
-                    'اضغط على المشروع لعرض تفاصيله',
+                subtitle: widget.showExcelImport
+                    ? 'اختر المشروع لعرض تفاصيله أو لاستيراد أي ملف لبنود المشروع'
+                    : 'اضغط على المشروع لعرض تفاصيله',
                 icon: Icons.business_center,
               ),
 
@@ -490,6 +521,14 @@ class _ProjectsPageState extends State<ProjectsPage> {
                             projectId:
                                 doc.id,
                             data: data,
+                            showExcelImport:
+                                widget.showExcelImport,
+                            onImportExcel: () {
+                              _openBoqImport(
+                                doc.id,
+                                data,
+                              );
+                            },
                             onEdit: () {
                               _showEditProjectDialog(
                                 doc.id,
@@ -610,7 +649,9 @@ class _ProjectsPageState extends State<ProjectsPage> {
 class _ProjectCard extends StatefulWidget {
   final String projectId;
   final Map<String, dynamic> data;
+  final bool showExcelImport;
 
+  final VoidCallback onImportExcel;
   final VoidCallback onEdit;
   final VoidCallback onToggleStatus;
   final VoidCallback onDelete;
@@ -618,6 +659,8 @@ class _ProjectCard extends StatefulWidget {
   const _ProjectCard({
     required this.projectId,
     required this.data,
+    this.showExcelImport = true,
+    required this.onImportExcel,
     required this.onEdit,
     required this.onToggleStatus,
     required this.onDelete,
@@ -832,6 +875,15 @@ class _ProjectCardState
     final duration =
         data['duration'];
 
+    final int boqItemsCount =
+        ProjectCosts.nonNegative(data['boqItemsCount']).round();
+    final double boqTotal =
+        ProjectCosts.nonNegative(data['boqGrandTotal']) > 0
+            ? ProjectCosts.nonNegative(data['boqGrandTotal'])
+            : ProjectCosts.nonNegative(data['boqTotal']);
+    final String boqFileName =
+        (data['boqFileName'] ?? '').toString().trim();
+
     return AppCard(
       padding:
           const EdgeInsets.all(18),
@@ -961,6 +1013,36 @@ class _ProjectCardState
             ),
           ),
 
+          // خيار سريع وواضح لاستيراد أي ملف بنود عند اختيار المشروع.
+          if (widget.showExcelImport) ...[
+            AppSpacing.verticalSm,
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                ElevatedButton.icon(
+                  onPressed: widget.onImportExcel,
+                  icon: const Icon(Icons.upload_file_outlined, size: 18),
+                  label: Text(
+                    boqItemsCount > 0
+                        ? 'استيراد / تحديث ملف البنود ($boqItemsCount بند)'
+                        : 'استيراد ملف بنود المشروع (أي ملف)',
+                  ),
+                ),
+                if (boqTotal > 0)
+                  Text(
+                    'إجمالي جدول الكميات: ${ProjectCosts.formatNumber(boqTotal)}'
+                    '${boqFileName.isNotEmpty ? ' • $boqFileName' : ''}',
+                    style: AppTextStyles.small.copyWith(
+                      color: AppColors.success,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+
           // ======================================================
           // التفاصيل
           // ======================================================
@@ -1055,6 +1137,52 @@ class _ProjectCardState
                 label: 'مدة المشروع',
                 value: '$duration يوم',
               ),
+
+            if (widget.showExcelImport) ...[
+              AppSpacing.verticalMd,
+              const Divider(),
+              AppSpacing.verticalMd,
+              Row(
+                children: [
+                  const Icon(
+                    Icons.table_chart_outlined,
+                    color: AppColors.primary,
+                  ),
+                  AppSpacingHorizontal.sm,
+                  const Expanded(
+                    child: Text(
+                      'بنود المشروع (استيراد أي ملف)',
+                      style: AppTextStyles.sectionTitle,
+                    ),
+                  ),
+                ],
+              ),
+              AppSpacing.verticalSm,
+              AppInfoRow(
+                icon: Icons.format_list_numbered,
+                label: 'عدد البنود المستوردة',
+                value: boqItemsCount > 0 ? '$boqItemsCount بند' : 'لم تُستورد بعد',
+              ),
+              if (boqTotal > 0)
+                AppInfoRow(
+                  icon: Icons.receipt_long_outlined,
+                  label: 'إجمالي جدول الكميات',
+                  value: ProjectCosts.formatNumber(boqTotal),
+                ),
+              if (boqFileName.isNotEmpty)
+                AppInfoRow(
+                  icon: Icons.attach_file_outlined,
+                  label: 'آخر ملف بنود مستورد',
+                  value: boqFileName,
+                ),
+              AppSpacing.verticalSm,
+              AppButton(
+                text: 'استيراد أي ملف بنود للمشروع وعرض جدول الكميات',
+                icon: Icons.upload_file_outlined,
+                expanded: true,
+                onPressed: widget.onImportExcel,
+              ),
+            ],
 
             AppSpacing.verticalMd,
 

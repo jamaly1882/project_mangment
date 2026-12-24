@@ -239,9 +239,10 @@ service cloud.firestore {
       let hasDefinition = nonEmptyString(definitionId);
       let hasType = nonEmptyString(typeId);
       let isCustomItem = data.get('customItem', false) == true;
+      let isExcelImported = data.get('importedFromExcel', false) == true;
       return nonEmptyString(projectId) && exists(projectPath(projectId)) && (
-        (isCustomItem && !hasDefinition && !hasType) ||
-        (!isCustomItem && hasDefinition && hasType &&
+        ((isCustomItem || isExcelImported) && !hasDefinition && !hasType) ||
+        (!isCustomItem && !isExcelImported && hasDefinition && hasType &&
           exists(itemDefinitionPath(definitionId)) &&
           exists(itemTypePath(definitionId, typeId)) &&
           get(projectPath(projectId)).data.get('governorateId', '') ==
@@ -254,7 +255,9 @@ service cloud.firestore {
           resource.data.get('itemDefinitionId', '') &&
         request.resource.data.get('typeId', '') == resource.data.get('typeId', '') &&
         request.resource.data.get('customItem', false) ==
-          resource.data.get('customItem', false);
+          resource.data.get('customItem', false) &&
+        request.resource.data.get('importedFromExcel', false) ==
+          resource.data.get('importedFromExcel', false);
     }
 
     /// Cost details and cost-change logs stay bound to the project on their item.

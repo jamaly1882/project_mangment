@@ -17,6 +17,7 @@ import '../../core/constants/roles.dart';
 import '../../core/services/governorate_scope.dart';
 import '../../core/widgets/cost_lines_editor.dart';
 import '../../core/widgets/cost_table_editor.dart';
+import '../quality/set_item_contract_duration_page.dart';
 
 /// تفاصيل بند المشروع: اختيار المعدة ومشرف البند وتحديد الاستهلاك المخطط
 /// وتكاليف البند (المواد، أجور العمالة، المعدات، المحروقات).
@@ -803,8 +804,15 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
 
     final typeName =
         _stringValue(data['typeName'], defaultValue: 'بدون نوع');
+    final isExcelImported = data['importedFromExcel'] == true;
     final code = _stringValue(data['code'], defaultValue: '—');
     final projectName = _projectName ?? widget.projectId;
+    final boqUnitPrice = ProjectCosts.nonNegative(data['unitPrice']) > 0
+        ? ProjectCosts.nonNegative(data['unitPrice'])
+        : ProjectCosts.nonNegative(data['boqUnitPrice']);
+    final boqTotal = ProjectCosts.nonNegative(data['boqTotal']) > 0
+        ? ProjectCosts.nonNegative(data['boqTotal'])
+        : ProjectCosts.nonNegative(data['totalPrice']);
 
     final unitOptions = <String>{
       ..._unitOptions,
@@ -815,10 +823,11 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const AppSectionTitle(
+          AppSectionTitle(
             title: 'بيانات البند',
-            subtitle:
-                'البند والنوع والكمية التعاقدية والوحدة وتفاصيل البند',
+            subtitle: isExcelImported
+                ? 'بند مستورد من ملف إكسل (جدول الكميات) — الكمية والوحدة والسعر والإجمالي'
+                : 'البند والنوع والكمية التعاقدية والوحدة وتفاصيل البند',
             icon: Icons.assignment_outlined,
           ),
           AppSpacing.verticalSm,
@@ -829,22 +838,47 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
           ),
           AppSpacing.verticalXs,
           AppInfoRow(
-            label: 'البند',
+            label: isExcelImported ? 'اسم البند' : 'البند',
             value: definitionName,
             icon: Icons.category_outlined,
           ),
+          if (!isExcelImported) ...[
+            AppSpacing.verticalXs,
+            AppInfoRow(
+              label: 'النوع',
+              value: typeName,
+              icon: Icons.list_alt_outlined,
+            ),
+          ] else ...[
+            AppSpacing.verticalXs,
+            const AppInfoRow(
+              label: 'مصدر البند',
+              value: 'مستورد من ملف إكسل (جدول الكميات)',
+              icon: Icons.upload_file_outlined,
+            ),
+          ],
           AppSpacing.verticalXs,
           AppInfoRow(
-            label: 'النوع',
-            value: typeName,
-            icon: Icons.list_alt_outlined,
-          ),
-          AppSpacing.verticalXs,
-          AppInfoRow(
-            label: 'كود البند',
+            label: 'رقم / كود البند',
             value: code,
             icon: Icons.qr_code_2_outlined,
           ),
+          if (boqUnitPrice > 0) ...[
+            AppSpacing.verticalXs,
+            AppInfoRow(
+              label: 'سعر الوحدة (جدول الكميات)',
+              value: ProjectCosts.formatMoney(boqUnitPrice),
+              icon: Icons.sell_outlined,
+            ),
+          ],
+          if (boqTotal > 0) ...[
+            AppSpacing.verticalXs,
+            AppInfoRow(
+              label: 'الإجمالي (جدول الكميات)',
+              value: ProjectCosts.formatMoney(boqTotal),
+              icon: Icons.receipt_long_outlined,
+            ),
+          ],
           AppSpacing.verticalMd,
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1494,12 +1528,37 @@ class _ItemDetailsPageState extends State<ItemDetailsPage> {
             icon: Icons.play_circle_outline,
           ),
           AppSpacing.verticalXs,
-          AppInfoRow(
-            label: 'مدة العقد',
-            value: durationDays <= 0
-                ? 'غير محددة'
-                : '${ProjectCosts.formatNumber(durationDays)} يومًا',
-            icon: Icons.timelapse_outlined,
+          Row(
+            children: [
+              Expanded(
+                child: AppInfoRow(
+                  label: 'مدة العقد',
+                  value: durationDays <= 0
+                      ? 'غير محددة'
+                      : '${ProjectCosts.formatNumber(durationDays)} يومًا',
+                  icon: Icons.timelapse_outlined,
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () async {
+                  final updated = await Navigator.push<bool>(
+                    context,
+                    MaterialPageRoute<bool>(
+                      builder: (_) => SetItemContractDurationPage(
+                        projectId: widget.projectId,
+                        itemId: widget.itemId,
+                        projectName: _projectName ?? '',
+                      ),
+                    ),
+                  );
+                  if (updated == true && mounted) {
+                    await _loadItem();
+                  }
+                },
+                icon: const Icon(Icons.edit_calendar_outlined, size: 17),
+                label: Text(durationDays <= 0 ? 'تحديد المدة' : 'تعديل المدة'),
+              ),
+            ],
           ),
           AppSpacing.verticalXs,
           AppInfoRow(

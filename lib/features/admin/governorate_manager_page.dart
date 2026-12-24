@@ -226,6 +226,7 @@ class _GovernorateManagerPageState extends State<GovernorateManagerPage> {
                           governorateName: _scope.governorateName.isNotEmpty
                               ? _scope.governorateName
                               : _scope.label,
+                          showExcelImport: false,
                         ),
                       ),
                     ),

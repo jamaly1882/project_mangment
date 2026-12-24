@@ -817,10 +817,12 @@ class AdminDailySummaryBuilder {
     );
   }
 
-  /// سعر وحدة البند: السعر المخزن، ثم تكلفة التحليل، ثم السعر السابق.
+  /// سعر وحدة البند: السعر المخزن، ثم سعر جدول الكميات، ثم تكلفة التحليل، ثم السعر السابق.
   static double unitPriceOf(Map<String, dynamic> item) {
     final direct = ProjectCosts.nonNegative(item['unitPrice']);
     if (direct > 0) return direct;
+    final boqPrice = ProjectCosts.nonNegative(item['boqUnitPrice']);
+    if (boqPrice > 0) return boqPrice;
     final analysis = ProjectCosts.totalUnitCost(item);
     if (analysis > 0) return analysis;
     return ProjectCosts.nonNegative(item['previousPrice']);
