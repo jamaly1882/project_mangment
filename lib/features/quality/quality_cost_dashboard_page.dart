@@ -105,11 +105,15 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
     await _auth.signOut();
   }
 
-  void _openItems(String projectId) {
+  void _openItems(String projectId, {String projectName = ''}) {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => ItemsPage(projectId: projectId),
+        builder: (_) => ItemsPage(
+          projectId: projectId,
+          projectName: projectName,
+          contractDurationOnly: true,
+        ),
       ),
     );
   }
@@ -123,7 +127,7 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
     return name.contains(_search) || code.contains(_search);
   }
 
-  /// بطاقة «إضافة ومتابعة بنود المشروع» (نُقلت من لوحة مهندس المشروع).
+  /// بطاقة «بنود المشاريع ومدة العقد»: اختيار المشروع ثم البند وإضافة المدة الزمنية فقط.
   Widget _buildItemsManagementCard() {
     return AppCard(
       padding: EdgeInsets.zero,
@@ -148,7 +152,7 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                 borderRadius: BorderRadius.circular(14),
               ),
               child: const Icon(
-                Icons.list_alt,
+                Icons.timelapse_outlined,
                 color: AppColors.qualityCostManager,
               ),
             ),
@@ -157,10 +161,10 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('البنود', style: AppTextStyles.cardTitle),
+                  Text('بنود المشاريع ومدة العقد', style: AppTextStyles.cardTitle),
                   AppSpacing.verticalXs,
                   const Text(
-                    'إضافة الكميات التعاقدية ومتابعة بنود المشروع',
+                    'اختر المشروع ثم اختر البند (تظهر الوحدة والكمية تلقائيًا) وأضف فقط المدة الزمنية للعقد',
                     style: AppTextStyles.bodySecondary,
                   ),
                 ],
@@ -338,11 +342,11 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                   children: <Widget>[
                     AppDashboardHero(
                       eyebrow: 'إدارة التكلفة والإنتاج',
-                      title: 'بنود المشاريع',
+                      title: 'بنود المشاريع ومدة العقد',
                       subtitle:
-                          'أدخل الكميات التعاقدية لبنود المشاريع وتكاليفها '
-                          'وأسعارها. مهندس المشروع للعرض والإحصاءات، '
-                          'والمشرف لتسجيل الكميات المنفذة.',
+                          'اختر المشروع ثم اختر البند فتظهر الوحدة والكمية '
+                          'المستوردة تلقائيًا، وأضف فقط المدة الزمنية للعقد، '
+                          'وتابع التكاليف والأسعار.',
                       icon: Icons.fact_check_outlined,
                       badgeText: linkedOnly ? 'المشاريع المرتبطة' : 'كل المشاريع',
                       badgeIcon: Icons.filter_alt_outlined,
@@ -517,9 +521,7 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                     ),
                     AppSectionTitle(
                       title: linkedOnly ? 'المشاريع المرتبطة' : 'المشاريع',
-                      subtitle: linkedOnly
-                          ? 'المشاريع المرتبطة بحسابك فقط'
-                          : 'اختر مشروعًا لفتح البنود وإدارتها',
+                      subtitle: 'اختر مشروعًا ثم اختر البند لعرض الوحدة والكمية وإضافة المدة الزمنية للعقد فقط',
                       icon: Icons.business_outlined,
                     ),
                   ],
@@ -577,11 +579,15 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                         final name = _text(data['name'], fallback: 'مشروع');
                         final code = _text(data['code']);
                         final active = data['status'] != 'inactive';
+                        final int boqCount =
+                            (data['boqItemsCount'] is num)
+                                ? (data['boqItemsCount'] as num).toInt()
+                                : 0;
 
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 10),
                           child: AppCard(
-                            onTap: () => _openItems(doc.id),
+                            onTap: () => _openItems(doc.id, projectName: name),
                             child: Row(
                               children: <Widget>[
                                 Container(
@@ -609,7 +615,9 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                                       ),
                                       AppSpacing.verticalXs,
                                       Text(
-                                        'اضغط لإضافة الكميات التعاقدية وإدخال تكاليف البنود',
+                                        boqCount > 0
+                                            ? '$boqCount بند مستورد — اضغط لاختيار البند وإضافة المدة الزمنية للعقد'
+                                            : 'اضغط لاختيار البند وعرض الوحدة والكمية وإضافة المدة الزمنية للعقد فقط',
                                         style: AppTextStyles.bodySecondary,
                                       ),
                                     ],

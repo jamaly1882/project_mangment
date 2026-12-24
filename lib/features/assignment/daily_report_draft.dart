@@ -375,7 +375,11 @@ class DailyReportDraft {
       ),
       district: _text(project['districtName']),
       governorate: _text(project['governorateName'], fallback: 'صنعاء'),
-      contractValue: ProjectCosts.nonNegative(project['contractValue']),
+      contractValue: ProjectCosts.nonNegative(project['contractValue']) > 0
+          ? ProjectCosts.nonNegative(project['contractValue'])
+          : (ProjectCosts.nonNegative(project['boqGrandTotal']) > 0
+              ? ProjectCosts.nonNegative(project['boqGrandTotal'])
+              : ProjectCosts.nonNegative(project['boqTotal'])),
       contractDuration: ProjectCosts.nonNegative(project['duration']),
       reportNumber: reportNumber,
       date: dayStart,
@@ -431,14 +435,16 @@ class DailyReportDraft {
   }
 
   static String _itemName(Map<String, dynamic> item) {
-    final name = _text(item['typeName'] ?? item['name']);
+    final name = _text(item['name'] ?? item['typeName']);
     return name.isEmpty ? 'بند بدون اسم' : name;
   }
 
-  /// سعر الوحدة: السعر المخزن ثم تكلفة التحليل ثم السعر السابق.
+  /// سعر الوحدة: السعر المخزن ثم سعر جدول الكميات ثم تكلفة التحليل ثم السعر السابق.
   static double _unitPrice(Map<String, dynamic> item) {
     final direct = ProjectCosts.nonNegative(item['unitPrice']);
     if (direct > 0) return direct;
+    final boqPrice = ProjectCosts.nonNegative(item['boqUnitPrice']);
+    if (boqPrice > 0) return boqPrice;
     final analysis = ProjectCosts.totalUnitCost(item);
     if (analysis > 0) return analysis;
     return ProjectCosts.nonNegative(item['previousPrice']);

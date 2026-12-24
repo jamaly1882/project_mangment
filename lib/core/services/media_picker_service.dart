@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../config/supabase_config.dart';
+import '../utils/file_read.dart';
 import 'supabase_storage_service.dart';
 
 // =====================================================
@@ -121,7 +122,10 @@ class MediaPickerService {
     if (result == null || result.files.isEmpty) return null;
 
     final file = result.files.single;
-    final Uint8List? bytes = file.bytes;
+    Uint8List? bytes = file.bytes;
+    if (bytes == null && file.path != null && file.path!.trim().isNotEmpty) {
+      bytes = await readLocalFileBytes(file.path!);
+    }
     if (bytes == null) return null;
 
     return PickedFileBytes(name: file.name, data: bytes);

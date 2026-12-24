@@ -7,22 +7,31 @@ import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/app_tap_feedback.dart';
 import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
+import '../quality/set_item_contract_duration_page.dart';
 
-import 'add_item_page.dart';
 import 'item_details_page.dart';
 import 'item_overview_page.dart';
 
 class ItemsPage extends StatelessWidget {
   final String projectId;
 
+  /// اسم المشروع للعرض (اختياري).
+  final String projectName;
+
   /// عرض فقط: بلا إضافة بنود، بلا إدخال كميات، وبطاقة إحصاءات للبند.
   /// يُستخدم لمهندس المشروع؛ فالإدخال صلاحية مدير التكلفة والإنتاج والمشرف.
   final bool readOnly;
 
+  /// وضع مدير التكلفة والإنتاج: يختار البند من البنود المستوردة (فتظهر
+  /// الوحدة والكمية تلقائيًا للقراءة فقط) ويضيف فقط المدة الزمنية للعقد.
+  final bool contractDurationOnly;
+
   const ItemsPage({
     super.key,
     required this.projectId,
+    this.projectName = '',
     this.readOnly = false,
+    this.contractDurationOnly = false,
   });
 
   // =========================================================
@@ -99,7 +108,7 @@ class ItemsPage extends StatelessWidget {
   }
 
   // =========================================================
-  // فتح صفحة التفاصيل
+  // فتح صفحة التفاصيل أو المدة الزمنية للعقد
   // =========================================================
 
   void _openDetails(
@@ -109,103 +118,39 @@ class ItemsPage extends StatelessWidget {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => readOnly
-            ? ItemOverviewPage(
+        builder: contractDurationOnly
+            ? SetItemContractDurationPage(
                 projectId: projectId,
                 itemId: itemId,
+                projectName: projectName,
               )
-            : ItemDetailsPage(
-                projectId: projectId,
-                itemId: itemId,
-              ),
+            : readOnly
+                ? ItemOverviewPage(
+                    projectId: projectId,
+                    itemId: itemId,
+                  )
+                : ItemDetailsPage(
+                    projectId: projectId,
+                    itemId: itemId,
+                  ),
       ),
     );
   }
 
   // =========================================================
-  // إضافة كمية تعاقدية
+  // فتح قائمة اختيار البند لإضافة المدة الزمنية للعقد
   // =========================================================
 
-  /// تعرض خيارين: من كتالوج المحافظة (ملف الاستيراد) لإنشاء بند
-  /// جديد بكميته التعاقدية، أو من البنود المدخلة يدويًا (بند مخصص)
-  /// داخل المشروع لإدخال كميته التعاقدية أو تعديلها. إنشاء البند
-  /// المخصص صلاحية مدير إدارة المشاريع.
-  void _showAddQuantitySourceDialog(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        return Directionality(
-          textDirection: TextDirection.rtl,
-          child: AlertDialog(
-            title: const Row(
-              children: [
-                Icon(
-                  Icons.add_chart_outlined,
-                  color: AppColors.primary,
-                ),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text('إضافة كمية تعاقدية'),
-                ),
-              ],
-            ),
-            content: SizedBox(
-              width: 440,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _SourceOptionCard(
-                    icon: Icons.category_outlined,
-                    color: AppColors.primary,
-                    title: 'من الكتالوج (ملف الاستيراد)',
-                    subtitle:
-                        'اختر بندًا ونوعًا من كتالوج المحافظة المستورد '
-                        'وأدخل الكمية التعاقدية وبيانات العقد.',
-                    onTap: () {
-                      Navigator.pop(dialogContext);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => AddItemPage(
-                            projectId: projectId,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  AppSpacing.verticalSm,
-                  _SourceOptionCard(
-                    icon: Icons.edit_note_outlined,
-                    color: AppColors.qualityCostManager,
-                    title: 'من البنود المدخلة يدويًا',
-                    subtitle:
-                        'اختر بندًا مخصصًا أُدخل يدويًا في المشروع '
-                        'وأدخل كميته التعاقدية أو عدّلها.',
-                    onTap: () {
-                      Navigator.pop(dialogContext);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => _ManualItemsQuantityPage(
-                            projectId: projectId,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('إلغاء'),
-              ),
-            ],
-          ),
-        );
-      },
+  void _openContractDurationPicker(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => ItemsPage(
+          projectId: projectId,
+          projectName: projectName,
+          contractDurationOnly: true,
+        ),
+      ),
     );
   }
 
@@ -597,17 +542,24 @@ class ItemsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (contractDurationOnly) {
+      return _ContractDurationItemsView(
+        projectId: projectId,
+        projectName: projectName,
+      );
+    }
+
     return AppScaffold(
       title: 'بنود المشروع',
       floatingActionButton: readOnly
           ? null
           : FloatingActionButton.extended(
-              onPressed: () => _showAddQuantitySourceDialog(context),
+              onPressed: () => _openContractDurationPicker(context),
               icon: const Icon(
-                Icons.add_chart_outlined,
+                Icons.timelapse_outlined,
               ),
               label: const Text(
-                'إضافة كمية تعاقدية',
+                'المدة الزمنية للعقد',
               ),
             ),
       child: AppPage(
@@ -649,7 +601,11 @@ class ItemsPage extends StatelessWidget {
               );
             }
 
-            final documents = snapshot.data?.docs ?? [];
+            final documents =
+                List<QueryDocumentSnapshot<Map<String, dynamic>>>.from(
+              snapshot.data?.docs ??
+                  <QueryDocumentSnapshot<Map<String, dynamic>>>[],
+            )..sort(_compareItemDocs);
 
             // ===================================================
             // لا توجد بنود
@@ -657,11 +613,11 @@ class ItemsPage extends StatelessWidget {
 
             if (documents.isEmpty) {
               return AppEmpty(
-                icon: Icons.list_alt,
-                title: 'لا توجد بنود لهذا المشروع',
+                icon: Icons.upload_file_outlined,
+                title: 'لا توجد بنود مستوردة لهذا المشروع',
                 message: readOnly
-                    ? 'لم تُضاف بنود لهذا المشروع بعد.'
-                    : 'اضغط على "إضافة كمية تعاقدية" لإنشاء أول بند',
+                    ? 'لم يستورد مدير إدارة المشاريع ملف إكسل لبنود هذا المشروع بعد.'
+                    : 'يقوم مدير إدارة المشاريع باستيراد أي ملف لبنود المشروع (Excel / PDF / Word / CSV)، ثم تظهر هنا تلقائيًا.',
               );
             }
 
@@ -676,7 +632,7 @@ class ItemsPage extends StatelessWidget {
                 AppPageHeader(
                   title: 'بنود المشروع',
                   subtitle:
-                      'عرض البنود والكميات التعاقدية والمنفذة والمتبقية',
+                      'عرض البنود والوحدات والكميات التعاقدية والمنفذة ومدة العقد',
                   icon: Icons.assignment,
                   trailing: Container(
                     padding: const EdgeInsets.symmetric(
@@ -755,6 +711,379 @@ class ItemsPage extends StatelessWidget {
           },
         ),
       ),
+    );
+  }
+
+  static int _compareItemDocs(
+    QueryDocumentSnapshot<Map<String, dynamic>> a,
+    QueryDocumentSnapshot<Map<String, dynamic>> b,
+  ) {
+    final Map<String, dynamic> da = a.data();
+    final Map<String, dynamic> db = b.data();
+    final int? sa = _serialOf(da);
+    final int? sb = _serialOf(db);
+    if (sa != null && sb != null && sa != sb) return sa.compareTo(sb);
+    if (sa != null && sb == null) return -1;
+    if (sa == null && sb != null) return 1;
+    final DateTime ta = _createdAt(da['createdAt']);
+    final DateTime tb = _createdAt(db['createdAt']);
+    return ta.compareTo(tb);
+  }
+
+  static int? _serialOf(Map<String, dynamic> data) {
+    final dynamic s = data['serialNumber'];
+    if (s is int && s > 0) return s;
+    if (s is num && s > 0) return s.toInt();
+    final String code = (data['code'] ?? '').toString().trim();
+    return int.tryParse(code);
+  }
+
+  static DateTime _createdAt(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is DateTime) return value;
+    return DateTime(2000);
+  }
+}
+
+// =============================================================
+// قائمة بنود المشروع لمدير التكلفة والإنتاج (اختيار البند ← المدة فقط)
+// =============================================================
+
+class _ContractDurationItemsView extends StatefulWidget {
+  const _ContractDurationItemsView({
+    required this.projectId,
+    required this.projectName,
+  });
+
+  final String projectId;
+  final String projectName;
+
+  @override
+  State<_ContractDurationItemsView> createState() =>
+      _ContractDurationItemsViewState();
+}
+
+class _ContractDurationItemsViewState
+    extends State<_ContractDurationItemsView> {
+  final TextEditingController _searchController = TextEditingController();
+  String _search = '';
+  String _filter = 'all'; // all | pending | set
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  double _toDouble(dynamic value) => ProjectCosts.nonNegative(value);
+  String _fmt(double value) => ProjectCosts.formatNumber(value);
+
+  @override
+  Widget build(BuildContext context) {
+    final String displayProject = widget.projectName.trim();
+
+    return AppScaffold(
+      title: 'بنود المشروع — مدة العقد',
+      showBackButton: true,
+      child: AppPage(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: FirebaseFirestore.instance
+              .collection('items')
+              .where('projectId', isEqualTo: widget.projectId)
+              .snapshots(),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting &&
+                !snapshot.hasData) {
+              return const AppLoading(message: 'جاري تحميل بنود المشروع...');
+            }
+
+            if (snapshot.hasError) {
+              return AppError(
+                message: 'تعذر تحميل بنود المشروع:\n${snapshot.error}',
+              );
+            }
+
+            final List<QueryDocumentSnapshot<Map<String, dynamic>>> allDocs =
+                List<QueryDocumentSnapshot<Map<String, dynamic>>>.from(
+              snapshot.data?.docs ??
+                  <QueryDocumentSnapshot<Map<String, dynamic>>>[],
+            )..sort(ItemsPage._compareItemDocs);
+
+            if (allDocs.isEmpty) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  AppPageHeader(
+                    title: 'بنود المشروع ومدة العقد',
+                    subtitle: displayProject.isEmpty
+                        ? 'اختر البند لعرض الوحدة والكمية وإضافة المدة الزمنية للعقد فقط.'
+                        : 'المشروع: $displayProject — اختر البند لعرض الوحدة والكمية وإضافة المدة الزمنية للعقد فقط.',
+                    icon: Icons.timelapse_outlined,
+                  ),
+                  const SizedBox(height: 24),
+                  const Expanded(
+                    child: AppEmpty(
+                      icon: Icons.upload_file_outlined,
+                      title: 'لم تُستورد بنود لهذا المشروع بعد',
+                      message:
+                          'يقوم مدير إدارة المشاريع باستيراد أي ملف لبنود المشروع، '
+                          'ثم تظهر البنود هنا تلقائيًا لتختار البند وتضيف المدة الزمنية للعقد فقط.',
+                    ),
+                  ),
+                ],
+              );
+            }
+
+            final int setCount = allDocs
+                .where((QueryDocumentSnapshot<Map<String, dynamic>> d) =>
+                    _toDouble(d.data()['durationDays']) > 0)
+                .length;
+            final int pendingCount = allDocs.length - setCount;
+
+            final String q = _search.trim().toLowerCase();
+            final List<QueryDocumentSnapshot<Map<String, dynamic>>> filtered =
+                allDocs.where((QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+              final Map<String, dynamic> data = doc.data();
+              final bool hasDuration = _toDouble(data['durationDays']) > 0;
+              if (_filter == 'pending' && hasDuration) return false;
+              if (_filter == 'set' && !hasDuration) return false;
+
+              if (q.isEmpty) return true;
+              final String name =
+                  (data['name'] ?? data['typeName'] ?? '').toString().toLowerCase();
+              final String code = (data['code'] ?? '').toString().toLowerCase();
+              final String unit = (data['unit'] ?? '').toString().toLowerCase();
+              return name.contains(q) || code.contains(q) || unit.contains(q);
+            }).toList();
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                AppPageHeader(
+                  title: 'اختر البند لإضافة المدة الزمنية للعقد',
+                  subtitle: displayProject.isEmpty
+                      ? 'تظهر الوحدة والكمية تلقائيًا عند اختيار البند — أضف فقط المدة الزمنية للعقد.'
+                      : 'المشروع: $displayProject — اختر البند فتظهر الوحدة والكمية تلقائيًا وتضيف فقط المدة الزمنية للعقد.',
+                  icon: Icons.timelapse_outlined,
+                  trailing: AppStatusBadge(
+                    text: 'تم تحديد المدة: $setCount / ${allDocs.length}',
+                    color: pendingCount == 0 ? AppColors.success : AppColors.warning,
+                  ),
+                ),
+                AppSpacing.verticalMd,
+                AppTextField(
+                  controller: _searchController,
+                  label: 'البحث عن بند',
+                  hint: 'ابحث باسم البند أو رقمه أو الوحدة',
+                  prefixIcon: Icons.search,
+                  onChanged: (String v) => setState(() => _search = v),
+                ),
+                AppSpacing.verticalSm,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    ChoiceChip(
+                      label: Text('الكل (${allDocs.length})'),
+                      selected: _filter == 'all',
+                      onSelected: (_) => setState(() => _filter = 'all'),
+                    ),
+                    ChoiceChip(
+                      label: Text('بانتظار المدة ($pendingCount)'),
+                      selected: _filter == 'pending',
+                      onSelected: (_) => setState(() => _filter = 'pending'),
+                    ),
+                    ChoiceChip(
+                      label: Text('محددة المدة ($setCount)'),
+                      selected: _filter == 'set',
+                      onSelected: (_) => setState(() => _filter = 'set'),
+                    ),
+                  ],
+                ),
+                AppSpacing.verticalMd,
+                Expanded(
+                  child: filtered.isEmpty
+                      ? const AppEmpty(
+                          icon: Icons.search_off,
+                          message: 'لا توجد بنود مطابقة.',
+                        )
+                      : ListView.separated(
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, __) => AppSpacing.verticalSm,
+                          itemBuilder: (context, index) {
+                            final QueryDocumentSnapshot<Map<String, dynamic>> doc =
+                                filtered[index];
+                            final Map<String, dynamic> data = doc.data();
+
+                            final String name =
+                                (data['name'] ?? data['typeName'] ?? 'بند بدون اسم')
+                                    .toString()
+                                    .trim();
+                            final String code =
+                                (data['code'] ?? '${index + 1}').toString().trim();
+                            final String unit = (data['unit'] ?? '').toString().trim();
+                            final double qty = _toDouble(data['contractQuantity']);
+                            final double unitPrice =
+                                _toDouble(data['unitPrice']) > 0
+                                    ? _toDouble(data['unitPrice'])
+                                    : _toDouble(data['boqUnitPrice']);
+                            final double boqTotal =
+                                _toDouble(data['boqTotal']) > 0
+                                    ? _toDouble(data['boqTotal'])
+                                    : _toDouble(data['totalPrice']) > 0
+                                        ? _toDouble(data['totalPrice'])
+                                        : (qty > 0 && unitPrice > 0
+                                            ? qty * unitPrice
+                                            : 0.0);
+                            final int durationDays =
+                                _toDouble(data['durationDays']).round();
+                            final bool hasDuration = durationDays > 0;
+
+                            void openDurationPage() {
+                              Navigator.push<bool>(
+                                context,
+                                MaterialPageRoute<bool>(
+                                  builder: (_) => SetItemContractDurationPage(
+                                    projectId: widget.projectId,
+                                    itemId: doc.id,
+                                    projectName: widget.projectName,
+                                  ),
+                                ),
+                              );
+                            }
+
+                            return AppCard(
+                              onTap: openDurationPage,
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: <Widget>[
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      Container(
+                                        constraints: const BoxConstraints(minWidth: 38),
+                                        height: 38,
+                                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          color: AppColors.qualityCostManager
+                                              .withValues(alpha: 0.12),
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
+                                        child: Text(
+                                          code.isEmpty ? '${index + 1}' : code,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            color: AppColors.qualityCostManager,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Text(
+                                          name,
+                                          style: AppTextStyles.cardTitle
+                                              .copyWith(fontSize: 15.5),
+                                        ),
+                                      ),
+                                      AppStatusBadge(
+                                        text: hasDuration
+                                            ? 'المدة: $durationDays يوم'
+                                            : 'بدون مدة',
+                                        color: hasDuration
+                                            ? AppColors.success
+                                            : AppColors.warning,
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.background,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(color: AppColors.border),
+                                    ),
+                                    child: Wrap(
+                                      spacing: 18,
+                                      runSpacing: 8,
+                                      children: <Widget>[
+                                        _readOnlyPill(
+                                          icon: Icons.straighten_outlined,
+                                          label: 'الوحدة',
+                                          value: unit.isEmpty ? '—' : unit,
+                                        ),
+                                        _readOnlyPill(
+                                          icon: Icons.numbers_outlined,
+                                          label: 'الكمية',
+                                          value: qty > 0
+                                              ? (unit.isEmpty
+                                                  ? _fmt(qty)
+                                                  : '${_fmt(qty)} $unit')
+                                              : '—',
+                                        ),
+                                        if (unitPrice > 0)
+                                          _readOnlyPill(
+                                            icon: Icons.sell_outlined,
+                                            label: 'سعر الوحدة',
+                                            value: _fmt(unitPrice),
+                                          ),
+                                        if (boqTotal > 0)
+                                          _readOnlyPill(
+                                            icon: Icons.receipt_long_outlined,
+                                            label: 'الإجمالي',
+                                            value: _fmt(boqTotal),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  AppButton(
+                                    text: hasDuration
+                                        ? 'تعديل المدة الزمنية للعقد'
+                                        : 'اختيار البند وإضافة المدة الزمنية للعقد',
+                                    icon: Icons.timelapse_outlined,
+                                    expanded: true,
+                                    onPressed: openDurationPage,
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _readOnlyPill({
+    required IconData icon,
+    required String label,
+    required String value,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Icon(icon, size: 15, color: AppColors.textSecondary),
+        const SizedBox(width: 4),
+        Text('$label: ', style: AppTextStyles.small),
+        Text(
+          value,
+          style: AppTextStyles.small.copyWith(
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1119,6 +1448,14 @@ class _ItemCard extends StatelessWidget {
               final supervisorName =
                   data['supervisorName']?.toString() ??
                       '';
+              final boqUnitPrice =
+                  ProjectCosts.nonNegative(data['unitPrice']) > 0
+                      ? ProjectCosts.nonNegative(data['unitPrice'])
+                      : ProjectCosts.nonNegative(data['boqUnitPrice']);
+              final boqTotal =
+                  ProjectCosts.nonNegative(data['boqTotal']) > 0
+                      ? ProjectCosts.nonNegative(data['boqTotal'])
+                      : ProjectCosts.nonNegative(data['totalPrice']);
 
               return Container(
                 padding: const EdgeInsets.all(14),
@@ -1131,6 +1468,22 @@ class _ItemCard extends StatelessWidget {
                 ),
                 child: Column(
                   children: [
+                    if (boqUnitPrice > 0) ...[
+                      AppInfoRow(
+                        icon: Icons.sell_outlined,
+                        label: 'سعر الوحدة (جدول الكميات)',
+                        value: ProjectCosts.formatMoney(boqUnitPrice),
+                      ),
+                      AppSpacing.verticalXs,
+                    ],
+                    if (boqTotal > 0) ...[
+                      AppInfoRow(
+                        icon: Icons.receipt_long_outlined,
+                        label: 'الإجمالي (جدول الكميات)',
+                        value: ProjectCosts.formatMoney(boqTotal),
+                      ),
+                      AppSpacing.verticalXs,
+                    ],
                     AppInfoRow(
                       icon: Icons.payments_outlined,
                       label: 'إجمالي تكلفة البند',

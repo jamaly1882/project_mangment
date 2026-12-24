@@ -4,18 +4,18 @@ import 'package:flutter/material.dart';
 import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
 
 import '../project_manager/items_page.dart';
 
 /// ============================================================
-/// «إضافة ومتابعة بنود المشروع» — صلاحية مدير التكلفة والإنتاج
+/// «بنود المشاريع ومدة العقد» — صلاحية مدير التكلفة والإنتاج
 /// ============================================================
 ///
-/// نُقلت من لوحة مهندس المشروع: مدير التكلفة والإنتاج هو من يدخل
-/// الكميات التعاقدية وتكاليف البنود. بعد اختيار المشروع تُفتح صفحة
-/// بنوده كاملة الصلاحيات (إضافة كمية تعاقدية من الكتالوج أو من
-/// البنود المدخلة يدويًا، التفاصيل، التكاليف، الأسعار).
+/// يختار مدير التكلفة والإنتاج المشروع ثم يختار البند من البنود المستوردة
+/// (فتظهر الوحدة والكمية تلقائيًا للقراءة فقط) ويضيف فقط المدة الزمنية
+/// للعقد.
 class ProjectItemsPage extends StatefulWidget {
   /// المشاريع المرتبطة بالمدير، بعد تقاطعها مع نطاق الوصول الموثوق.
   final List<String> projectIds;
@@ -68,13 +68,11 @@ class _ProjectItemsPageState extends State<ProjectItemsPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const AppPageHeader(
-              title: 'إضافة ومتابعة بنود المشروع',
+              title: 'بنود المشاريع ومدة العقد',
               subtitle:
-                  'اختر المشروع لإضافة كمياته التعاقدية من الكتالوج أو من '
-                  'البنود المدخلة يدويًا ومتابعة تكاليفه وأسعاره. مهندس '
-                  'المشروع يرى البنود والإحصاءات فقط، والمشرف يسجّل '
-                  'الكميات المنفذة.',
-              icon: Icons.list_alt,
+                  'اختر المشروع ثم اختر البند لعرض الوحدة والكمية المستوردة '
+                  'تلقائيًا وإضافة المدة الزمنية للعقد فقط.',
+              icon: Icons.timelapse_outlined,
             ),
             AppSpacing.verticalMd,
             AppTextField(
@@ -131,12 +129,18 @@ class _ProjectItemsPageState extends State<ProjectItemsPage> {
                       final name = _text(data['name'], fallback: 'مشروع');
                       final code = _text(data['code']);
                       final active = data['status'] != 'inactive';
+                      final int boqCount =
+                          ProjectCosts.nonNegative(data['boqItemsCount']).round();
 
                       return AppCard(
                         onTap: () => Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (_) => ItemsPage(projectId: doc.id),
+                            builder: (_) => ItemsPage(
+                              projectId: doc.id,
+                              projectName: name,
+                              contractDurationOnly: true,
+                            ),
                           ),
                         ),
                         child: Row(
@@ -150,7 +154,7 @@ class _ProjectItemsPageState extends State<ProjectItemsPage> {
                                 borderRadius: BorderRadius.circular(14),
                               ),
                               child: const Icon(
-                                Icons.list_alt,
+                                Icons.timelapse_outlined,
                                 color: AppColors.qualityCostManager,
                               ),
                             ),
@@ -165,8 +169,10 @@ class _ProjectItemsPageState extends State<ProjectItemsPage> {
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   AppSpacing.verticalXs,
-                                  const Text(
-                                    'اضغط لإضافة الكميات التعاقدية ومتابعة البنود',
+                                  Text(
+                                    boqCount > 0
+                                        ? '$boqCount بند مستورد — اضغط لاختيار البند وإضافة المدة الزمنية للعقد'
+                                        : 'اضغط لاختيار البند وعرض الوحدة والكمية وإضافة المدة الزمنية للعقد',
                                     style: AppTextStyles.bodySecondary,
                                   ),
                                 ],
