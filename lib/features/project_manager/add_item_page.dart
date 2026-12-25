@@ -227,8 +227,7 @@ class _AddItemPageState extends State<AddItemPage> {
   bool get _canSelectEquipment => _canSelectDetails;
 
   bool get _canSave =>
-      _canSelectEquipment &&
-      _selectedEquipmentIds.isNotEmpty &&
+      _canSelectDetails &&
       _durationController.text.trim().isNotEmpty &&
       (int.tryParse(_durationController.text.trim()) ?? 0) > 0;
 
@@ -1193,19 +1192,6 @@ class _AddItemPageState extends State<AddItemPage> {
                   ? _buildTeamSection()
                   : _buildLockedInfo(
                       'أكمل بيانات البند والكمية والوحدة أولاً.',
-                    ),
-
-              AppSpacing.verticalLg,
-
-              const AppSectionTitle(
-                title: 'المعدة',
-                icon: Icons.precision_manufacturing_outlined,
-              ),
-              AppSpacing.verticalSm,
-              _canSelectEquipment
-                  ? _buildEquipmentSection()
-                  : _buildLockedInfo(
-                      'أكمل بيانات البند والكمية والوحدة أولاً لتتمكن من اختيار المعدات.',
                     ),
 
               AppSpacing.verticalLg,

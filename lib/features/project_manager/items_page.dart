@@ -1045,8 +1045,8 @@ class _ContractDurationItemsViewState
                                   const SizedBox(height: 12),
                                   AppButton(
                                     text: hasDuration
-                                        ? 'تعديل المدة الزمنية للعقد'
-                                        : 'اختيار البند وإضافة المدة الزمنية للعقد',
+                                        ? 'تعديل الفترة الزمنية للبند'
+                                        : 'إضافة الفترة الزمنية للبند',
                                     icon: Icons.timelapse_outlined,
                                     expanded: true,
                                     onPressed: openDurationPage,
