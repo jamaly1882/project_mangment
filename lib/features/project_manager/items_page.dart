@@ -117,8 +117,8 @@ class ItemsPage extends StatelessWidget {
   ) {
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: contractDurationOnly
+      MaterialPageRoute<void>(
+        builder: (_) => contractDurationOnly
             ? SetItemContractDurationPage(
                 projectId: projectId,
                 itemId: itemId,

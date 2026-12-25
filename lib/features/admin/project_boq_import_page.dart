@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
@@ -309,7 +311,7 @@ class _ProjectBoqImportPageState extends State<ProjectBoqImportPage> {
       _manualImportSourceLabel = sourceLabel;
       _showManualMapper = false;
       _previewItems = <BoqExcelItem>[
-        const BoqExcelItem(
+        BoqExcelItem(
           serialNumber: 1,
           code: '1',
           itemName: '',
