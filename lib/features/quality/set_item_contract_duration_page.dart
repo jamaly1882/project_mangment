@@ -7,6 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
+import 'item_prices_page.dart';
 
 // ============================================================
 // صفحة إضافة / تعديل المدة الزمنية للعقد للبند — مدير التكلفة والإنتاج
@@ -23,11 +24,17 @@ class SetItemContractDurationPage extends StatefulWidget {
     required this.projectId,
     required this.itemId,
     this.projectName = '',
+    this.openCostsAfterSave = false,
   });
 
   final String projectId;
   final String itemId;
   final String projectName;
+
+  /// عند الحفظ الناجح يُفتح محرّر تكاليف هذا البند (مع الاستيراد) بدل
+  /// الرجوع لقائمة البنود — مسار مدير التكلفة والإنتاج:
+  /// المشروع ← بنوده ← اختيار البند ← الفترة الزمنية ← الحفظ ← التكاليف.
+  final bool openCostsAfterSave;
 
   @override
   State<SetItemContractDurationPage> createState() =>
@@ -126,6 +133,24 @@ class _SetItemContractDurationPageState
         context,
         'تم حفظ المدة الزمنية للعقد ($days يوم) بنجاح',
       );
+
+      if (widget.openCostsAfterSave) {
+        // بعد حفظ الفترة الزمنية تظهر صفحة تكاليف البند مباشرة،
+        // ويُفتح فيها استيراد جدول التحليل (المشروع ← البند ← استيراد).
+        final String itemName =
+            (data['name'] ?? data['typeName'] ?? '').toString().trim();
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute<void>(
+            builder: (_) => ItemPriceEditorPage(
+              itemId: widget.itemId,
+              projectId: widget.projectId,
+              itemName: itemName,
+              openImportOnLoad: true,
+            ),
+          ),
+        );
+        return;
+      }
 
       Navigator.of(context).pop(true);
     } catch (e) {
