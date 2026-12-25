@@ -22,10 +22,14 @@ class ProjectTaxSettingsPage extends StatefulWidget {
     super.key,
     this.projectIds = const <String>[],
     required this.access,
+    this.fixedProjectId = '',
   });
 
   final List<String> projectIds;
   final ProjectAccess access;
+
+  /// عند فتح الصفحة من «تكاليف مشروع» تُقيَّد بهذا المشروع وحده.
+  final String fixedProjectId;
 
   @override
   State<ProjectTaxSettingsPage> createState() => _ProjectTaxSettingsPageState();
@@ -46,7 +50,9 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
       widget.access.isResolved &&
       widget.access.scope.isValid &&
       widget.access.allows(projectId) &&
-      (widget.projectIds.isEmpty || widget.projectIds.contains(projectId));
+      (widget.projectIds.isEmpty || widget.projectIds.contains(projectId)) &&
+      (widget.fixedProjectId.trim().isEmpty ||
+          projectId == widget.fixedProjectId.trim());
 
   Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
       _taxSettingsStream() {
@@ -226,8 +232,11 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
                   final projects = (projSnap.data ??
                           <QueryDocumentSnapshot<Map<String, dynamic>>>[])
                       .where((p) =>
-                          widget.access.unrestricted ||
-                          widget.projectIds.contains(p.id))
+                          (widget.projectIds.isNotEmpty
+                              ? widget.projectIds.contains(p.id)
+                              : widget.access.unrestricted) &&
+                          (widget.fixedProjectId.trim().isEmpty ||
+                              p.id == widget.fixedProjectId.trim()))
                       .toList()
                     ..sort((a, b) => _text(a.data()['name'])
                         .compareTo(_text(b.data()['name'])));

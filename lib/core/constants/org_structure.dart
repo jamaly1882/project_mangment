@@ -118,15 +118,17 @@ class OrgStructure {
       title: 'مدير إدارة المشاريع',
       icon: Icons.apartment,
       color: AppColors.projectsDeptManager,
-      duties: 'ينشئ المشروع، ويستورد ملف إكسل لبنود كل مشروع (اسم البند '
-          'والوحدة والسعر والإجمالي والكمية)، وينشئ حسابات إدارته كلها: مهندس '
-          'المشروع (= مدير المشروع) ومدير التكلفة والإنتاج ومشرف المشروع '
-          'ويدير المواد، ويشرف على مديري التكلفة والإنتاج ومهندسي المشاريع.',
+      duties: 'يُدخل جدول القطاعات (المحافظة والمديرية واسم القطاع)، ثم '
+          'ينشئ المشروع ويختار له قطاعه، ويستورد ملف إكسل لبنود كل مشروع '
+          '(اسم البند والوحدة والسعر والإجمالي والكمية)، وينشئ حسابات إدارته: '
+          'مدير التكلفة والإنتاج وضابط القطاع (ويُحدَّد له قطاعه) ومشرف '
+          'المشروع، ويدير المواد، ويشرف على ضباط القطاعات ومشرفي المشاريع.',
       creates: <String>[
-        'مشروع جديد',
+        'القطاعات (المحافظة والمديرية واسم القطاع)',
+        'مشروع جديد واختيار قطاعه',
         'استيراد أي ملف لبنود كل مشروع (Excel / PDF / Word / CSV)',
-        'مهندس مشروع (= مدير المشروع)',
         'مدير التكلفة والإنتاج',
+        'ضابط قطاع (ويُحدَّد له قطاعه)',
         'مشرف مشروع',
         'المواد',
       ],
@@ -191,16 +193,19 @@ class OrgStructure {
     ),
 
     OrgNode(
-      roleKey: AppRoles.projectEngineer,
+      roleKey: AppRoles.sectorOfficer,
       parentKey: AppRoles.projectsDeptManager,
-      title: 'مهندس المشروع (= مدير المشروع)',
-      icon: Icons.engineering,
-      color: AppColors.projectEngineer,
-      duties: 'هو مدير المشروع: يحدده مدير إدارة المشاريع عند بناء '
-          'المشروع. يحدد كمية العقد للبنود والتفاصيل ويتابع تنفيذ مشروعه.',
-      legacyRoles: <String>[
-        AppRoles.projectManager,
-        AppRoles.engineer,
+      title: 'ضابط القطاع',
+      icon: Icons.map_outlined,
+      color: AppColors.info,
+      duties: 'يُحدَّد له قطاع واحد (محافظة + مديرية + قطاع) من جدول '
+          'القطاعات الذي يدخله مدير إدارة المشاريع. يرى مشاريع قطاعه فقط، '
+          'وينشئ حساب مشرف المشروع ويربطه بمشاريع القطاع، ويتابع التنفيذ '
+          'التابع للقطاع: الكميات المنفذة ونسب الإنجاز وتقارير الصرف '
+          'والإنجاز.',
+      creates: <String>[
+        'حساب مشرف مشروع لمشاريع القطاع',
+        'متابعة التنفيذ والتقارير',
       ],
     ),
 
@@ -242,15 +247,20 @@ class OrgStructure {
 
     OrgNode(
       roleKey: AppRoles.projectSupervisor,
-      parentKey: AppRoles.qualityCostManager,
+      parentKey: AppRoles.sectorOfficer,
       title: 'مشرف المشروع',
       icon: Icons.supervisor_account,
       color: AppColors.projectSupervisor,
-      duties: 'ميداني: يدخل الكميات المنفذة لكل بند وتكاليف التنفيذ '
-          'الفعلية من مواد وعمالة ومعدات.',
+      duties: 'مسؤول المشروع الميداني بعد إلغاء مهندس المشروع: يدخل '
+          'الكميات المنفذة لكل بند وتكاليف التنفيذ الفعلية من مواد وعمالة '
+          'ومعدات، ويتابع بنود مشاريعه المسندة إليه.',
+      // الأدوار القديمة كلها تعمل كمشرف مشروع بعد إلغاء «مهندس المشروع».
       legacyRoles: <String>[
         AppRoles.supervisor,
         AppRoles.driver,
+        AppRoles.projectManager,
+        AppRoles.engineer,
+        'project_engineer',
       ],
     ),
 

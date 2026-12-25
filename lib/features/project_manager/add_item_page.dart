@@ -52,12 +52,6 @@ class _AddItemPageState extends State<AddItemPage> {
   String? _selectedTypeId;
   String? _selectedTypeName;
 
-  String? _selectedEngineerId;
-  String? _selectedEngineerName;
-
-  /// مهندس المشروع كما هو مربوط في المشروع (يُقرأ تلقائيًا).
-  ProjectMember? _projectEngineer;
-
   /// مشرف المشروع المرتبط — لا يُطلب اختياره، يُحفظ مع البند ويُسند
   /// إليه البند تلقائيًا في صفحة التفاصيل.
   ProjectMember? _projectSupervisor;
@@ -104,22 +98,16 @@ class _AddItemPageState extends State<AddItemPage> {
     _loadProjectTeam();
   }
 
-  /// يقرأ مهندس المشروع ومشرفه من ربط المستخدمين بالمشروع،
-  /// فلا حاجة لاختيارهما يدويًا عند إدخال البند.
+  /// يقرأ مشرف المشروع من ربط المستخدمين بالمشروع،
+  /// فلا حاجة لاختياره يدويًا عند إدخال البند.
+  /// (أُلغي مهندس المشروع وأُسندت مهامه للمشرف.)
   Future<void> _loadProjectTeam() async {
-    final engineer = await ProjectTeam.singleEngineer(widget.projectId);
     final supervisor = await ProjectTeam.singleSupervisor(widget.projectId);
 
     if (!mounted) return;
 
     setState(() {
-      _projectEngineer = engineer;
       _projectSupervisor = supervisor;
-
-      if (engineer != null && (_selectedEngineerId ?? '').isEmpty) {
-        _selectedEngineerId = engineer.id;
-        _selectedEngineerName = engineer.name;
-      }
     });
   }
 
@@ -229,14 +217,14 @@ class _AddItemPageState extends State<AddItemPage> {
       _selectedTypeName != null &&
       _selectedTypeName!.trim().isNotEmpty;
 
-  bool get _canSelectEngineer =>
+  bool get _canSelectDetails =>
       _hasItemName &&
       (_parseNumber(_quantityController.text) ?? 0) > 0 &&
       _selectedUnit != null &&
       _selectedUnit!.trim().isNotEmpty;
 
   /// تفاصيل التنفيذ تُتاح بعد اكتمال الاسم والكمية والوحدة.
-  bool get _canSelectEquipment => _canSelectEngineer;
+  bool get _canSelectEquipment => _canSelectDetails;
 
   bool get _canSave =>
       _canSelectEquipment &&
@@ -331,8 +319,6 @@ class _AddItemPageState extends State<AddItemPage> {
               _selectedPreviousPriceCode = null;
               _selectedPreviousPriceSource = null;
               _selectedPreviousPriceYear = '';
-              _selectedEngineerId = null;
-              _selectedEngineerName = null;
               _selectedEquipmentIds = <String>[];
             });
           },
@@ -487,8 +473,6 @@ class _AddItemPageState extends State<AddItemPage> {
 
               // كود البند يُملأ من كود النوع (وهو قادم من ملف الاستيراد).
               _codeController.text = previousCode ?? '';
-              _selectedEngineerId = null;
-              _selectedEngineerName = null;
               _selectedEquipmentIds = <String>[];
             });
           },
@@ -497,50 +481,13 @@ class _AddItemPageState extends State<AddItemPage> {
     );
   }
 
-  /// قسم المهندس والمشرف: يُقرآن من ربط المشروع، فلا يُطلبان يدويًا.
+  /// قسم مشرف المشروع: يُقرأ من ربط المشروع، فلا يُطلب يدويًا.
   Widget _buildTeamSection() {
-    final engineer = _projectEngineer;
     final supervisor = _projectSupervisor;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (engineer != null)
-          AppCard(
-            color: AppColors.success.withValues(alpha: 0.07),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.engineering_outlined,
-                  color: AppColors.success,
-                ),
-                AppSpacing.horizontalSm,
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'مهندس المشروع: ${engineer.displayName}',
-                        style: AppTextStyles.body.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'مرتبط بالمشروع مسبقًا — لا حاجة لاختياره.',
-                        style: AppTextStyles.small,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          )
-        else
-          _buildEngineerDropdown(),
-
-        AppSpacing.verticalSm,
-
         if (supervisor != null)
           AppCard(
             color: AppColors.info.withValues(alpha: 0.07),
@@ -581,118 +528,6 @@ class _AddItemPageState extends State<AddItemPage> {
             ),
           ),
       ],
-    );
-  }
-
-  Widget _buildEngineerDropdown() {
-    if (!_canSelectEngineer) {
-      return AppCard(
-        color: AppColors.background,
-        child: Row(
-          children: [
-            const Icon(Icons.lock_outline, color: AppColors.textSecondary),
-            AppSpacing.horizontalSm,
-            const Expanded(
-              child: Text(
-                'أكمل البند والنوع والكمية والوحدة أولاً لتحديد المهندس.',
-                style: AppTextStyles.bodySecondary,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _firestore
-          .collection('users')
-          .where(
-            'role',
-            whereIn: <String>[
-              AppRoles.engineer,
-              AppRoles.projectEngineer,
-            ],
-          )
-          .where('active', isEqualTo: true)
-          .snapshots(),
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return AppError(
-            message: 'تعذر تحميل المهندسين:\n${snapshot.error}',
-          );
-        }
-
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const AppLoading(message: 'جاري تحميل المهندسين...');
-        }
-
-        final docs = _typedDocs(snapshot.data);
-
-        if (docs.isEmpty) {
-          return const AppCard(
-            color: AppColors.warning,
-            child: Text('لا يوجد مهندسون فعالون. أضف المهندس من إدارة المستخدمين أولاً.'),
-          );
-        }
-
-        final sorted = [...docs]
-          ..sort(
-            (a, b) => _text(
-              a.data()['name'],
-              fallback: _text(a.data()['username']),
-            ).compareTo(
-              _text(
-                b.data()['name'],
-                fallback: _text(b.data()['username']),
-              ),
-            ),
-          );
-
-        final items = sorted.map((doc) {
-          final data = doc.data();
-          final name = _text(
-            data['name'],
-            fallback: _text(data['username'], fallback: doc.id),
-          );
-
-          return DropdownMenuItem<String>(
-            value: doc.id,
-            child: Text(
-              name,
-              overflow: TextOverflow.ellipsis,
-            ),
-          );
-        }).toList();
-
-        final selectedExists = sorted.any(
-          (doc) => doc.id == _selectedEngineerId,
-        );
-
-        return AppDropdown<String>(
-          label: 'المهندس *',
-          hint: 'اختر المهندس',
-          value: selectedExists ? _selectedEngineerId : null,
-          items: items,
-          prefixIcon: Icons.engineering_outlined,
-          onChanged: (value) {
-            if (value == null) return;
-
-            final doc = sorted.firstWhere(
-              (element) => element.id == value,
-            );
-            final data = doc.data();
-
-            setState(() {
-              _selectedEngineerId = doc.id;
-              _selectedEngineerName = _text(
-                data['name'],
-                fallback: _text(data['username'], fallback: doc.id),
-              );
-              _selectedEquipmentIds = <String>[];
-            });
-          },
-        );
-      },
     );
   }
 
@@ -924,8 +759,6 @@ class _AddItemPageState extends State<AddItemPage> {
         setState(() {
           _selectedUnit = value;
           if (value == null) {
-            _selectedEngineerId = null;
-            _selectedEngineerName = null;
             _selectedEquipmentIds = <String>[];
           }
         });
@@ -979,7 +812,7 @@ class _AddItemPageState extends State<AddItemPage> {
       return;
     }
 
-    if (_projectEngineer == null && _projectSupervisor == null) {
+    if (_projectSupervisor == null) {
       await _loadProjectTeam();
       if (!mounted) return;
     }
@@ -1052,9 +885,7 @@ class _AddItemPageState extends State<AddItemPage> {
             (_selectedPreviousPriceSource ?? '').trim().isNotEmpty)
           'previousPriceSource': _selectedPreviousPriceSource,
 
-        // المهندس والمشرف يُقرآن من ربط المشروع، فلا يُطلبان يدويًا.
-        'engineerId': _selectedEngineerId ?? _projectEngineer?.id,
-        'engineerName': _selectedEngineerName ?? _projectEngineer?.name,
+        // مشرف المشروع يُقرأ من ربط المشروع، فلا يُطلب يدويًا.
         'supervisorId': _projectSupervisor?.id,
         'supervisorName': _projectSupervisor?.name,
         'supervisorLinkedToProject': _projectSupervisor != null,
@@ -1081,7 +912,7 @@ class _AddItemPageState extends State<AddItemPage> {
         'durationDays': durationDays,
 
         // تاريخ العقد غير محدد هنا.
-        // تاريخ بداية ونهاية التنفيذ يحددهما المهندس من صفحة التفاصيل.
+        // تاريخ بداية ونهاية التنفيذ يحددهما المشرف من صفحة التفاصيل.
         'contractStartDate': null,
         'contractEndDate': null,
         'executionStartDate': null,
@@ -1351,14 +1182,14 @@ class _AddItemPageState extends State<AddItemPage> {
               AppSpacing.verticalLg,
 
               const AppSectionTitle(
-                title: 'المهندس والمشرف',
+                title: 'مشرف المشروع',
                 icon: Icons.groups_outlined,
                 subtitle:
-                    'يُقرآن من ربط المشروع: المهندس والمشرف مضافان '
-                    'إلى المشروع مسبقًا فلا حاجة لاختيارهما.',
+                    'يُقرأ من ربط المشروع: المشرف مضاف إلى المشروع مسبقًا '
+                    'فلا حاجة لاختياره.',
               ),
               AppSpacing.verticalSm,
-              _canSelectEngineer
+              _canSelectDetails
                   ? _buildTeamSection()
                   : _buildLockedInfo(
                       'أكمل بيانات البند والكمية والوحدة أولاً.',
@@ -1456,7 +1287,7 @@ class _AddItemPageState extends State<AddItemPage> {
                         AppSpacing.horizontalSm,
                         Expanded(
                           child: Text(
-                            'المهندس هو المسؤول عن تحديد تواريخ التنفيذ.',
+                            'مشرف المشروع هو المسؤول عن تحديد تواريخ التنفيذ.',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               color: AppColors.info,
@@ -1479,7 +1310,7 @@ class _AddItemPageState extends State<AddItemPage> {
                     ),
                     AppSpacing.verticalMd,
                     const Text(
-                      'بعد إنشاء البند يستطيع المهندس تحديد تاريخ بداية التنفيذ ونهاية التنفيذ من صفحة تفاصيل البند.',
+                      'بعد إنشاء البند يستطيع المشرف تحديد تاريخ بداية التنفيذ ونهاية التنفيذ من صفحة تفاصيل البند.',
                       style: AppTextStyles.bodySecondary,
                     ),
                   ],
@@ -1497,7 +1328,7 @@ class _AddItemPageState extends State<AddItemPage> {
               const AppCard(
                 color: AppColors.background,
                 child: Text(
-                  'تبدأ كمية التنفيذ من 0. ويقوم مدير المشروع بإضافة الكميات المنفذة من صفحة البنود، بينما تبقى تواريخ التنفيذ تحت مسؤولية المهندس.',
+                  'تبدأ كمية التنفيذ من 0، ويُدخل المشرف الكميات المنفذة وتواريخ التنفيذ من صفحته أو من صفحة البنود.',
                   style: AppTextStyles.bodySecondary,
                 ),
               ),

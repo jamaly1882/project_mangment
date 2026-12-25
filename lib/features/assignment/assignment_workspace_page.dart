@@ -216,7 +216,7 @@ class AssignmentWorkspacePage extends StatelessWidget {
                               horizontal: 30,
                             ),
                             child: Text(
-                              'ستظهر هنا البنود التي يسندها لك مدير المشروع '
+                              'ستظهر هنا البنود التي يسندها لك مدير التكلفة والإنتاج '
                               'بعد اختيار مشرف البند في صفحة تفاصيل البند. '
                               'وبعد إسناد أي بند اضغطه هنا لإدخال تكاليفه '
                               'الفعلية واستهلاك محروقاته — وستصل محروقاته '
@@ -716,14 +716,14 @@ class _AssignmentItemCard extends StatelessWidget {
               const SizedBox(height: 15),
 
               // =================================================
-              // الكميات المخططة (من مدير المشروع)
+              // الكميات المخططة (من مدير التكلفة والإنتاج)
               // =================================================
 
               if (detailsStatus != null)
                 Text(detailsStatus!, style: TextStyle(color: Colors.grey.shade700))
               else ...[
               const Text(
-                'الكميات المخططة من مدير المشروع',
+                'الكميات المخططة من مدير التكلفة والإنتاج',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,

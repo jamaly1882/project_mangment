@@ -7,11 +7,13 @@ import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../../core/services/item_approvals.dart';
 import '../../core/services/project_access.dart';
+import '../../core/utils/costs.dart';
 import '../accounting/project_planning_budget_page.dart';
 import '../project_manager/items_page.dart';
 import 'approvals_page.dart';
 import 'item_prices_page.dart';
 import 'non_matching_requests_page.dart';
+import 'project_costs_page.dart';
 import 'project_items_page.dart';
 import 'project_overhead_costs_page.dart';
 import 'project_prices_page.dart';
@@ -105,6 +107,102 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
     await _auth.signOut();
   }
 
+  /// اختيار مشروع واحد قبل أي تعديل على التكاليف.
+  ///
+  /// كل جدول تكاليف صار لكل مشروع على حدة: لا تُعدَّل أسعار مشروع من
+  /// شاشة تجمع مشاريع متعددة، ولا يتأثر مشروع آخر بأي تعديل.
+  Future<void> _chooseProject({
+    required String title,
+    required Future<void> Function(String projectId, String projectName) onSelected,
+  }) async {
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs;
+    try {
+      docs = await _access
+          .projectsStream(_firestore.collection('projects'))
+          .first;
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر تحميل المشاريع: $error')),
+      );
+      return;
+    }
+
+    final Set<String> visible = _visibleProjectIds.toSet();
+    final List<QueryDocumentSnapshot<Map<String, dynamic>>> projects = docs
+        .where((doc) =>
+            _access.unrestricted || visible.contains(doc.id))
+        .toList()
+      ..sort((a, b) => _text(a.data()['name'])
+          .compareTo(_text(b.data()['name'])));
+
+    if (!mounted) return;
+    if (projects.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('لا توجد مشاريع متاحة لحسابك.')),
+      );
+      return;
+    }
+
+    final QueryDocumentSnapshot<Map<String, dynamic>>? selected =
+        await showDialog<QueryDocumentSnapshot<Map<String, dynamic>>>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text(title),
+          content: SizedBox(
+            width: 460,
+            height: 420,
+            child: ListView.separated(
+              itemCount: projects.length,
+              separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (context, index) {
+                final doc = projects[index];
+                final Map<String, dynamic> data = doc.data();
+                final String name = _text(data['name'], fallback: 'مشروع');
+                final String code = _text(data['code']);
+                final double total =
+                    ProjectCosts.nonNegative(data[ProjectCosts.totalField]);
+                return ListTile(
+                  title: Text(name),
+                  subtitle: Text(
+                    '${code.isEmpty ? '' : 'رقم: $code  |  '}'
+                    'تكلفة هذا المشروع: ${ProjectCosts.formatMoney(total)}',
+                  ),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.pop(dialogContext, doc),
+                );
+              },
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (selected == null) return;
+    final String name = _text(selected.data()['name'], fallback: 'مشروع');
+    await onSelected(selected.id, name);
+  }
+
+  void _openProjectCosts(String projectId, String projectName) {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => ProjectCostsPage(
+          projectId: projectId,
+          projectName: projectName,
+        ),
+      ),
+    );
+  }
+
   void _openItems(String projectId, {String projectName = ''}) {
     Navigator.push(
       context,
@@ -184,17 +282,23 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
   /// بطاقة «تعديل وتحديث أسعار التكاليف»: مدخل واضح للتحديث الجماعي من جدول
   /// واحد لكل بنود المشروع (الأقسام الستة: مواد، مواد غير أولية، معدات،
   /// عمالة، سائقون ومشرفون، مصروفات أخرى).
-  Widget _buildPriceUpdateCard(List<String> projectIds) {
+  Widget _buildPriceUpdateCard() {
     return AppCard(
       padding: EdgeInsets.zero,
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ProjectPricesPage(
-            projectIds: projectIds,
-            access: _access,
-          ),
-        ),
+      onTap: () => _chooseProject(
+        title: 'اختر المشروع لتحديث أسعار تكاليفه',
+        onSelected: (projectId, projectName) async {
+          if (!mounted) return;
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ProjectPricesPage(
+                projectIds: <String>[projectId],
+                access: _access,
+              ),
+            ),
+          );
+        },
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -243,17 +347,23 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
 
   /// بطاقة «إدخال تكاليف جديدة»: تفتح بنود المشاريع لاختيار بند وإضافة أسطر
   /// تكاليف جديدة بأسعارها في أي من الأقسام الستة.
-  Widget _buildNewCostsCard(List<String> projectIds) {
+  Widget _buildNewCostsCard() {
     return AppCard(
       padding: EdgeInsets.zero,
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ItemPricesPage(
-            projectIds: projectIds,
-            access: _access,
-          ),
-        ),
+      onTap: () => _chooseProject(
+        title: 'اختر المشروع لإدخال تكاليفه',
+        onSelected: (projectId, projectName) async {
+          if (!mounted) return;
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ItemPricesPage(
+                projectIds: <String>[projectId],
+                access: _access,
+              ),
+            ),
+          );
+        },
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -285,6 +395,61 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                     'اختر البند أو ابحث باسمه، ثم أضف أسطر تكاليف جديدة '
                     '(مواد، مواد غير أولية، معدات، عمالة، سائقون ومشرفون، '
                     'مصروفات أخرى) وحدّد سعر كل سطر.',
+                    style: AppTextStyles.bodySecondary,
+                  ),
+                ],
+              ),
+            ),
+            const Icon(
+              Icons.arrow_forward_ios,
+              size: 16,
+              color: AppColors.textSecondary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// بطاقة «تكاليف كل مشروع»: مدخل واحد يبدأ باختيار المشروع ثم يعرض
+  /// جدول تكاليفه وحده (أسعار بنوده + المحملة + الموازنة + الضريبة).
+  Widget _buildProjectCostsCard() {
+    return AppCard(
+      padding: EdgeInsets.zero,
+      onTap: () => _chooseProject(
+        title: 'اختر المشروع لعرض تكاليفه',
+        onSelected: (projectId, projectName) async =>
+            _openProjectCosts(projectId, projectName),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: AppColors.success.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(
+                Icons.account_balance_wallet_outlined,
+                color: AppColors.success,
+              ),
+            ),
+            AppSpacing.horizontalMd,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'تكاليف كل مشروع (جدول مستقل)',
+                    style: AppTextStyles.cardTitle,
+                  ),
+                  AppSpacing.verticalXs,
+                  const Text(
+                    'لكل مشروع جدول تكاليفه وحده: أسعار بنوده وتكاليفه '
+                    'المحملة وموازنته وضريبته. تعديل مشروع لا يمس غيره.',
                     style: AppTextStyles.bodySecondary,
                   ),
                 ],
@@ -358,12 +523,16 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                     _buildItemsManagementCard(),
                     AppSpacing.verticalSm,
 
+                    // جدول تكاليف مستقل لكل مشروع (اختر المشروع أولًا).
+                    _buildProjectCostsCard(),
+                    AppSpacing.verticalSm,
+
                     // تعديل/تحديث أسعار التكاليف بجدول واحد لكل بنود المشروع.
-                    _buildPriceUpdateCard(projectIds),
+                    _buildPriceUpdateCard(),
                     AppSpacing.verticalSm,
 
                     // إدخال أسطر تكاليف جديدة بأسعارها في بند محدد.
-                    _buildNewCostsCard(projectIds),
+                    _buildNewCostsCard(),
                     AppSpacing.verticalMd,
                     AppTextField(
                       controller: _searchController,
@@ -387,42 +556,63 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                           label: 'تكاليف محملة على المشروع',
                           icon: Icons.account_balance_wallet_outlined,
                           expanded: true,
-                          onPressed: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => ProjectOverheadCostsPage(
-                                projectIds: projectIds,
-                                access: _access,
-                              ),
-                            ),
+                          onPressed: () => _chooseProject(
+                            title: 'اختر المشروع لإدارة تكاليفه المحملة',
+                            onSelected: (projectId, projectName) async {
+                              if (!mounted) return;
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => ProjectOverheadCostsPage(
+                                    projectIds: <String>[projectId],
+                                    fixedProjectId: projectId,
+                                    access: _access,
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                         ),
                         AppOutlinedButton(
                           label: 'الموازنة التخطيطية للمشروع',
                           icon: Icons.pie_chart_outline,
                           expanded: true,
-                          onPressed: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => ProjectPlanningBudgetPage(
-                                projectIds: projectIds,
-                                access: _access,
-                              ),
-                            ),
+                          onPressed: () => _chooseProject(
+                            title: 'اختر المشروع لعرض موازنته',
+                            onSelected: (projectId, projectName) async {
+                              if (!mounted) return;
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => ProjectPlanningBudgetPage(
+                                    projectIds: <String>[projectId],
+                                    fixedProjectId: projectId,
+                                    access: _access,
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                         ),
                         AppOutlinedButton(
                           label: 'إعدادات الضريبة (%) حسب البند',
                           icon: Icons.percent_outlined,
                           expanded: true,
-                          onPressed: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => ProjectTaxSettingsPage(
-                                projectIds: projectIds,
-                                access: _access,
-                              ),
-                            ),
+                          onPressed: () => _chooseProject(
+                            title: 'اختر المشروع لإعدادات ضريبته',
+                            onSelected: (projectId, projectName) async {
+                              if (!mounted) return;
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => ProjectTaxSettingsPage(
+                                    projectIds: <String>[projectId],
+                                    access: _access,
+                                    fixedProjectId: projectId,
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                         ),
                       ],
@@ -619,6 +809,26 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
                                             ? '$boqCount بند مستورد — اضغط لاختيار البند وإضافة المدة الزمنية للعقد'
                                             : 'اضغط لاختيار البند وعرض الوحدة والكمية وإضافة المدة الزمنية للعقد فقط',
                                         style: AppTextStyles.bodySecondary,
+                                      ),
+                                      AppSpacing.verticalXs,
+                                      // تكاليف هذا المشروع وحدها (من وثيقته).
+                                      Text(
+                                        'التكلفة المخططة: ${ProjectCosts.formatMoney(ProjectCosts.nonNegative(data[ProjectCosts.totalField]))}'
+                                        '  |  الفعلية: ${ProjectCosts.formatMoney(ProjectCosts.nonNegative(data[ProjectCosts.actualTotalField]))}',
+                                        style: AppTextStyles.small,
+                                      ),
+                                      AppSpacing.verticalXs,
+                                      Align(
+                                        alignment: AlignmentDirectional.centerStart,
+                                        child: OutlinedButton.icon(
+                                          onPressed: () =>
+                                              _openProjectCosts(doc.id, name),
+                                          icon: const Icon(
+                                            Icons.account_balance_wallet_outlined,
+                                            size: 18,
+                                          ),
+                                          label: const Text('تكاليف هذا المشروع'),
+                                        ),
                                       ),
                                     ],
                                   ),

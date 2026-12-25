@@ -69,6 +69,10 @@ class GovernorateScope {
     required this.role,
     required this.governorateId,
     required this.governorateName,
+    this.sectorId = '',
+    this.sectorName = '',
+    this.districtId = '',
+    this.districtName = '',
     this.isResolved = true,
   });
 
@@ -86,15 +90,42 @@ class GovernorateScope {
       role.trim().isNotEmpty &&
       (canSeeAll ||
           !AppRoles.isGovernorateScoped(role) ||
-          governorateId.trim().isNotEmpty);
+          governorateId.trim().isNotEmpty) &&
+      // ضابط القطاع لا صحة لحسابه بلا قطاع محدد.
+      (!AppRoles.requiresSectorBinding(role) || sectorId.trim().isNotEmpty);
 
   /// معرّف المحافظة (فارغ للمشرف الرئيسي العام = كل المحافظات).
   final String governorateId;
 
   final String governorateName;
 
+  /// معرّف القطاع (لضابط القطاع فقط).
+  final String sectorId;
+
+  /// اسم القطاع (لضابط القطاع فقط).
+  final String sectorName;
+
+  /// معرّف مديرية القطاع (لضابط القطاع فقط).
+  ///
+  /// يُورَّث منه المشرف الذي ينشئه الضابط، فتبقى مديرية الحساب
+  /// مطابقة لمديرية القطاع دون قراءة إضافية.
+  final String districtId;
+
+  /// اسم مديرية القطاع (لضابط القطاع فقط).
+  final String districtName;
+
   /// هل المستخدم مقيَّد بمحافظة واحدة؟
   bool get isScoped => governorateId.isNotEmpty;
+
+  /// هل المستخدم مقيَّد بقطاع محدد (ضابط القطاع)؟
+  bool get isSectorScoped => sectorId.isNotEmpty;
+
+  /// هل الحساب ضابط قطاع؟
+  bool get isSectorOfficer => AppRoles.bindsSector(role);
+
+  /// اسم القطاع أو «كل القطاعات».
+  String get sectorLabel =>
+      sectorName.isNotEmpty ? sectorName : 'كل القطاعات';
 
   /// نص العرض: اسم المحافظة أو «كل المحافظات».
   String get label =>
@@ -123,6 +154,14 @@ class GovernorateScope {
       role: role,
       governorateId: AppRoles.governorateOf(role, data),
       governorateName: (data['governorateName'] ?? '').toString().trim(),
+      sectorId: AppRoles.sectorOf(role, data),
+      sectorName: AppRoles.sectorNameOf(role, data),
+      districtId: AppRoles.bindsSector(role)
+          ? (data['districtId'] ?? '').toString().trim()
+          : '',
+      districtName: AppRoles.bindsSector(role)
+          ? (data['districtName'] ?? '').toString().trim()
+          : '',
     );
   }
 

@@ -545,7 +545,7 @@ class _TemplatePreview extends StatelessWidget {
   Widget _pageFooter() => Padding(
         padding: const EdgeInsets.only(top: 9),
         child: Row(children: [
-          Expanded(child: _footerSignature('المهندس المنفذ', data.engineerName)),
+          Expanded(child: _footerSignature('المشرف المنفذ', data.engineerName)),
           const SizedBox(width: 8),
           Expanded(child: _footerSignature('ضابط القطاع', data.sectorOfficer)),
         ]),
@@ -636,9 +636,9 @@ class _TemplatePreview extends StatelessWidget {
         ),
         const SizedBox(height: 30),
         Row(children: [
-          Expanded(child: _coverSignBox('مهندس المشروع\n${data.engineerName}')),
+          Expanded(child: _coverSignBox('مشرف المشروع\n${data.engineerName}')),
           const SizedBox(width: 14),
-          Expanded(child: _coverSignBox('مدير المشروع')),
+          Expanded(child: _coverSignBox('ضابط القطاع')),
         ]),
       ]);
 

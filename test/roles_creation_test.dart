@@ -10,14 +10,12 @@ import 'package:azal/core/constants/roles.dart';
 
 void main() {
   group('من ينشئ مَن', () {
-    test('المشرف الرئيسي ينشئ ثلاثة فقط: رؤساء الإدارات', () {
+    test('المشرف الرئيسي ينشئ مشرف المحافظة فقط', () {
+      // بعد إضافة طبقة «مشرف المحافظة» صار المشرف الرئيسي ينشئ
+      // مشرف محافظة واحدًا لكل محافظة، وهو من ينشئ رؤساء الإدارات.
       expect(
         AppRoles.creatableBy(AppRoles.generalManager),
-        <String>[
-          AppRoles.projectsDeptManager,
-          AppRoles.movementDeptManager,
-          AppRoles.financialManager,
-        ],
+        <String>[AppRoles.governorateManager],
       );
       // الدور القديم admin = المشرف الرئيسي.
       expect(
@@ -31,8 +29,8 @@ void main() {
         AppRoles.creatableBy(AppRoles.projectsDeptManager),
         <String>[
           AppRoles.qualityCostManager,
+          AppRoles.sectorOfficer,
           AppRoles.projectSupervisor,
-          AppRoles.projectEngineer,
         ],
       );
     });
@@ -95,7 +93,6 @@ void main() {
     test('بقية الأدوار لا تنشئ حسابات إطلاقًا', () {
       for (final String role in <String>[
         AppRoles.qualityCostManager,
-        AppRoles.projectEngineer,
         AppRoles.projectSupervisor,
         AppRoles.fuelManager,
         AppRoles.movementMonitor,
@@ -116,7 +113,7 @@ void main() {
       }
     });
 
-    test('رؤساء الإدارات هم أبناء المشرف الرئيسي المباشرون', () {
+    test('رؤساء الإدارات هم أبناء مشرف المحافظة المباشرون', () {
       expect(AppRoles.isDepartmentHead(AppRoles.projectsDeptManager), isTrue);
       expect(AppRoles.isDepartmentHead(AppRoles.movementDeptManager), isTrue);
       expect(AppRoles.isDepartmentHead(AppRoles.financialManager), isTrue);
@@ -125,11 +122,11 @@ void main() {
       expect(AppRoles.isDepartmentHead(AppRoles.qualityCostManager), isFalse);
       expect(AppRoles.isDepartmentHead(AppRoles.fuelManager), isFalse);
 
-      // كل رئيس إدارة مديره المباشر هو المشرف الرئيسي.
+      // مشرف المحافظة ينشئ رؤساء الإدارات الثلاثة، وكلهم تحته مباشرة.
       for (final String head in AppRoles.creatableBy(
-        AppRoles.generalManager,
+        AppRoles.governorateManager,
       )) {
-        expect(AppRoles.parentOf(head), AppRoles.generalManager);
+        expect(AppRoles.parentOf(head), AppRoles.governorateManager);
         expect(AppRoles.isDepartmentHead(head), isTrue);
       }
     });
@@ -138,7 +135,9 @@ void main() {
       final Map<String, List<String>> creators = <String, List<String>>{};
       for (final String head in <String>[
         AppRoles.generalManager,
+        AppRoles.governorateManager,
         AppRoles.projectsDeptManager,
+        AppRoles.sectorOfficer,
         AppRoles.movementDeptManager,
         AppRoles.financialManager,
       ]) {
@@ -147,14 +146,23 @@ void main() {
         }
       }
 
-      // كل دور في الهيكل (عدا المشرف الرئيسي) له منشئ واحد بالضبط.
+      // كل دور في الهيكل (عدا المشرف الرئيسي) ينشئه مديره المباشر.
+      // استثناء مقصود: مشرف المشروع ينشئه ضابط القطاع (مديره المباشر)
+      // وكذلك مدير إدارة المشاريع من صفحة إدارة المستخدمين.
       for (final String role in AppRoles.all) {
         if (role == AppRoles.generalManager) continue;
         expect(
-          creators[role]?.length,
-          1,
-          reason: 'الدور $role يجب أن ينشئه واحد فقط: ${creators[role]}',
+          creators[role] ?? const <String>[],
+          contains(AppRoles.parentOf(role)),
+          reason: 'الدور $role يجب أن ينشئه مديره المباشر ${AppRoles.parentOf(role)}',
         );
+        if (role != AppRoles.projectSupervisor) {
+          expect(
+            creators[role]?.length,
+            1,
+            reason: 'الدور $role يجب أن ينشئه واحد فقط: ${creators[role]}',
+          );
+        }
       }
     });
   });
@@ -179,7 +187,7 @@ void main() {
         isTrue,
       );
       expect(
-        AppRoles.requiresProjectBinding(AppRoles.projectEngineer),
+        AppRoles.requiresProjectBinding(AppRoles.projectSupervisor),
         isTrue,
       );
     });
@@ -218,8 +226,16 @@ void main() {
       expect(AppRoles.isFieldSupervisor(' Project_Supervisor '), isTrue);
     });
 
+    test('حسابات مهندس المشروع القديمة تعمل كمشرف مشروع', () {
+      // أُلغي منصب مهندس المشروع؛ مفاتيحه القديمة تُطبَّع إلى المشرف.
+      expect(AppRoles.normalize('project_engineer'), AppRoles.projectSupervisor);
+      expect(AppRoles.normalize(AppRoles.projectManager), AppRoles.projectSupervisor);
+      expect(AppRoles.normalize(AppRoles.engineer), AppRoles.projectSupervisor);
+      expect(AppRoles.isFieldSupervisor('project_engineer'), isTrue);
+      expect(AppRoles.label('project_engineer'), 'مشرف المشروع');
+    });
+
     test('يرفض بقية الأدوار', () {
-      expect(AppRoles.isFieldSupervisor(AppRoles.projectEngineer), isFalse);
       expect(AppRoles.isFieldSupervisor(AppRoles.qualityCostManager), isFalse);
       expect(AppRoles.isFieldSupervisor(AppRoles.admin), isFalse);
       expect(AppRoles.isFieldSupervisor(''), isFalse);

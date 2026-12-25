@@ -14,8 +14,8 @@ import '../quality/approvals_page.dart';
 import 'department_users_page.dart';
 import 'material_page.dart' as materials;
 import 'project_boq_import_page.dart';
-import 'project_managers_page.dart';
 import 'projects_page.dart';
+import 'sectors_page.dart';
 
 /// لوحة مدير إدارة المشاريع، وتعرض البيانات المباشرة من Firestore.
 ///
@@ -91,7 +91,7 @@ class _ProjectsDeptDashboardPageState
 
   DepartmentUsersPage _usersPage() => DepartmentUsersPage(
         title: 'مستخدمو إدارة المشاريع',
-        subtitle: 'حسابات إدارتك فقط وربط المهندسين والمشرفين بمشاريعهم.',
+        subtitle: 'حسابات إدارتك فقط وربط مشرفي المشاريع بمشاريعهم.',
         roles: AppRoles.creatableBy(AppRoles.projectsDeptManager),
       );
 
@@ -235,7 +235,7 @@ class _ProjectsDeptDashboardPageState
                       return _stats(context, [
                         _Stat('إجمالي المشاريع', '${stats.total}', Icons.folder_copy_outlined, _blue),
                         _Stat('مشاريع نشطة', '${stats.active}', Icons.check_circle_outline, AppColors.success),
-                        _Stat('بدون مدير', '${stats.withoutManager}', Icons.person_search_outlined, AppColors.warning),
+                        _Stat('بدون قطاع', '${stats.withoutSector}', Icons.map_outlined, AppColors.warning),
                       ]);
                     },
                   ),
@@ -265,14 +265,13 @@ class _ProjectsDeptDashboardPageState
                     if (snapshot.hasError) return _notice('تعذر تحميل المستخدمين. تحقق من الاتصال والصلاحيات.', Icons.error_outline);
                     if (!snapshot.hasData) return _loading();
 
+                    // الأدوار القديمة (supervisor/driver/project_manager/
+                    // engineer/project_engineer) يُطبّعها normalize إلى
+                    // مشرف المشروع فتظهر في تبويبه.
                     const List<String> visibleRoles = <String>[
                       AppRoles.qualityCostManager,
-                      AppRoles.projectEngineer,
+                      AppRoles.sectorOfficer,
                       AppRoles.projectSupervisor,
-                      AppRoles.projectManager,
-                      AppRoles.engineer,
-                      AppRoles.supervisor,
-                      AppRoles.driver,
                     ];
 
                     final users = snapshot.data!.docs
@@ -317,6 +316,65 @@ class _ProjectsDeptDashboardPageState
                   ),
                 ),
                 const SizedBox(height: 28),
+                _sectionHeader(
+                  context,
+                  title: 'القطاعات',
+                  subtitle:
+                      'جدول القطاعات: المحافظة والمديرية والقطاع. يُستدعى عند بناء '
+                      'المشروع وعند إنشاء ضابط القطاع، فيرى الضابط مشاريع قطاعه فقط.',
+                  button: 'إدارة القطاعات',
+                  onPressed: () => _push(context, const SectorsPage()),
+                ),
+                const SizedBox(height: 14),
+                StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: (_scope.isScoped
+                          ? FirebaseFirestore.instance
+                              .collection('sectors')
+                              .where(
+                                'governorateId',
+                                isEqualTo: _scope.governorateId,
+                              )
+                          : FirebaseFirestore.instance.collection('sectors'))
+                      .snapshots(),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return _notice(
+                        'تعذر تحميل القطاعات. تحقق من الاتصال والصلاحيات.',
+                        Icons.error_outline,
+                      );
+                    }
+                    if (!snapshot.hasData) return _loading();
+                    final docs = snapshot.data!.docs
+                        .where((doc) => doc.data()['active'] != false)
+                        .toList()
+                      ..sort((a, b) => (a.data()['name'] ?? '')
+                          .toString()
+                          .compareTo((b.data()['name'] ?? '').toString()));
+                    if (docs.isEmpty) {
+                      return _notice(
+                        'لا توجد قطاعات بعد. أضف القطاعات (المحافظة والمديرية '
+                        'والاسم) قبل بناء المشاريع وإنشاء ضباط القطاعات.',
+                        Icons.map_outlined,
+                      );
+                    }
+                    return Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: docs
+                          .map(
+                            (doc) => Chip(
+                              avatar: const Icon(Icons.map_outlined, size: 16),
+                              label: Text(
+                                '${(doc.data()['name'] ?? '').toString()}'
+                                '${(doc.data()['districtName'] ?? '').toString().isEmpty ? '' : ' — ${doc.data()['districtName']}'}',
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    );
+                  },
+                ),
+                const SizedBox(height: 28),
                 const Text('أدوات الإدارة', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: _ink)),
                 const SizedBox(height: 12),
                 Wrap(
@@ -324,7 +382,7 @@ class _ProjectsDeptDashboardPageState
                   runSpacing: 10,
                   children: [
                     _tool(context, Icons.folder_copy_outlined, 'إدارة المشاريع واستيراد إكسل', () => _push(context, _projectsPage())),
-                    _tool(context, Icons.engineering_outlined, 'مديرو المشاريع', () => _push(context, const ProjectManagersPage())),
+                    _tool(context, Icons.map_outlined, 'القطاعات وضباط القطاعات', () => _push(context, const SectorsPage())),
                     _tool(context, Icons.inventory_2_outlined, 'المواد', () => _push(context, const materials.MaterialPage())),
                   ],
                 ),
@@ -428,7 +486,7 @@ class _ProjectsDeptDashboardPageState
               _badge(active ? 'نشط' : 'غير نشط', active),
             ]),
             const SizedBox(height: 12),
-            Text('المدير: ${(data['managerName'] ?? '').toString().trim().isEmpty ? 'غير معين' : data['managerName']}', style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+            Text('القطاع: ${(data['sectorName'] ?? '').toString().trim().isEmpty ? 'غير محدد' : data['sectorName']}', style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
             if (location.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(location, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12))),
             const SizedBox(height: 10),
             Container(

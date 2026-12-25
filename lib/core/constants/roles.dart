@@ -7,6 +7,7 @@
 //   المشرف الرئيسي (المدير)
 //   ├── مدير إدارة المشاريع
 //   │   ├── مدير التكلفة والإنتاج
+//   │   ├── ضابط القطاع
 //   │   │   └── مشرف المشروع
 //   │   └── مهندس المشروع (= مدير المشروع)
 //   ├── مدير إدارة الحركة
@@ -31,11 +32,21 @@
 //    • بقية المستخدمين تنشئهم إداراتهم من صفحاتها.
 //
 // 2) مدير إدارة المشاريع (يدخل باسم مستخدم وكلمة سر):
-//    • ينشئ المشروع.
-//    • ينشئ حسابات إدارته: مهندس المشروع (= مدير المشروع)
-//      ويربطه بالمشروع، ومدير التكلفة والإنتاج، ومشرف المشروع.
+//    • يُدخل جدول القطاعات: المحافظة + المديرية + اسم القطاع.
+//    • ينشئ المشروع ويختار له المحافظة والمديرية والقطاع من
+//      جدول القطاعات، فيصبح المشروع تابعًا لقطاع محدد.
+//    • ينشئ حسابات إدارته: مدير التكلفة والإنتاج، وضابط القطاع
+//      (ويُحدَّد له قطاعه)، ومهندس المشروع (= مدير المشروع) ويربطه
+//      بالمشروع، ومشرف المشروع عند الحاجة.
 //    • عند اختيار أي مشروع يستورد ملف إكسل للبنود (اسم البند والوحدة
 //      والسعر والإجمالي والكمية)، ويدير المواد.
+//
+// 2.1) ضابط القطاع (يدخل باسم مستخدم وكلمة سر):
+//    • يُحدَّد له قطاع واحد عند إنشاء الحساب.
+//    • يرى مشاريع قطاعه فقط (محافظته ∩ قطاعه).
+//    • ينشئ حساب مشرف المشروع ويربطه بمشاريع القطاع.
+//    • يتابع التنفيذ التابع للقطاع: الكميات المنفذة ونسب الإنجاز
+//      وتقارير الصرف والإنجاز لمشاريع القطاع.
 //
 // 3) مدير التكلفة والإنتاج:
 //    • يختار البند من البنود المستوردة فتظهر الوحدة والكمية تلقائيًا
@@ -114,9 +125,12 @@ class AppRoles {
   /// مدير التكلفة والإنتاج.
   static const String qualityCostManager = 'quality_cost_manager';
 
-  /// مهندس المشروع — هو مدير المشروع، يحدده مدير إدارة
-  /// المشاريع عند بناء المشروع.
-  static const String projectEngineer = 'project_engineer';
+  /// ضابط القطاع — يُحدَّد له قطاع واحد من جدول القطاعات الذي
+  /// يدخله مدير إدارة المشاريع (المحافظة/المديرية/القطاع).
+  ///
+  /// يرى مشاريع قطاعه فقط، وينشئ حساب مشرف المشروع لقطاعه،
+  /// ويتابع تنفيذ المشاريع التابعة للقطاع.
+  static const String sectorOfficer = 'sector_officer';
 
   /// مشرف المشروع — ميداني، يدخل الكميات المنفذة والتكاليف.
   static const String projectSupervisor = 'project_supervisor';
@@ -187,8 +201,11 @@ class AppRoles {
 
   static const Map<String, String> _legacyAliases = <String, String>{
     admin: generalManager,
-    projectManager: projectEngineer,
-    engineer: projectEngineer,
+    // مهندس المشروع أُلغي: كانت مهامه للمشرف، والحسابات القديمة
+    // تعمل كمشرف مشروع بدل أن تتعطل.
+    'project_engineer': projectSupervisor,
+    projectManager: projectSupervisor,
+    engineer: projectSupervisor,
     supervisor: projectSupervisor,
     driver: projectSupervisor,
     accountant: projectAccountant,
@@ -211,8 +228,12 @@ class AppRoles {
     // للمحافظة ومدير مالي للمحافظة».
     projectsDeptManager: governorateManager,
     qualityCostManager: projectsDeptManager,
-    projectEngineer: projectsDeptManager,
-    projectSupervisor: qualityCostManager,
+    // ضابط القطاع: مديره المباشر مدير إدارة المشاريع، وهو الذي
+    // يحدد له قطاعه من جدول القطاعات.
+    sectorOfficer: projectsDeptManager,
+    // مشرف المشروع ينشئه ضابط القطاع التابع له (أو مدير إدارة
+    // المشاريع)، وعمله ميداني داخل مشاريع القطاع.
+    projectSupervisor: sectorOfficer,
     movementDeptManager: governorateManager,
     fuelManager: movementDeptManager,
     movementMonitor: fuelManager,
@@ -241,21 +262,27 @@ class AppRoles {
             'ينشئ مدراء محافظته الثلاثة (إدارة المشاريع، الحركة، المالي)، '
             'ولكل منهم أيقونات المتابعة والتقارير. لا يرى إلا بيانات محافظته.',
     projectsDeptManager:
-        'ينشئ المشروع، ويستورد ملف إكسل لبنود كل مشروع (اسم البند '
-            'والوحدة والسعر والإجمالي والكمية)، وينشئ حسابات إدارته كلها: '
-            'مهندس المشروع (= مدير المشروع) ومدير التكلفة والإنتاج ومشرف '
-            'المشروع، ويدير المواد، ويشرف على مديري التكلفة والإنتاج ومهندسي المشاريع.',
+        'ينشئ المشروع، ويُدخل جدول القطاعات (المحافظة والمديرية والقطاع) '
+            'ثم يستدعيه عند بناء المشروع، ويستورد ملف إكسل لبنود كل مشروع '
+            '(اسم البند والوحدة والسعر والإجمالي والكمية)، وينشئ حسابات '
+            'إدارته: مدير التكلفة والإنتاج وضابط القطاع ومشرف المشروع، '
+            'ويدير المواد، ويشرف على مدير التكلفة والإنتاج وضباط القطاعات '
+            'ومشرفي المشاريع.',
     qualityCostManager:
         'يختار البند من بنود المشروع المستوردة فتظهر الوحدة والكمية تلقائيًا '
             'للقراءة فقط، ويضيف فقط المدة الزمنية للعقد، ويحدد التكلفة '
             'التقديرية لكل بند، ويربط التكلفة الفعلية لكل بند، ويدير التكاليف '
             'المحملة على المشروع والموازنة التخطيطية، ويحدد مشرفًا لكل بند في المشروع.',
-    projectEngineer:
-        'هو مدير المشروع: يحدده مدير إدارة المشاريع عند بناء المشروع. '
-            'يحدد كمية العقد للبنود والتفاصيل ويتابع تنفيذ مشروعه.',
+    sectorOfficer:
+        'يُحدَّد له قطاع واحد (محافظة + مديرية + قطاع) من جدول القطاعات '
+            'الذي يدخله مدير إدارة المشاريع. يرى مشاريع قطاعه فقط، '
+            'وينشئ حساب مشرف المشروع ويربطه بمشاريع القطاع، ويتابع '
+            'تنفيذ المشاريع التابعة للقطاع (الكميات المنفذة ونسب الإنجاز '
+            'وتقارير الصرف والإنجاز).',
     projectSupervisor:
-        'ميداني: يدخل الكميات المنفذة لكل بند وتكاليف التنفيذ الفعلية '
-            'من مواد وعمالة ومعدات.',
+        'مسؤول المشروع الميداني بعد إلغاء مهندس المشروع: يدخل الكميات '
+            'المنفذة لكل بند وتكاليف التنفيذ الفعلية من مواد وعمالة '
+            'ومعدات، ويتابع بنود مشاريعه المسندة إليه.',
     movementDeptManager:
         'يضيف المعدة إلى حصر المعدات بكودها ويربطها بالمشروع الذي تعمل '
             'فيه (برقم المشروع)، فتنتقل بياناتها تلقائيًا إلى إدارة الديزل '
@@ -344,8 +371,8 @@ class AppRoles {
         return 'مدير إدارة المشاريع';
       case qualityCostManager:
         return 'مدير التكلفة والإنتاج';
-      case projectEngineer:
-        return 'مهندس المشروع';
+      case sectorOfficer:
+        return 'ضابط القطاع';
       case projectSupervisor:
         return 'مشرف المشروع';
       case movementDeptManager:
@@ -373,9 +400,9 @@ class AppRoles {
       case admin:
         return 'مسؤول النظام';
       case projectManager:
-        return 'مهندس المشروع';
+        return 'مشرف المشروع';
       case engineer:
-        return 'مهندس';
+        return 'مشرف المشروع';
       case supervisor:
         return 'مشرف';
       case driver:
@@ -502,6 +529,9 @@ class AppRoles {
     // مشرف المحافظة ينشئ مديري محافظته الثلاثة (أبناءه المباشرين).
     if (value == governorateManager) return childrenOf(value);
 
+    // ضابط القطاع ينشئ مشرف المشروع التابع لقطاعه فقط.
+    if (value == sectorOfficer) return const <String>[projectSupervisor];
+
     if (isDepartmentHead(value)) return descendantsOf(value);
 
     return const <String>[];
@@ -523,7 +553,7 @@ class AppRoles {
     movementDeptManager,
     financialManager,
     qualityCostManager,
-    projectEngineer,
+    sectorOfficer,
     projectSupervisor,
     fuelManager,
     movementMonitor,
@@ -564,7 +594,7 @@ class AppRoles {
   static bool bindsSingleProject(String? role) {
     final String value = normalize(role);
 
-    return value == projectEngineer || value == projectAccountant;
+    return value == projectAccountant;
   }
 
   /// هل الدور مرتبط بمشاريع متعددة عبر `projectIds`؟
@@ -581,6 +611,31 @@ class AppRoles {
   static bool requiresProjectBinding(String? role) {
     final String value = normalize(role);
     return bindsSingleProject(value) || bindsMultipleProjects(value);
+  }
+
+  /// هل يُربط الدور بقطاع واحد بدل المشاريع (ضابط القطاع)؟
+  static bool bindsSector(String? role) {
+    return normalize(role) == sectorOfficer;
+  }
+
+  /// هل يشترط الدور قطاعًا صريحًا قبل الدخول إلى بياناته؟
+  ///
+  /// ضابط القطاع بلا `sectorId` لا يرى أي مشروع؛ الرفض هنا يمنع
+  /// تحوّل حساب ناقص الربط إلى صلاحية على كل مشاريع المحافظة.
+  static bool requiresSectorBinding(String? role) {
+    return bindsSector(role);
+  }
+
+  /// معرّف القطاع من وثيقة المستخدم (فارغ لكل دور غير ضابط القطاع).
+  static String sectorOf(String? role, Map<String, dynamic>? data) {
+    if (!bindsSector(role)) return '';
+    return (data?['sectorId'] ?? '').toString().trim();
+  }
+
+  /// اسم القطاع من وثيقة المستخدم.
+  static String sectorNameOf(String? role, Map<String, dynamic>? data) {
+    if (!bindsSector(role)) return '';
+    return (data?['sectorName'] ?? '').toString().trim();
   }
 
   /// هل الدور دورًا ميدانيًا؟

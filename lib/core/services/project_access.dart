@@ -28,6 +28,7 @@ class ProjectAccess {
     this.isResolved = true,
     this.isRestricted = true,
     this.assignmentRestricted = false,
+    this.sectorRestricted = false,
   });
 
   final GovernorateScope scope;
@@ -45,6 +46,9 @@ class ProjectAccess {
   /// هل الإسناد الصريح مطلوب (مشرف/مهندس/محاسب/مراقب حركة)؟
   final bool assignmentRestricted;
 
+  /// هل النطاق مقيَّد بقطاع واحد (ضابط القطاع)؟
+  final bool sectorRestricted;
+
   bool get isLoading => !isResolved;
 
   /// المشرف العام فقط يملك النطاق العام.
@@ -55,6 +59,25 @@ class ProjectAccess {
     if (unrestricted) return true;
     final String id = (projectId ?? '').trim();
     return id.isNotEmpty && projectIds.contains(id);
+  }
+
+  /// هل وثيقة المشروع [data] داخل نطاق هذا الحساب؟
+  ///
+  /// تُستخدم في الشاشات التي تقرأ بيانات المشروع من لقطة StreamBuilder
+  /// فلا تحتاج استعلامًا إضافيًا لكل وثيقة.
+  bool allowsProjectData(String? projectId, Map<String, dynamic>? data) {
+    if (!isResolved) return false;
+    if (unrestricted) return true;
+    if (data == null) return false;
+    if (scope.isScoped &&
+        (data['governorateId'] ?? '').toString().trim() != scope.governorateId) {
+      return false;
+    }
+    if (sectorRestricted &&
+        (data['sectorId'] ?? '').toString().trim() != scope.sectorId) {
+      return false;
+    }
+    return allows(projectId);
   }
 
   /// سياسة المعدات: المعدة المسندة تتبع مشروعها، وغير المسندة تتبع
@@ -146,6 +169,9 @@ class ProjectAccess {
       if (!scope.isValid || !scope.isScoped) return denied;
 
       final bool assignmentRequired = AppRoles.requiresProjectBinding(role);
+      // ضابط القطاع بلا قطاع = رفض آمن (لا كل مشاريع المحافظة).
+      final bool sectorRequired = AppRoles.requiresSectorBinding(role);
+      if (sectorRequired && scope.sectorId.isEmpty) return denied;
       Set<String> assignedIds = _projectIdsFrom(profileData);
       final Set<String> suppliedIds = userProjectIds
           .map((id) => id.trim())
@@ -175,9 +201,15 @@ class ProjectAccess {
             .toSet();
         if (allowed.isEmpty) return denied;
       } else {
-        final snapshot = await projects
-            .where('governorateId', isEqualTo: scope.governorateId)
-            .get();
+        final snapshot = sectorRequired
+            // ضابط القطاع: استعلام بحقل واحد (`sectorId`) يطابق القاعدة
+            // نفسها، فلا حاجة لفهرس مركّب ولا يتسرب مشروع قطاع آخر.
+            ? await projects
+                .where('sectorId', isEqualTo: scope.sectorId)
+                .get()
+            : await projects
+                .where('governorateId', isEqualTo: scope.governorateId)
+                .get();
         allowed = snapshot.docs.map((doc) => doc.id).toSet();
       }
 
@@ -186,6 +218,7 @@ class ProjectAccess {
         projectIds: allowed,
         isRestricted: true,
         assignmentRestricted: assignmentRequired,
+        sectorRestricted: sectorRequired,
       );
     } catch (_) {
       // فشل القراءة لا يمنح نطاقًا عامًا مطلقًا.
@@ -234,6 +267,13 @@ class ProjectAccess {
       );
     }
 
+    if (sectorRestricted) {
+      return projects
+          .where('sectorId', isEqualTo: scope.sectorId)
+          .snapshots()
+          .map((snapshot) => snapshot.docs);
+    }
+
     if (scope.isScoped) {
       return scope.projectsQuery(projects).snapshots().map((snapshot) => snapshot.docs);
     }
@@ -258,6 +298,21 @@ class ProjectAccess {
     if (!scope.isScoped) {
       return Stream.value(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
     }
+    if (sectorRestricted) {
+      // مستخدمو القطاع: الضابط نفسه والمشرفون التابعون لمشاريع القطاع
+      // أو الحاملون `sectorId` نفسه. التصفية في الذاكرة بعد استعلام
+      // المحافظة (حقل واحد) فلا حاجة لفهرس مركّب.
+      return scope.usersQuery(users).snapshots().map((snapshot) => snapshot.docs
+          .where((doc) {
+            final Map<String, dynamic> data = doc.data();
+            final String sector =
+                (data['sectorId'] ?? '').toString().trim();
+            if (sector.isNotEmpty) return sector == scope.sectorId;
+            return _projectIdsFrom(data).intersection(projectIds).isNotEmpty;
+          })
+          .toList(growable: false));
+    }
+
     if (!assignmentRestricted) {
       return scope.usersQuery(users).snapshots().map((snapshot) => snapshot.docs);
     }
@@ -298,9 +353,10 @@ class ProjectAccess {
         sources.add(_documentsForIds(records, projectIds, field: field));
       }
     }
-    if (!assignmentRestricted && scope.isScoped) {
+    if (!assignmentRestricted && !sectorRestricted && scope.isScoped) {
       // دعم السجلات الجديدة بلا projectId (مثل مشتريات المخازن) وأي سجل
       // يحمل governorateId. السجلات القديمة تُقرأ باستعلام projectId أعلاه.
+      // ضابط القطاع يُقرأ له بالسجلات المرتبطة بمشاريع قطاعه فقط.
       sources.add(
         records
             .where('governorateId', isEqualTo: scope.governorateId)

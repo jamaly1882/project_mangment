@@ -497,7 +497,7 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                           final engineerField = TextField(
                             controller: _engineerController,
                             readOnly: true,
-                            decoration: const InputDecoration(labelText: 'المهندس المنفذ / مهندس المشروع', hintText: 'يُقرأ من المشرف المرتبط بالمشروع', isDense: true, border: OutlineInputBorder()),
+                            decoration: const InputDecoration(labelText: 'المشرف المنفذ / مشرف المشروع', hintText: 'يُقرأ من المشرف المرتبط بالمشروع', isDense: true, border: OutlineInputBorder()),
                           );
                           final sectorField = TextField(
                             controller: _sectorOfficerController,
@@ -593,7 +593,7 @@ class _DailyReportFormPageState extends State<DailyReportFormPage> {
                       _section('ملاحظات واعتمادات', Icons.fact_check_outlined, [
                         TextField(controller: _notesController, minLines: 2, maxLines: 5, decoration: const InputDecoration(labelText: 'ملاحظات / معوقات', hintText: 'أي ملاحظات أو معوقات واجهت سير العمل...', alignLabelWithHint: true)),
                         const SizedBox(height: 14),
-                        const Row(children: [Expanded(child: _SignLine(title: 'المهندس المنفذ')), SizedBox(width: 10), Expanded(child: _SignLine(title: 'ضابط القطاع'))]),
+                        const Row(children: [Expanded(child: _SignLine(title: 'المشرف المنفذ')), SizedBox(width: 10), Expanded(child: _SignLine(title: 'ضابط القطاع'))]),
                       ]),
                       const SizedBox(height: 18),
                       SizedBox(height: 52, child: FilledButton.icon(onPressed: _saving ? null : _save, icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.save_outlined), label: Text(_saving ? 'جارٍ حفظ التقرير...' : 'حفظ التقرير اليومي'))),
