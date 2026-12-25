@@ -1805,7 +1805,7 @@ class ExcelBoqParser {
   }
 
   /// تحليل أي نص (CSV / TSV / Markdown جدولي / قائمة بنود مرقمة أو مفصولة بشرطات أو فواصل).
-  static List<List<String>> _parseAnyTextOrStructured(
+  static List<BoqRawSheet> _parseAnyTextOrStructured(
     String text, {
     String sheetName = 'ورقة 1',
   }) {
@@ -3093,9 +3093,6 @@ class _ZipReader {
 
     return extracted;
   }
-
-  static Map<String, Uint8List> extractAll(Uint8List bytes) =>
-      extractXmlFiles(bytes);
 
   static int _readUint64(ByteData data, int offset) {
     final int low = data.getUint32(offset, Endian.little);
