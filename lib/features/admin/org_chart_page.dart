@@ -662,6 +662,20 @@ class _OrgChartPageState extends State<OrgChartPage> {
                       text: 'إضافة شاغل لهذا المنصب',
                       icon: Icons.person_add,
                       onPressed: () {
+                        // ضابط القطاع لا يُنشأ من المخطط: قطاعه يُحدَّد
+                        // من لوحة إدارة المشاريع (صفحة القطاعات والمستخدمين).
+                        if (node.roleKey == AppRoles.sectorOfficer) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'ضابط القطاع يُنشأ من لوحة إدارة المشاريع '
+                                '(مستخدمو الإدارة) مع تحديد قطاعه من جدول '
+                                'القطاعات.',
+                              ),
+                            ),
+                          );
+                          return;
+                        }
                         Navigator.of(context).pop();
                         _showAddMemberDialog(node);
                       },
@@ -1840,11 +1854,21 @@ const List<_WorkflowStep> _workflowSteps =
   ),
   _WorkflowStep(
     title: '2) مدير إدارة المشاريع',
-    text: 'يدخل باسم المستخدم وكلمة السر، فينشئ المشروع، '
-        'وينشئ مهندس المشروع (= مدير المشروع) ومدير التكلفة والإنتاج، '
-        'ويحدد البنود والأنواع والمعدات.',
+    text: 'يدخل باسم المستخدم وكلمة السر، فيُدخل جدول القطاعات '
+        '(المحافظة والمديرية واسم القطاع)، ثم ينشئ المشروع ويختار '
+        'قطاعه، وينشئ مهندس المشروع (= مدير المشروع) ومدير التكلفة '
+        'والإنتاج وضابط القطاع، ويحدد البنود والأنواع والمعدات.',
     icon: Icons.apartment,
     color: AppColors.projectsDeptManager,
+  ),
+  _WorkflowStep(
+    title: '2.1) ضابط القطاع',
+    text: 'يدخل باسم المستخدم وكلمة السر بعد أن يحدد له مدير إدارة '
+        'المشاريع قطاعه. يرى مشاريع قطاعه فقط، وينشئ حساب مشرف '
+        'المشروع ويربطه بمشاريع القطاع، ويتابع التنفيذ التابع '
+        'للقطاع (الكميات ونسب الإنجاز وتقارير الصرف والإنجاز).',
+    icon: Icons.map_outlined,
+    color: AppColors.info,
   ),
   _WorkflowStep(
     title: '3) مدير التكلفة والإنتاج',

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/services/map_launcher.dart';
 import '../../core/services/project_cost_sync.dart';
+import '../../core/services/sector_scope.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
@@ -145,6 +146,11 @@ class _ProjectsPageState extends State<ProjectsPage> {
             .toString()
             .toLowerCase();
 
+    final sector =
+        (data['sectorName'] ?? '')
+            .toString()
+            .toLowerCase();
+
     final manager =
         (data['managerName'] ?? '')
             .toString()
@@ -154,6 +160,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
         code.contains(_searchText) ||
         governorate.contains(_searchText) ||
         district.contains(_searchText) ||
+        sector.contains(_searchText) ||
         manager.contains(_searchText);
   }
 
@@ -847,6 +854,11 @@ class _ProjectCardState
                 ?.toString() ??
             'غير محددة';
 
+    final sector =
+        (data['sectorName'] ?? '')
+            .toString()
+            .trim();
+
     final manager =
         data['managerName']
                 ?.toString() ??
@@ -1096,6 +1108,12 @@ class _ProjectCardState
               icon: Icons.location_on,
               label: 'المديرية',
               value: district,
+            ),
+
+            AppInfoRow(
+              icon: Icons.map_outlined,
+              label: 'القطاع',
+              value: sector.isEmpty ? 'غير محدد' : sector,
             ),
 
             AppInfoRow(
@@ -1427,6 +1445,14 @@ class _ProjectFormDialogState
   String? _selectedDistrictId;
   String? _selectedDistrictName;
 
+  /// القطاع المختار من جدول القطاعات (sectors).
+  String? _selectedSectorId;
+  String? _selectedSectorName;
+
+  /// قطاعات المديرية المختارة (تُجلب مرة عند تغيير المديرية).
+  List<ProjectSector> _sectorOptions = const <ProjectSector>[];
+  bool _sectorsLoading = false;
+
   bool _loading = false;
 
   bool get _isEditing =>
@@ -1504,6 +1530,24 @@ class _ProjectFormDialogState
 
     _selectedDistrictName =
         data?['districtName']?.toString();
+
+    _selectedSectorId =
+        (data?['sectorId'] ?? '').toString().trim().isEmpty
+            ? null
+            : (data?['sectorId'] ?? '').toString().trim();
+
+    _selectedSectorName =
+        (data?['sectorName'] ?? '').toString().trim().isEmpty
+            ? null
+            : (data?['sectorName'] ?? '').toString().trim();
+
+    // قطاعات المديرية الحالية (عند التعديل) تُجلب بعد بناء النموذج.
+    if ((_selectedGovernorateId ?? '').trim().isNotEmpty &&
+        (_selectedDistrictId ?? '').trim().isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadSectorOptions();
+      });
+    }
 
     final startDate =
         data?['startDate'];
@@ -1708,6 +1752,16 @@ class _ProjectFormDialogState
       return;
     }
 
+    if (_sectorOptions.isNotEmpty &&
+        (_selectedSectorId == null || _selectedSectorId!.isEmpty)) {
+      AppWidgets.showWarning(
+        context,
+        'اختر القطاع',
+      );
+
+      return;
+    }
+
     if (_startDate == null) {
       AppWidgets.showWarning(
         context,
@@ -1843,6 +1897,12 @@ class _ProjectFormDialogState
         'districtName':
             _selectedDistrictName,
 
+        'sectorId':
+            _selectedSectorId ?? '',
+
+        'sectorName':
+            _selectedSectorName ?? '',
+
         'startDate':
             Timestamp.fromDate(
           DateTime(
@@ -1974,6 +2034,118 @@ class _ProjectFormDialogState
   }
 
   // ============================================================
+  // قطاعات المديرية (من جدول القطاعات الذي يدخله مدير إدارة
+  // المشاريع) — يُختار القطاع بعد المحافظة والمديرية.
+  // ============================================================
+
+  Future<void> _loadSectorOptions() async {
+    final String governorateId = (_selectedGovernorateId ?? '').trim();
+    final String districtId = (_selectedDistrictId ?? '').trim();
+
+    if (governorateId.isEmpty || districtId.isEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _sectorOptions = const <ProjectSector>[];
+        _sectorsLoading = false;
+        _selectedSectorId = null;
+        _selectedSectorName = null;
+      });
+      return;
+    }
+
+    setState(() => _sectorsLoading = true);
+
+    List<ProjectSector> options = const <ProjectSector>[];
+    try {
+      // تُجلب المعطّلة أيضًا، ثم تظهر النشطة فقط — مع إبقاء قطاع
+      // المشروع الحالي ولو عُطّل، حتى لا يفقده تعديل المشروع.
+      final List<ProjectSector> all = await ProjectSectors.listFor(
+        governorateId: governorateId,
+        districtId: districtId,
+        activeOnly: false,
+      );
+      options = all
+          .where((sector) =>
+              sector.active ||
+              (_selectedSectorId != null &&
+                  sector.id == _selectedSectorId))
+          .toList();
+    } catch (_) {
+      options = const <ProjectSector>[];
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _sectorOptions = options;
+      _sectorsLoading = false;
+      if (_selectedSectorId != null &&
+          !options.any((sector) => sector.id == _selectedSectorId)) {
+        _selectedSectorId = null;
+        _selectedSectorName = null;
+      }
+    });
+  }
+
+  Widget _buildSectorDropdown() {
+    if ((_selectedDistrictId ?? '').trim().isEmpty) {
+      return const AppDropdown<String>(
+        value: null,
+        label: 'القطاع',
+        hint: 'اختر المحافظة والمديرية أولًا',
+        prefixIcon: Icons.map_outlined,
+        items: <DropdownMenuItem<String>>[],
+        onChanged: null,
+      );
+    }
+
+    if (_sectorsLoading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 8),
+        child: LinearProgressIndicator(),
+      );
+    }
+
+    if (_sectorOptions.isEmpty) {
+      return const AppDropdown<String>(
+        value: null,
+        label: 'القطاع',
+        hint: 'لا توجد قطاعات لهذه المديرية — أضفها من «القطاعات» في لوحة إدارة المشاريع',
+        prefixIcon: Icons.map_outlined,
+        items: <DropdownMenuItem<String>>[],
+        onChanged: null,
+      );
+    }
+
+    return AppDropdown<String>(
+      value: _selectedSectorId,
+      label: 'القطاع',
+      hint: 'اختر القطاع',
+      prefixIcon: Icons.map_outlined,
+      isExpanded: true,
+      items: _sectorOptions
+          .map((sector) => DropdownMenuItem<String>(
+                value: sector.id,
+                child: Text(
+                  sector.displayName,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ))
+          .toList(),
+      onChanged: _loading
+          ? null
+          : (value) {
+              if (value == null) return;
+              final ProjectSector sector =
+                  _sectorOptions.firstWhere((element) => element.id == value);
+              setState(() {
+                _selectedSectorId = sector.id;
+                _selectedSectorName = sector.name;
+              });
+            },
+    );
+  }
+
+  // ============================================================
   // اختيار المحافظة
   // ============================================================
 
@@ -2100,7 +2272,12 @@ class _ProjectFormDialogState
 
                         _selectedDistrictName =
                             null;
+
+                        _selectedSectorId = null;
+                        _selectedSectorName = null;
+                        _sectorOptions = const <ProjectSector>[];
                       });
+                      _loadSectorOptions();
                     },
         );
       },
@@ -2226,7 +2403,11 @@ class _ProjectFormDialogState
                   setState(() {
                     _selectedDistrictId = value;
                     _selectedDistrictName = data['name']?.toString();
+                    _selectedSectorId = null;
+                    _selectedSectorName = null;
+                    _sectorOptions = const <ProjectSector>[];
                   });
+                  _loadSectorOptions();
                 },
         );
       },
@@ -2340,6 +2521,10 @@ class _ProjectFormDialogState
           AppSpacing.verticalMd,
 
           _buildDistrictDropdown(),
+
+          AppSpacing.verticalMd,
+
+          _buildSectorDropdown(),
 
           AppSpacing.verticalMd,
 

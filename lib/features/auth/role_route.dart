@@ -20,6 +20,7 @@ import '../movement/workshop_dashboard_page.dart' deferred as workshop_page;
 import '../project_manager/project_manager_dashboard_page.dart'
     deferred as project_manager_page;
 import '../quality/quality_cost_dashboard_page.dart' deferred as quality_page;
+import '../sector/sector_officer_dashboard_page.dart' deferred as sector_page;
 import '../supervisor/supervisor_page.dart' deferred as supervisor_page;
 
 // ============================================================
@@ -91,6 +92,32 @@ Future<RoleRoute> resolveRoleRoute({
     case AppRoles.projectsDeptManager:
       await projects_dept_page.loadLibrary();
       return RoleRoute.page(projects_dept_page.ProjectsDeptDashboardPage());
+
+    // ==========================================================
+    // ضابط القطاع
+    //
+    // يحدده مدير إدارة المشاريع ويُسنَد له قطاع واحد من جدول
+    // القطاعات. لا يدخل بلا قطاع: الرفض هنا يمنع تحوّل حساب
+    // ناقص الربط إلى صلاحية على كل مشاريع المحافظة.
+    // ==========================================================
+
+    case AppRoles.sectorOfficer:
+      final ProjectAccess sectorAccess = await ProjectAccess.resolve(
+        userProjectIds: projectIds,
+        userData: data,
+      );
+      if (!sectorAccess.isResolved ||
+          !sectorAccess.scope.isSectorScoped ||
+          !sectorAccess.scope.isValid) {
+        return const RoleRoute.error(
+          'ضابط القطاع غير محدد له قطاع. يحدد مدير إدارة المشاريع قطاعك '
+          'من جدول القطاعات ثم أعد تسجيل الدخول.',
+        );
+      }
+      await sector_page.loadLibrary();
+      return RoleRoute.page(
+        sector_page.SectorOfficerDashboardPage(),
+      );
 
     // ==========================================================
     // مهندس المشروع (= مدير المشروع)

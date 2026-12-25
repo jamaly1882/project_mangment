@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/constants/roles.dart';
 import '../../core/services/governorate_scope.dart';
+import '../../core/services/sector_scope.dart';
 import '../../core/widgets/app_widgets.dart';
 
 // ============================================================
@@ -55,6 +56,8 @@ class DepartmentUsersPage extends StatefulWidget {
     this.initialProjectCode,
     this.initialProjectName,
     this.openAddOnStart = false,
+    this.sectorId = '',
+    this.sectorName = '',
   });
 
   /// عنوان الصفحة (مثل: مديرو الإدارات / مستخدمو إدارة الحركة).
@@ -72,6 +75,13 @@ class DepartmentUsersPage extends StatefulWidget {
   final String? initialProjectCode;
   final String? initialProjectName;
   final bool openAddOnStart;
+
+  /// قطاع المستخدم الحالي عندما يكون ضابط قطاع:
+  /// • الحسابات التي ينشئها (مشرفو المشروع) ترث القطاع.
+  /// • قوائم المشاريع تُقيَّد بمشاريع القطاع.
+  /// فارغ لبقية الأدوار.
+  final String sectorId;
+  final String sectorName;
 
   @override
   State<DepartmentUsersPage> createState() =>
@@ -92,6 +102,12 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
   /// نصّ طلب المستخدم: «المستخدمون الذين تحته يكونون محددين لمحافظة صنعاء».
   GovernorateScope _scope = GovernorateScope.unresolved;
 
+  /// قطاعات محافظة المستخدم (لإنشاء ضابط قطاع أو تغيير قطاعه).
+  List<ProjectSector> _sectors = const <ProjectSector>[];
+
+  /// مشاريع قطاع المستخدم الحالي (عندما يكون ضابط قطاع).
+  Set<String> _sectorProjectIds = <String>{};
+
   @override
   void initState() {
     super.initState();
@@ -111,8 +127,17 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
   /// مشاريع محافظة المستخدم فقط (كل المشاريع للمشرف الرئيسي العام).
   ///
   /// حقل واحد (`governorateId`) فلا حاجة لفهرس مركّب.
-  Query<Map<String, dynamic>> get _scopedProjects =>
-      _scope.projectsQuery(_projects);
+  /// مشاريع النطاق: محافظة الحساب، أو قطاع ضابط القطاع وحده.
+  ///
+  /// ضابط القطاع لا يستطيع استعلام المشاريع بحقل المحافظة وحده (قاعدة
+  /// القراءة تشترط مطابقة `sectorId`)، فيُستعلم بالقطاع مباشرة.
+  Query<Map<String, dynamic>> get _projectScopeQuery {
+    final String sectorId = widget.sectorId.trim();
+    if (sectorId.isNotEmpty) {
+      return _projects.where('sectorId', isEqualTo: sectorId);
+    }
+    return _scope.projectsQuery(_projects);
+  }
 
   String get _currentRole {
     if (widget.roles.isEmpty) return '';
@@ -172,6 +197,46 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
     final GovernorateScope scope = await GovernorateScope.current();
     if (!mounted) return;
     setState(() => _scope = scope);
+
+    // ضابط القطاع: نقيّد مشاريع المشرفين بمشاريع قطاعه، ونعرف مشاريعه
+    // لتصفية قائمة المشرفين (من ينشئه هذا الضابط ومن كان مربوطًا بقطاعه).
+    if (widget.sectorId.trim().isNotEmpty) {
+      try {
+        // استعلام بحقل واحد (`sectorId`) يطابق قاعدة القراءة لضابط
+        // القطاع، فلا حاجة لفهرس مركّب.
+        final QuerySnapshot<Map<String, dynamic>> sectorProjects = await _projects
+            .where('sectorId', isEqualTo: widget.sectorId.trim())
+            .get();
+        if (mounted) {
+          setState(() {
+            _sectorProjectIds =
+                sectorProjects.docs.map((doc) => doc.id).toSet();
+          });
+        }
+      } catch (_) {
+        // الفشل يترك القائمة فارغة، فلا تظهر مشاريع خارج القطاع.
+      }
+    }
+
+    // مدير إدارة المشاريع ينشئ ضباط القطاعات (كل قطاعات محافظته)،
+    // وضابط القطاع يحتاج قطاعه فقط لتغيير قطاع مشرفٍ تابعٍ له.
+    final String ownSectorId = widget.sectorId.trim();
+    if (scope.isScoped &&
+        (AppRoles.creatableBy(scope.role).contains(AppRoles.sectorOfficer) ||
+            ownSectorId.isNotEmpty)) {
+      try {
+        final List<ProjectSector> all = await ProjectSectors.listFor(
+          governorateId: scope.governorateId,
+        );
+        final List<ProjectSector> sectors = ownSectorId.isEmpty
+            ? all
+            : all.where((sector) => sector.id == ownSectorId).toList();
+        if (mounted) setState(() => _sectors = sectors);
+      } catch (_) {
+        // تبقى القائمة فارغة؛ نموذج الإنشاء يوضح أن القطاعات لم تُدخل.
+      }
+    }
+
     if (widget.openAddOnStart && widget.roles.isNotEmpty && scope.isValid) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -299,6 +364,38 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
     );
   }
 
+  /// معرّفات مشاريع المستخدم من `projectId` و`projectIds` (قائمة أو نص).
+  Set<String> _projectIdsOf(Map<String, dynamic> data) {
+    final Set<String> ids = <String>{};
+    void add(dynamic value) {
+      final String id = (value ?? '').toString().trim();
+      if (id.isNotEmpty) ids.add(id);
+    }
+
+    final dynamic rawList = data['projectIds'];
+    if (rawList is Iterable) {
+      for (final value in rawList) {
+        add(value);
+      }
+    } else {
+      add(rawList);
+    }
+    add(data['projectId']);
+    return ids;
+  }
+
+  /// هل يظهر هذا المستخدم في نطاق الصفحة؟
+  ///
+  /// ضابط القطاع يرى من ينتمي إلى قطاعه صراحةً (`sectorId`) أو من
+  /// كان مربوطًا بأحد مشاريع القطاع — ولا يرى مشرفي القطاعات الأخرى.
+  bool _inSectorScope(Map<String, dynamic> data) {
+    final String sectorId = widget.sectorId.trim();
+    if (sectorId.isEmpty) return true;
+    final String userSector = (data['sectorId'] ?? '').toString().trim();
+    if (userSector.isNotEmpty) return userSector == sectorId;
+    return _projectIdsOf(data).intersection(_sectorProjectIds).isNotEmpty;
+  }
+
   Widget _usersList() {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       // حقل المحافظة وحده؛ فلا تظهر حسابات الإدارات الأخرى.
@@ -329,6 +426,7 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
               _currentRole) {
             return false;
           }
+          if (!_inSectorScope(d)) return false;
           if (_search.isEmpty) return true;
           final String text =
               '${d['name'] ?? ''} ${d['username'] ?? ''} ${d['phone'] ?? ''}'
@@ -410,6 +508,7 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
           child: Text(
             'اسم المستخدم: ${username.isEmpty ? '—' : username}'
             '${phone.isEmpty || phone == username ? '' : '  |  الهاتف: $phone'}'
+            '${(d['sectorName'] ?? '').toString().trim().isEmpty ? '' : '\nالقطاع: ${(d['sectorName'] ?? '').toString().trim()}'}'
             '${projectNames.isEmpty ? '' : '\nالمشاريع: ${projectNames.join('، ')}'}'
             '${projectNames.isEmpty && AppRoles.bindsSingleProject(_currentRole) ? '\nغير مربوط بمشروع — يرى كل المشاريع' : ''}'
             '${isActive ? '' : '\nالحساب معطّل'}',
@@ -419,10 +518,23 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
         trailing: PopupMenuButton<String>(
           onSelected: (value) {
             if (value == 'bind') _bindProject(doc, _currentRole);
+            if (value == 'sector') _bindSector(doc);
             if (value == 'toggle') _toggleActive(doc);
             if (value == 'delete') _deleteUser(doc);
           },
           itemBuilder: (_) => <PopupMenuEntry<String>>[
+            // ضابط القطاع يقدر يعدّل قطاع حسابات قطاعه فقط (قاعدة
+            // التحديث تشترط بقاء sectorId كما هو)، لذا لا يظهر الخيار
+            // لحسابٍ بلا قطاع عندما يكون العارض ضابط قطاع.
+            if ((AppRoles.bindsSector(_currentRole) ||
+                    AppRoles.isFieldSupervisor(_currentRole)) &&
+                (widget.sectorId.trim().isEmpty ||
+                    (d['sectorId'] ?? '').toString().trim() ==
+                        widget.sectorId.trim()))
+              const PopupMenuItem<String>(
+                value: 'sector',
+                child: Text('تحديد قطاع الحساب'),
+              ),
             if (AppRoles.bindsSingleProject(_currentRole) ||
                 AppRoles.bindsMultipleProjects(_currentRole))
               PopupMenuItem(
@@ -586,9 +698,12 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
                       const SizedBox(height: 14),
                       if (single)
                         StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                          stream: _scopedProjects.snapshots(),
+                          stream: _projectScopeQuery.snapshots(),
                           builder: (context, snapshot) {
-                            final docs = _sortedProjects(snapshot.data);
+                            final docs = _sortedProjects(
+                              snapshot.data,
+                              sectorId: widget.sectorId,
+                            );
                             final bool hasSelected = selectedId.isNotEmpty &&
                                 docs.any((d) => d.id == selectedId);
                             final String? initialValue =
@@ -647,6 +762,7 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
                         ),
                       if (multi)
                         _multiProjectsField(
+                          sectorId: widget.sectorId,
                           selectedProjectIds: ids,
                           onToggle: (id, name, selected) {
                             setDialogState(() {
@@ -760,6 +876,203 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
   }
 
   // ==========================================================
+  // تحديد قطاع الحساب (ضابط القطاع أو مشرف المشروع)
+  // ==========================================================
+  // تغيير القطاع يحدّث وثيقة المستخدم (sectorId/sectorName ومديرية
+  // القطاع). وإذا كان الحساب ضابط قطاع يسجّل اسمه على وثيقة القطاع
+  // الجديد ويمسحه من القطاع السابق، حتى يبقى جدول القطاعات صادقًا.
+  // ==========================================================
+
+  Future<void> _bindSector(
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+  ) async {
+    if (_sectors.isEmpty) {
+      _showMessage(
+        'لا توجد قطاعات في محافظتك. يُدخلها مدير إدارة المشاريع من صفحة '
+        '«القطاعات» أولًا.',
+        error: true,
+      );
+      return;
+    }
+
+    final Map<String, dynamic> data = doc.data();
+    final String previousSectorId =
+        (data['sectorId'] ?? '').toString().trim();
+    // سجل «ضابط القطاع» على وثيقة القطاع يخص ضباط القطاعات فقط،
+    // ولا يُكتب فيه اسم مشرف المشروع عند إسناد قطاعه.
+    final bool targetIsSectorOfficer =
+        AppRoles.bindsSector(data['role']?.toString());
+    final String userLabel = ((data['name'] ?? '').toString().trim().isEmpty
+            ? (data['username'] ?? '').toString()
+            : (data['name'] ?? '').toString());
+
+    String? selectedSectorId =
+        _sectors.any((sector) => sector.id == previousSectorId)
+            ? previousSectorId
+            : null;
+    bool loading = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return Directionality(
+              textDirection: TextDirection.rtl,
+              child: AlertDialog(
+                title: Text('تحديد قطاع $userLabel'),
+                content: SizedBox(
+                  width: 480,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      const Text(
+                        'ضابط القطاع يرى مشاريع قطاعه فقط وينشئ مشرف '
+                        'المشروع لمشاريع ذلك القطاع.',
+                        style: TextStyle(fontSize: 12, color: Colors.black54),
+                      ),
+                      const SizedBox(height: 14),
+                      DropdownButtonFormField<String>(
+                        key: ValueKey<String?>('bind-sector-$selectedSectorId'),
+                        initialValue: selectedSectorId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'القطاع',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                          prefixIcon: Icon(Icons.map_outlined),
+                        ),
+                        hint: const Text('اختر القطاع'),
+                        items: _sectors
+                            .map(
+                              (sector) => DropdownMenuItem<String>(
+                                value: sector.id,
+                                child: Text(
+                                  sector.fullLabel,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: loading
+                            ? null
+                            : (value) => setDialogState(
+                                  () => selectedSectorId = value,
+                                ),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: <Widget>[
+                  TextButton(
+                    onPressed: loading
+                        ? null
+                        : () => Navigator.pop(dialogContext),
+                    child: const Text('إلغاء'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: loading
+                        ? null
+                        : () async {
+                            ProjectSector? sector;
+                            for (final ProjectSector element in _sectors) {
+                              if (element.id == selectedSectorId) {
+                                sector = element;
+                                break;
+                              }
+                            }
+                            if (sector == null) {
+                              _showMessage('اختر القطاع', error: true);
+                              return;
+                            }
+
+                            setDialogState(() => loading = true);
+                            try {
+                              await _users.doc(doc.id).update(
+                                <String, dynamic>{
+                                  ...SectorFields.of(
+                                    sectorId: sector.id,
+                                    sectorName: sector.name,
+                                    districtId: sector.districtId,
+                                    districtName: sector.districtName,
+                                  ),
+                                  'updatedAt': FieldValue.serverTimestamp(),
+                                },
+                              );
+
+                              if (targetIsSectorOfficer) {
+                                try {
+                                  await FirebaseFirestore.instance
+                                      .collection(ProjectSectors.collection)
+                                      .doc(sector.id)
+                                      .set(
+                                    <String, dynamic>{
+                                      'officerId': doc.id,
+                                      'officerName': userLabel,
+                                      'updatedAt':
+                                          FieldValue.serverTimestamp(),
+                                    },
+                                    SetOptions(merge: true),
+                                  );
+                                  if (previousSectorId.isNotEmpty &&
+                                      previousSectorId != sector.id) {
+                                    await FirebaseFirestore.instance
+                                        .collection(ProjectSectors.collection)
+                                        .doc(previousSectorId)
+                                        .set(
+                                      <String, dynamic>{
+                                        'officerId': '',
+                                        'officerName': '',
+                                        'updatedAt':
+                                            FieldValue.serverTimestamp(),
+                                      },
+                                      SetOptions(merge: true),
+                                    );
+                                  }
+                                } catch (e) {
+                                  debugPrint(
+                                    'تعذر تحديث ضابط القطاع على وثيقة القطاع: $e',
+                                  );
+                                }
+                              }
+
+                              loading = false;
+                              if (dialogContext.mounted) {
+                                Navigator.pop(dialogContext);
+                              }
+                              _showMessage('تم تحديد قطاع الحساب');
+                            } catch (error) {
+                              setDialogState(() => loading = false);
+                              _showMessage(
+                                'تعذر تحديد القطاع: $error',
+                                error: true,
+                              );
+                            }
+                          },
+                    icon: loading
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.link),
+                    label: Text(loading ? 'جارٍ الحفظ...' : 'حفظ القطاع'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  // ==========================================================
   // إنشاء حساب جديد بدور محدد
   // ==========================================================
 
@@ -779,6 +1092,16 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
 
     final bool singleProject = AppRoles.bindsSingleProject(role);
     final bool multiProjects = AppRoles.bindsMultipleProjects(role);
+
+    // ضابط القطاع يُنشأ بقطاع محدد، والمشرف الذي ينشئه الضابط يرث قطاعه.
+    final bool sectorOfficer = AppRoles.bindsSector(role);
+    final bool inheritedSector = widget.sectorId.trim().isNotEmpty;
+
+    String? selectedSectorId = inheritedSector ? widget.sectorId.trim() : null;
+    String selectedSectorName =
+        inheritedSector ? widget.sectorName.trim() : '';
+    String selectedSectorDistrictId = '';
+    String selectedSectorDistrictName = '';
 
     String? selectedProjectId =
         (initialProjectId != null && initialProjectId.trim().isNotEmpty)
@@ -877,8 +1200,86 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
                             icon: Icons.phone_outlined,
                             keyboardType: TextInputType.phone,
                           ),
+                          if (inheritedSector)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: InputDecorator(
+                                decoration: const InputDecoration(
+                                  labelText: 'القطاع',
+                                  prefixIcon: Icon(Icons.map_outlined),
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                                child: Text(
+                                  widget.sectorName.trim().isEmpty
+                                      ? widget.sectorId
+                                      : widget.sectorName,
+                                ),
+                              ),
+                            ),
+                          if (sectorOfficer && !inheritedSector)
+                            if (_sectors.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 12),
+                                child: Text(
+                                  'لا توجد قطاعات في محافظتك. يُدخلها مدير '
+                                  'إدارة المشاريع من صفحة «القطاعات» أولًا، '
+                                  'ثم تُحدَّد هنا عند إنشاء ضابط القطاع.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.black54,
+                                  ),
+                                ),
+                              )
+                            else
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: DropdownButtonFormField<String>(
+                                  key: ValueKey<String?>(
+                                    'sector-$selectedSectorId',
+                                  ),
+                                  initialValue: selectedSectorId,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'القطاع *',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                    prefixIcon: Icon(Icons.map_outlined),
+                                  ),
+                                  hint: const Text('اختر القطاع'),
+                                  items: _sectors
+                                      .map(
+                                        (sector) => DropdownMenuItem<String>(
+                                          value: sector.id,
+                                          child: Text(
+                                            sector.fullLabel,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      )
+                                      .toList(),
+                                  onChanged: loading
+                                      ? null
+                                      : (value) {
+                                          if (value == null) return;
+                                          final ProjectSector sector =
+                                              _sectors.firstWhere(
+                                            (element) => element.id == value,
+                                          );
+                                          setDialogState(() {
+                                            selectedSectorId = sector.id;
+                                            selectedSectorName = sector.name;
+                                            selectedSectorDistrictId =
+                                                sector.districtId;
+                                            selectedSectorDistrictName =
+                                                sector.districtName;
+                                          });
+                                        },
+                                ),
+                              ),
                           if (singleProject)
                             _singleProjectField(
+                              sectorId: widget.sectorId,
                               selectedProjectId: selectedProjectId,
                               onChanged: (id, code, name) {
                                 setDialogState(() {
@@ -890,6 +1291,7 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
                             ),
                           if (multiProjects)
                             _multiProjectsField(
+                              sectorId: widget.sectorId,
                               selectedProjectIds: selectedProjectIds,
                               onToggle: (id, name, selected) {
                                 setDialogState(() {
@@ -965,6 +1367,16 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
                               );
                               return;
                             }
+                            if (sectorOfficer &&
+                                !inheritedSector &&
+                                (selectedSectorId == null ||
+                                    selectedSectorId!.isEmpty)) {
+                              _showMessage(
+                                'اختر قطاع ضابط القطاع من جدول القطاعات',
+                                error: true,
+                              );
+                              return;
+                            }
 
                             final String name =
                                 nameController.text.trim();
@@ -1025,6 +1437,25 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
                                     'projectCode': selectedProjectCode,
                                   'projectIds': finalProjectIds,
                                   'projectNames': finalProjectNames,
+                                  // قطاع ضابط القطاع، أو قطاع المشرف
+                                  // الذي ينشئه ضابط القطاع (يورَّث).
+                                  if (sectorOfficer && !inheritedSector)
+                                    ...SectorFields.of(
+                                      sectorId: selectedSectorId ?? '',
+                                      sectorName: selectedSectorName,
+                                      districtId: selectedSectorDistrictId,
+                                      districtName:
+                                          selectedSectorDistrictName,
+                                    ),
+                                  if (inheritedSector)
+                                    // المشرف يرث قطاع الضابط ومديرية
+                                    // القطاع نفسها (لا مشروع آخر).
+                                    ...SectorFields.of(
+                                      sectorId: widget.sectorId,
+                                      sectorName: widget.sectorName,
+                                      districtId: _scope.districtId,
+                                      districtName: _scope.districtName,
+                                    ),
                                   // قيد المحافظة: يورَّث من المُنشئ تلقائيًا
                                   // فلا يمكن إنشاء مستخدم لمحافظة أخرى.
                                   ...GovernorateFields.of(_scope),
@@ -1036,6 +1467,31 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
                                       .instance.currentUser?.uid,
                                 },
                               );
+
+                              // يُسجَّل اسم ضابط القطاع على وثيقة القطاع
+                              // ليظهر في جدول القطاعات (أفضل جهد).
+                              if (sectorOfficer &&
+                                  !inheritedSector &&
+                                  (selectedSectorId ?? '').isNotEmpty) {
+                                try {
+                                  await FirebaseFirestore.instance
+                                      .collection(ProjectSectors.collection)
+                                      .doc(selectedSectorId)
+                                      .set(
+                                    <String, dynamic>{
+                                      'officerId': firebaseUser.uid,
+                                      'officerName': name,
+                                      'updatedAt':
+                                          FieldValue.serverTimestamp(),
+                                    },
+                                    SetOptions(merge: true),
+                                  );
+                                } catch (e) {
+                                  debugPrint(
+                                    'تعذر تسجيل ضابط القطاع على وثيقة القطاع: $e',
+                                  );
+                                }
+                              }
 
                               // لا setDialogState بعد إغلاق الحوار
                               // (نفس ملاحظة صفحة المستخدمين السابقة).
@@ -1131,14 +1587,20 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
   // ==========================================================
 
   List<QueryDocumentSnapshot<Map<String, dynamic>>> _sortedProjects(
-    QuerySnapshot<Map<String, dynamic>>? snapshot,
-  ) {
+    QuerySnapshot<Map<String, dynamic>>? snapshot, {
+    String sectorId = '',
+  }) {
     // المشاريع النشطة فقط (كما في صفحة المستخدمين السابقة)،
-    // وفرز محلي بالاسم دون فهارس مركبة.
+    // وفرز محلي بالاسم دون فهارس مركبة. ضابط القطاع يرى مشاريع
+    // قطاعه فقط حتى لا يربط مشرفًا بمشروع خارج قطاعه.
+    final String sector = sectorId.trim();
     final List<QueryDocumentSnapshot<Map<String, dynamic>>> docs =
         (snapshot?.docs ??
                 <QueryDocumentSnapshot<Map<String, dynamic>>>[])
             .where((d) => (d.data()['status'] ?? 'active') == 'active')
+            .where((d) =>
+                sector.isEmpty ||
+                (d.data()['sectorId'] ?? '').toString().trim() == sector)
             .toList()
           ..sort((a, b) => (a.data()['name'] ?? '')
               .toString()
@@ -1158,11 +1620,12 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
   Widget _singleProjectField({
     required String? selectedProjectId,
     required void Function(String id, String code, String name) onChanged,
+    String sectorId = '',
   }) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _scopedProjects.snapshots(),
+      stream: _projectScopeQuery.snapshots(),
       builder: (context, snapshot) {
-        final docs = _sortedProjects(snapshot.data);
+        final docs = _sortedProjects(snapshot.data, sectorId: sectorId);
         final bool hasSelected = selectedProjectId != null &&
             docs.any((d) => d.id == selectedProjectId);
         return Padding(
@@ -1209,6 +1672,7 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
   Widget _multiProjectsField({
     required List<String> selectedProjectIds,
     required void Function(String id, String name, bool selected) onToggle,
+    String sectorId = '',
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -1219,15 +1683,15 @@ class _DepartmentUsersPageState extends State<DepartmentUsersPage> {
           isDense: true,
         ),
         child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: _scopedProjects.snapshots(),
+          stream: _projectScopeQuery.snapshots(),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting &&
                 !snapshot.hasData) {
               return const Text('جاري تحميل المشاريع...');
             }
-            final docs = _sortedProjects(snapshot.data);
+            final docs = _sortedProjects(snapshot.data, sectorId: sectorId);
             if (docs.isEmpty) {
-              return const Text('لا توجد مشاريع في النظام بعد');
+              return const Text('لا توجد مشاريع متاحة لهذا القطاع بعد');
             }
             return ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 200),

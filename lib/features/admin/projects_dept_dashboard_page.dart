@@ -16,6 +16,7 @@ import 'material_page.dart' as materials;
 import 'project_boq_import_page.dart';
 import 'project_managers_page.dart';
 import 'projects_page.dart';
+import 'sectors_page.dart';
 
 /// لوحة مدير إدارة المشاريع، وتعرض البيانات المباشرة من Firestore.
 ///
@@ -267,6 +268,7 @@ class _ProjectsDeptDashboardPageState
 
                     const List<String> visibleRoles = <String>[
                       AppRoles.qualityCostManager,
+                      AppRoles.sectorOfficer,
                       AppRoles.projectEngineer,
                       AppRoles.projectSupervisor,
                       AppRoles.projectManager,
@@ -317,6 +319,65 @@ class _ProjectsDeptDashboardPageState
                   ),
                 ),
                 const SizedBox(height: 28),
+                _sectionHeader(
+                  context,
+                  title: 'القطاعات',
+                  subtitle:
+                      'جدول القطاعات: المحافظة والمديرية والقطاع. يُستدعى عند بناء '
+                      'المشروع وعند إنشاء ضابط القطاع، فيرى الضابط مشاريع قطاعه فقط.',
+                  button: 'إدارة القطاعات',
+                  onPressed: () => _push(context, const SectorsPage()),
+                ),
+                const SizedBox(height: 14),
+                StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: (_scope.isScoped
+                          ? FirebaseFirestore.instance
+                              .collection('sectors')
+                              .where(
+                                'governorateId',
+                                isEqualTo: _scope.governorateId,
+                              )
+                          : FirebaseFirestore.instance.collection('sectors'))
+                      .snapshots(),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return _notice(
+                        'تعذر تحميل القطاعات. تحقق من الاتصال والصلاحيات.',
+                        Icons.error_outline,
+                      );
+                    }
+                    if (!snapshot.hasData) return _loading();
+                    final docs = snapshot.data!.docs
+                        .where((doc) => doc.data()['active'] != false)
+                        .toList()
+                      ..sort((a, b) => (a.data()['name'] ?? '')
+                          .toString()
+                          .compareTo((b.data()['name'] ?? '').toString()));
+                    if (docs.isEmpty) {
+                      return _notice(
+                        'لا توجد قطاعات بعد. أضف القطاعات (المحافظة والمديرية '
+                        'والاسم) قبل بناء المشاريع وإنشاء ضباط القطاعات.',
+                        Icons.map_outlined,
+                      );
+                    }
+                    return Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: docs
+                          .map(
+                            (doc) => Chip(
+                              avatar: const Icon(Icons.map_outlined, size: 16),
+                              label: Text(
+                                '${(doc.data()['name'] ?? '').toString()}'
+                                '${(doc.data()['districtName'] ?? '').toString().isEmpty ? '' : ' — ${doc.data()['districtName']}'}',
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    );
+                  },
+                ),
+                const SizedBox(height: 28),
                 const Text('أدوات الإدارة', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: _ink)),
                 const SizedBox(height: 12),
                 Wrap(
@@ -324,6 +385,7 @@ class _ProjectsDeptDashboardPageState
                   runSpacing: 10,
                   children: [
                     _tool(context, Icons.folder_copy_outlined, 'إدارة المشاريع واستيراد إكسل', () => _push(context, _projectsPage())),
+                    _tool(context, Icons.map_outlined, 'القطاعات وضباط القطاعات', () => _push(context, const SectorsPage())),
                     _tool(context, Icons.engineering_outlined, 'مديرو المشاريع', () => _push(context, const ProjectManagersPage())),
                     _tool(context, Icons.inventory_2_outlined, 'المواد', () => _push(context, const materials.MaterialPage())),
                   ],

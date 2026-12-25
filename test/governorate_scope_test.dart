@@ -234,10 +234,17 @@ void main() {
       );
     });
 
-    test('مشرف المشروع تحت مدير التكلفة والإنتاج', () {
+    test('مشرف المشروع تحت ضابط القطاع', () {
       expect(
         AppRoles.parentOf(AppRoles.projectSupervisor),
-        AppRoles.qualityCostManager,
+        AppRoles.sectorOfficer,
+      );
+    });
+
+    test('ضابط القطاع تحت مدير إدارة المشاريع', () {
+      expect(
+        AppRoles.parentOf(AppRoles.sectorOfficer),
+        AppRoles.projectsDeptManager,
       );
     });
   });

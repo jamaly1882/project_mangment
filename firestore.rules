@@ -77,6 +77,7 @@ service cloud.firestore {
         'governorate_manager',
         'projects_dept_manager',
         'quality_cost_manager',
+        'sector_officer',
         'project_engineer',
         'project_manager',
         'engineer',
@@ -130,6 +131,21 @@ service cloud.firestore {
 
     function isQualityCostManager() {
       return hasLocalScope() && currentRole() == 'quality_cost_manager';
+    }
+
+    // Sector officer: a projects-department role bound to exactly one sector
+    // of its governorate. The sector is stored on the profile (sectorId) and
+    // on every project (projects.sectorId). Missing sector fails closed.
+    function isSectorOfficer() {
+      return hasLocalScope() && currentRole() == 'sector_officer';
+    }
+
+    function currentSectorId() {
+      return userData().get('sectorId', '');
+    }
+
+    function userRoleNeedsSector(role) {
+      return role == 'sector_officer';
     }
 
     function isCatalogManager() {
@@ -284,18 +300,62 @@ service cloud.firestore {
       return nonEmptyString(projectId) && exists(projectPath(projectId));
     }
 
+    function sectorPath(sectorId) {
+      return /databases/$(database)/documents/sectors/$(sectorId);
+    }
+
+    function sectorExists(sectorId) {
+      return nonEmptyString(sectorId) && exists(sectorPath(sectorId));
+    }
+
+    function sectorGovernorate(sectorId) {
+      return sectorExists(sectorId)
+        ? get(sectorPath(sectorId)).data.get('governorateId', '')
+        : '';
+    }
+
+    function sectorMatchesGovernorate(sectorId, governorateId) {
+      return sectorExists(sectorId) &&
+        sectorGovernorate(sectorId) == governorateId;
+    }
+
+    // A project may stay without a sector (legacy rows), but when a sector
+    // is set it must exist and belong to the project's governorate.
+    function projectSectorValid(data) {
+      let sectorId = data.get('sectorId', '');
+      return sectorId == '' ||
+        sectorMatchesGovernorate(sectorId, data.get('governorateId', ''));
+    }
+
+    function projectSectorId(projectId) {
+      return projectExists(projectId)
+        ? get(projectPath(projectId)).data.get('sectorId', '')
+        : '';
+    }
+
     function canAccessProject(projectId) {
       return isGeneralManager() || (
-        hasLocalScope() && nonEmptyString(projectId) &&
+        isSectorOfficer() &&
+        nonEmptyString(currentSectorId()) &&
+        projectSectorId(projectId) == currentSectorId()
+      ) || (
+        hasLocalScope() && !isSectorOfficer() && nonEmptyString(projectId) &&
         projectExists(projectId) &&
         get(projectPath(projectId)).data.get('governorateId', '') == currentGovernorateId() &&
         (!isBoundProjectRole() || hasProjectAssignment(projectId))
       );
     }
 
+    // Sector officers query projects by sectorId alone, so the sector branch
+    // must not require a governorate field on the document (the sector itself
+    // is governorate-scoped). Every other local role queries by governorateId.
     function canReadProject(projectId, data) {
       return isGeneralManager() || (
-        hasLocalScope() &&
+        isSectorOfficer() &&
+        nonEmptyString(currentSectorId()) &&
+        data.get('sectorId', '') == currentSectorId()
+      ) || (
+        hasLocalScope() && !isSectorOfficer() &&
         nonEmptyString(data.get('governorateId', '')) &&
         data.get('governorateId', '') == currentGovernorateId() &&
         (!isBoundProjectRole() || hasProjectAssignment(projectId))
@@ -489,7 +549,11 @@ service cloud.firestore {
           'projects_dept_manager', 'movement_dept_manager', 'financial_manager'
         ]) ||
         (isProjectsDepartmentManager() && targetRole in [
-          'quality_cost_manager', 'project_engineer', 'project_manager', 'engineer',
+          'quality_cost_manager', 'sector_officer', 'project_engineer',
+          'project_manager', 'engineer',
+          'project_supervisor', 'supervisor', 'driver'
+        ]) ||
+        (isSectorOfficer() && targetRole in [
           'project_supervisor', 'supervisor', 'driver'
         ]) ||
         (isMovementDepartmentManager() && targetRole in [
@@ -522,6 +586,14 @@ service cloud.firestore {
       return isGeneralManager() || (
         hasLocalScope() && canManageUsers() &&
         data.get('governorateId', '') == currentGovernorateId()
+      ) || (
+        // Sector officer manages only the supervisors of its own sector.
+        isSectorOfficer() &&
+        data.get('governorateId', '') == currentGovernorateId() &&
+        data.get('sectorId', '') == currentSectorId() &&
+        data.get('role', '') in [
+          'project_supervisor', 'supervisor', 'driver'
+        ]
       );
     }
 
@@ -598,8 +670,14 @@ service cloud.firestore {
         hasLocalScope() &&
         currentRole() in [
           'governorate_manager', 'projects_dept_manager', 'quality_cost_manager',
+          'sector_officer',
           'movement_dept_manager', 'financial_manager'
         ] && resource.data.get('governorateId', '') == currentGovernorateId()
+      ) || (
+        // Sector officer may also list users by sectorId (single field).
+        hasLocalScope() && isSectorOfficer() &&
+        nonEmptyString(currentSectorId()) &&
+        resource.data.get('sectorId', '') == currentSectorId()
       ) || (
         hasLocalScope() && isBoundProjectRole() &&
         resource.data.get('governorateId', '') == currentGovernorateId() &&
@@ -611,14 +689,34 @@ service cloud.firestore {
         (isGeneralManager() ||
           request.resource.data.get('governorateId', '') == currentGovernorateId()) &&
         (!userRoleNeedsProject(request.resource.data.get('role', '')) ||
-          userHasAnyProject(request.resource.data));
+          userHasAnyProject(request.resource.data)) &&
+        // Sector officer accounts must carry an existing sector of the same
+        // governorate; accounts created by a sector officer inherit its
+        // sector and may only bind projects of that sector.
+        (!userRoleNeedsSector(request.resource.data.get('role', '')) ||
+          sectorMatchesGovernorate(
+            request.resource.data.get('sectorId', ''),
+            request.resource.data.get('governorateId', ''))) &&
+        (!isSectorOfficer() || (
+          request.resource.data.get('sectorId', '') == currentSectorId() &&
+          (nonEmptyString(request.resource.data.get('projectId', ''))
+            ? projectSectorId(request.resource.data.get('projectId', '')) == currentSectorId()
+            : userHasAnyProject(request.resource.data))
+        ));
 
       allow update: if canManageTargetUser(resource.data) &&
         request.resource.data.get('role', '') == resource.data.get('role', '') &&
         request.resource.data.get('governorateId', '') == resource.data.get('governorateId', '') &&
+        (!userRoleNeedsSector(resource.data.get('role', '')) ||
+          sectorMatchesGovernorate(
+            request.resource.data.get('sectorId', ''),
+            request.resource.data.get('governorateId', ''))) &&
+        (!isSectorOfficer() ||
+          request.resource.data.get('sectorId', '') == currentSectorId()) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'active', 'updatedAt', 'projectId', 'projectCode', 'projectName',
-          'projectIds', 'projectNames', 'mustChangePassword'
+          'projectIds', 'projectNames', 'mustChangePassword',
+          'sectorId', 'sectorName', 'districtId', 'districtName'
         ]);
 
       allow delete: if canManageTargetUser(resource.data);
@@ -627,12 +725,15 @@ service cloud.firestore {
     // Project documents are the authority for the governorate relationship.
     match /projects/{projectId} {
       allow read: if canReadProject(projectId, resource.data);
-      allow create: if isGeneralManager()
-        ? nonEmptyString(request.resource.data.get('governorateId', ''))
-        : ((isGovernorateManager() || isProjectsDepartmentManager()) &&
-            request.resource.data.get('governorateId', '') == currentGovernorateId());
+      allow create: if projectSectorValid(request.resource.data) && (
+        isGeneralManager()
+          ? nonEmptyString(request.resource.data.get('governorateId', ''))
+          : ((isGovernorateManager() || isProjectsDepartmentManager()) &&
+              request.resource.data.get('governorateId', '') == currentGovernorateId())
+      );
 
-      allow update: if isGeneralManager()
+      allow update: if projectSectorValid(request.resource.data) && (
+        isGeneralManager()
         ? nonEmptyString(request.resource.data.get('governorateId', ''))
         : (((isGovernorateManager() || isProjectsDepartmentManager()) &&
               canReadProject(projectId, resource.data) &&
@@ -644,7 +745,7 @@ service cloud.firestore {
             (canAccessProject(projectId) && isQualityCostManager() &&
               request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                 'taxRate', 'taxUpdatedBy', 'taxUpdatedAt'
-              ])));
+              ]))));
 
       allow delete: if isGeneralManager() ||
         ((isGovernorateManager() || isProjectsDepartmentManager()) &&
@@ -704,6 +805,25 @@ service cloud.firestore {
           request.resource.data.get('governorateId', '') == currentGovernorateId());
       allow delete: if isGeneralManager() ||
         (isGovernorateManager() &&
+          resource.data.get('governorateId', '') == currentGovernorateId());
+    }
+
+    // Sector table: entered by the projects-department manager (or the
+    // general manager), referenced by projects (sectorId) and by sector
+    // officer accounts (users.sectorId). Reads are governorate-scoped.
+    match /sectors/{sectorId} {
+      allow read: if isGeneralManager() ||
+        (hasLocalScope() &&
+          resource.data.get('governorateId', '') == currentGovernorateId());
+      allow create: if isGeneralManager() ||
+        (isProjectsDepartmentManager() &&
+          request.resource.data.get('governorateId', '') == currentGovernorateId());
+      allow update: if isGeneralManager() ||
+        (isProjectsDepartmentManager() &&
+          resource.data.get('governorateId', '') == currentGovernorateId() &&
+          request.resource.data.get('governorateId', '') == currentGovernorateId());
+      allow delete: if isGeneralManager() ||
+        (isProjectsDepartmentManager() &&
           resource.data.get('governorateId', '') == currentGovernorateId());
     }
 
