@@ -467,7 +467,7 @@ class _TemplatePdf {
           children: [
             pw.Row(
               children: [
-                pw.Expanded(child: _footerSignature('المهندس المنفذ', data.engineerName)),
+                pw.Expanded(child: _footerSignature('المشرف المنفذ', data.engineerName)),
                 pw.SizedBox(width: 8),
                 pw.Expanded(child: _footerSignature('ضابط القطاع', data.sectorOfficer)),
               ],
@@ -626,9 +626,9 @@ class _TemplatePdf {
         // التوقيعات.
         pw.Row(
           children: [
-            pw.Expanded(child: signBox('مهندس المشروع\n${data.engineerName}')),
+            pw.Expanded(child: signBox('مشرف المشروع\n${data.engineerName}')),
             pw.SizedBox(width: 14),
-            pw.Expanded(child: signBox('مدير المشروع')),
+            pw.Expanded(child: signBox('ضابط القطاع')),
           ],
         ),
       ],

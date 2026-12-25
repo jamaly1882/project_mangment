@@ -90,8 +90,8 @@ class ProjectTeam {
     );
   }
 
-  /// Report signatures belong to the project's field supervisor, not the
-  /// separate project-engineer account. Never pick arbitrarily among members.
+  /// Report signatures belong to the project's field supervisor.
+  /// Never pick arbitrarily among members.
   static Future<String> reportEngineerName(String projectId) async {
     final members = await supervisors(projectId);
     return reportEngineerNameOf(members);
@@ -101,17 +101,6 @@ class ProjectTeam {
     final primary = members.where((m) => m.role == AppRoles.projectSupervisor).toList();
     final candidates = primary.isNotEmpty ? primary : members;
     return candidates.length == 1 ? candidates.single.name.trim() : '';
-  }
-
-  /// مهندسو المشروع المرتبطون به.
-  static Future<List<ProjectMember>> engineers(String projectId) async {
-    return _loadMembers(
-      projectId: projectId,
-      roles: <String>[
-        AppRoles.projectEngineer,
-        AppRoles.engineer,
-      ],
-    );
   }
 
   static Future<List<ProjectMember>> _loadMembers({
@@ -168,12 +157,6 @@ class ProjectTeam {
   /// المشرف الوحيد المرتبط بالمشروع، أو null إن لم يوجد أو تعدد.
   static Future<ProjectMember?> singleSupervisor(String projectId) async {
     final members = await supervisors(projectId);
-    return members.length == 1 ? members.first : null;
-  }
-
-  /// مهندس المشروع الوحيد المرتبط، أو null إن لم يوجد أو تعدد.
-  static Future<ProjectMember?> singleEngineer(String projectId) async {
-    final members = await engineers(projectId);
     return members.length == 1 ? members.first : null;
   }
 

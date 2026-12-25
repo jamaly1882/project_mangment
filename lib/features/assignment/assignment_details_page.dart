@@ -615,7 +615,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
       final assignment = await _getCurrentAssignment(user.uid);
       if (assignment == null && !await _hasLegacyAssignment(user.uid)) {
         throw Exception(
-          'لم يعد هذا البند مسندًا إلى حسابك. حدّث الصفحة أو راجع مدير المشروع.',
+          'لم يعد هذا البند مسندًا إلى حسابك. حدّث الصفحة أو راجع مدير التكلفة والإنتاج.',
         );
       }
 
@@ -1131,7 +1131,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
       AppWidgets.showWarning(
         context,
         'الكمية التعاقدية لهذا البند غير محددة، فلا يمكن طلب كمية '
-        'إضافية. راجع مدير المشروع لتحديد الكمية التعاقدية أولًا.',
+        'إضافية. راجع مدير التكلفة والإنتاج لتحديد الكمية التعاقدية أولًا.',
       );
       return;
     }
@@ -1583,7 +1583,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
       final assignment = await _getCurrentAssignment(user.uid);
       if (assignment == null && !await _hasLegacyAssignment(user.uid)) {
         throw Exception(
-          'لم يعد هذا البند مسندًا إلى حسابك. راجع مدير المشروع.',
+          'لم يعد هذا البند مسندًا إلى حسابك. راجع مدير التكلفة والإنتاج.',
         );
       }
 
@@ -2627,7 +2627,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
         children: [
           const AppSectionTitle(
             title: 'الكميات المخططة للتكليف',
-            subtitle: 'من مدير المشروع، للمقارنة فقط',
+            subtitle: 'من مدير التكلفة والإنتاج، للمقارنة فقط',
             icon: Icons.rule_outlined,
           ),
           _statStrip(<_StatData>[
@@ -2655,7 +2655,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
           ]),
           AppSpacing.verticalMd,
           const Text(
-            'هذه الكميات المخططة من مدير المشروع للمقارنة فقط. '
+            'هذه الكميات المخططة من مدير التكلفة والإنتاج للمقارنة فقط. '
             'الفعلي تسجّله في بطاقة «الكمية المنفذة» وأسطر التكاليف '
             'أدناه (ساعات العمل والوقود والزيت سطرًا سطرًا)، وقراءة '
             'عدّاد المعدة تبقى بيد إدارة الحركة.',
@@ -2925,7 +2925,7 @@ class _AssignmentDetailsPageState extends State<AssignmentDetailsPage>
             title: 'التكاليف الفعلية للبند',
             subtitle:
                 'أنت تسجّل المستهلك فعليًا: سطر لكل مادة أو مهنة أو معدة '
-                'أو نوع وقود. أرقام مدير المشروع تبقى كما هي للمقارنة.',
+                'أو نوع وقود. أرقام مدير التكلفة والإنتاج تبقى كما هي للمقارنة.',
             icon: Icons.account_balance_wallet_outlined,
           ),
           _statStrip(<_StatData>[

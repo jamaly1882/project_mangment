@@ -431,8 +431,12 @@ class _ProjectPricesPageState extends State<ProjectPricesPage> {
 
                   final docs = (snapshot.data ??
                           <QueryDocumentSnapshot<Map<String, dynamic>>>[])
+                      // الجدول صار لكل مشروع: إذا حُدِّدت مشاريع فالالتزام
+                      // بها حتى للحسابات غير المقيدة (المدير العام)، فلا
+                      // تظهر مشاريع أخرى في جدول مشروع واحد.
                       .where(
-                        (doc) => widget.access.unrestricted ||
+                        (doc) =>
+                            widget.projectIds.isEmpty ||
                             widget.projectIds.contains(doc.id),
                       )
                       .where((doc) => _matches(doc.data()))

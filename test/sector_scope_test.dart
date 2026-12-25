@@ -58,8 +58,8 @@ void main() {
         AppRoles.governorateManager,
         AppRoles.projectsDeptManager,
         AppRoles.qualityCostManager,
-        AppRoles.projectEngineer,
         AppRoles.projectSupervisor,
+        'project_engineer',
         AppRoles.projectAccountant,
         AppRoles.financialManager,
       ]) {
@@ -82,7 +82,7 @@ void main() {
         'قطاع طريق إب',
       );
       // نفس الحقل على دور آخر لا يمنح نطاقًا.
-      expect(AppRoles.sectorOf(AppRoles.projectEngineer, data), '');
+      expect(AppRoles.sectorOf(AppRoles.qualityCostManager, data), '');
     });
   });
 
@@ -124,7 +124,7 @@ void main() {
     test('بقية الأدوار لا تتأثر بحقل sectorId', () {
       final GovernorateScope scope = GovernorateScope.fromUserData(
         <String, dynamic>{
-          'role': AppRoles.projectEngineer,
+          'role': AppRoles.qualityCostManager,
           'governorateId': 'sanaa',
           'sectorId': 'sec-1',
         },

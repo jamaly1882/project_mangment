@@ -528,9 +528,9 @@ class _PreviewBody extends StatelessWidget {
                   fontSize: 15, fontWeight: FontWeight.bold, color: _navy)),
           const SizedBox(height: 22),
           Row(children: [
-            Expanded(child: _signBox('مهندس المشروع', draft.engineerName)),
+            Expanded(child: _signBox('مشرف المشروع', draft.engineerName)),
             const SizedBox(width: 12),
-            Expanded(child: _signBox('مدير المشروع', draft.sectorOfficer)),
+            Expanded(child: _signBox('ضابط القطاع', draft.sectorOfficer)),
           ]),
         ],
       ),
@@ -646,7 +646,7 @@ class _PreviewBody extends StatelessWidget {
   }
 
   Widget _footerSignatures() => Row(children: [
-        Expanded(child: _footerSign('المهندس المنفذ', draft.engineerName)),
+        Expanded(child: _footerSign('المشرف المنفذ', draft.engineerName)),
         const SizedBox(width: 8),
         Expanded(child: _footerSign('ضابط القطاع', draft.sectorOfficer)),
       ]);

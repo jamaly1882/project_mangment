@@ -46,9 +46,6 @@ class AppColors {
   /// مدير التكلفة والإنتاج.
   static const Color qualityCostManager = Color(0xFF177E89);
 
-  /// مهندس المشروع (= مدير المشروع).
-  static const Color projectEngineer = accent;
-
   /// مشرف المشروع.
   static const Color projectSupervisor = supervisor;
 

@@ -121,14 +121,12 @@ class OrgStructure {
       duties: 'يُدخل جدول القطاعات (المحافظة والمديرية واسم القطاع)، ثم '
           'ينشئ المشروع ويختار له قطاعه، ويستورد ملف إكسل لبنود كل مشروع '
           '(اسم البند والوحدة والسعر والإجمالي والكمية)، وينشئ حسابات إدارته: '
-          'مدير التكلفة والإنتاج وضابط القطاع (ويُحدَّد له قطاعه) ومهندس '
-          'المشروع (= مدير المشروع)، ويدير المواد، ويشرف على ضباط القطاعات '
-          'ومهندسي المشاريع.',
+          'مدير التكلفة والإنتاج وضابط القطاع (ويُحدَّد له قطاعه) ومشرف '
+          'المشروع، ويدير المواد، ويشرف على ضباط القطاعات ومشرفي المشاريع.',
       creates: <String>[
         'القطاعات (المحافظة والمديرية واسم القطاع)',
         'مشروع جديد واختيار قطاعه',
         'استيراد أي ملف لبنود كل مشروع (Excel / PDF / Word / CSV)',
-        'مهندس مشروع (= مدير المشروع)',
         'مدير التكلفة والإنتاج',
         'ضابط قطاع (ويُحدَّد له قطاعه)',
         'مشرف مشروع',
@@ -212,20 +210,6 @@ class OrgStructure {
     ),
 
     OrgNode(
-      roleKey: AppRoles.projectEngineer,
-      parentKey: AppRoles.projectsDeptManager,
-      title: 'مهندس المشروع (= مدير المشروع)',
-      icon: Icons.engineering,
-      color: AppColors.projectEngineer,
-      duties: 'هو مدير المشروع: يحدده مدير إدارة المشاريع عند بناء '
-          'المشروع. يحدد كمية العقد للبنود والتفاصيل ويتابع تنفيذ مشروعه.',
-      legacyRoles: <String>[
-        AppRoles.projectManager,
-        AppRoles.engineer,
-      ],
-    ),
-
-    OrgNode(
       roleKey: AppRoles.fuelManager,
       parentKey: AppRoles.movementDeptManager,
       title: 'مدير المحروقات',
@@ -267,11 +251,16 @@ class OrgStructure {
       title: 'مشرف المشروع',
       icon: Icons.supervisor_account,
       color: AppColors.projectSupervisor,
-      duties: 'ميداني: يدخل الكميات المنفذة لكل بند وتكاليف التنفيذ '
-          'الفعلية من مواد وعمالة ومعدات.',
+      duties: 'مسؤول المشروع الميداني بعد إلغاء مهندس المشروع: يدخل '
+          'الكميات المنفذة لكل بند وتكاليف التنفيذ الفعلية من مواد وعمالة '
+          'ومعدات، ويتابع بنود مشاريعه المسندة إليه.',
+      // الأدوار القديمة كلها تعمل كمشرف مشروع بعد إلغاء «مهندس المشروع».
       legacyRoles: <String>[
         AppRoles.supervisor,
         AppRoles.driver,
+        AppRoles.projectManager,
+        AppRoles.engineer,
+        'project_engineer',
       ],
     ),
 

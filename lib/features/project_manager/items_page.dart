@@ -1133,8 +1133,9 @@ class _ItemCard extends StatelessWidget {
     final code =
         data['code']?.toString() ?? '-';
 
-    final engineerId =
-        data['engineerId']?.toString();
+    // أُلغي مهندس المشروع؛ يُعرض مشرف البند إن وُجد.
+    final supervisorName =
+        data['supervisorName']?.toString();
 
     // =========================================================
     // الكمية التعاقدية
@@ -1367,10 +1368,10 @@ class _ItemCard extends StatelessWidget {
             children: [
               Expanded(
                 child: AppInfoRow(
-                  icon: Icons.engineering,
-                  label: 'المهندس',
+                  icon: Icons.supervisor_account_outlined,
+                  label: 'المشرف',
                   value:
-                      engineerId ?? '-',
+                      supervisorName ?? '-',
                 ),
               ),
 

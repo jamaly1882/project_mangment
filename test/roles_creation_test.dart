@@ -29,7 +29,6 @@ void main() {
         AppRoles.creatableBy(AppRoles.projectsDeptManager),
         <String>[
           AppRoles.qualityCostManager,
-          AppRoles.projectEngineer,
           AppRoles.sectorOfficer,
           AppRoles.projectSupervisor,
         ],
@@ -94,7 +93,6 @@ void main() {
     test('بقية الأدوار لا تنشئ حسابات إطلاقًا', () {
       for (final String role in <String>[
         AppRoles.qualityCostManager,
-        AppRoles.projectEngineer,
         AppRoles.projectSupervisor,
         AppRoles.fuelManager,
         AppRoles.movementMonitor,
@@ -189,7 +187,7 @@ void main() {
         isTrue,
       );
       expect(
-        AppRoles.requiresProjectBinding(AppRoles.projectEngineer),
+        AppRoles.requiresProjectBinding(AppRoles.projectSupervisor),
         isTrue,
       );
     });
@@ -228,8 +226,16 @@ void main() {
       expect(AppRoles.isFieldSupervisor(' Project_Supervisor '), isTrue);
     });
 
+    test('حسابات مهندس المشروع القديمة تعمل كمشرف مشروع', () {
+      // أُلغي منصب مهندس المشروع؛ مفاتيحه القديمة تُطبَّع إلى المشرف.
+      expect(AppRoles.normalize('project_engineer'), AppRoles.projectSupervisor);
+      expect(AppRoles.normalize(AppRoles.projectManager), AppRoles.projectSupervisor);
+      expect(AppRoles.normalize(AppRoles.engineer), AppRoles.projectSupervisor);
+      expect(AppRoles.isFieldSupervisor('project_engineer'), isTrue);
+      expect(AppRoles.label('project_engineer'), 'مشرف المشروع');
+    });
+
     test('يرفض بقية الأدوار', () {
-      expect(AppRoles.isFieldSupervisor(AppRoles.projectEngineer), isFalse);
       expect(AppRoles.isFieldSupervisor(AppRoles.qualityCostManager), isFalse);
       expect(AppRoles.isFieldSupervisor(AppRoles.admin), isFalse);
       expect(AppRoles.isFieldSupervisor(''), isFalse);

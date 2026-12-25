@@ -55,12 +55,13 @@ service cloud.firestore {
       return value is string && value.size() > 0 && !value.matches('.*/.*');
     }
 
-    function isProjectEngineer() {
-      return currentRole() in ['project_engineer', 'project_manager', 'engineer'];
-    }
-
+    // أُلغي منصب «مهندس المشروع» وأُسندت مهامه لمشرف المشروع؛
+    // الحسابات القديمة بمفاتيحه تعمل كمشرف حتى لا تتعطل.
     function isProjectSupervisor() {
-      return currentRole() in ['project_supervisor', 'supervisor', 'driver'];
+      return currentRole() in [
+        'project_supervisor', 'supervisor', 'driver',
+        'project_engineer', 'project_manager', 'engineer'
+      ];
     }
 
     function isProjectAccountant() {
@@ -68,7 +69,7 @@ service cloud.firestore {
     }
 
     function isBoundProjectRole() {
-      return isProjectEngineer() || isProjectSupervisor() ||
+      return isProjectSupervisor() ||
         isProjectAccountant() || currentRole() == 'movement_monitor';
     }
 
@@ -455,13 +456,6 @@ service cloud.firestore {
       ];
     }
 
-    function engineerExecutionFields() {
-      return [
-        'executedQuantity', 'executionStartDate', 'executionEndDate',
-        'updatedAt'
-      ];
-    }
-
     function movementFuelFields() {
       return [
         'totalDieselLiters', 'totalFuelCost', 'totalWorkUnits',
@@ -549,8 +543,7 @@ service cloud.firestore {
           'projects_dept_manager', 'movement_dept_manager', 'financial_manager'
         ]) ||
         (isProjectsDepartmentManager() && targetRole in [
-          'quality_cost_manager', 'sector_officer', 'project_engineer',
-          'project_manager', 'engineer',
+          'quality_cost_manager', 'sector_officer',
           'project_supervisor', 'supervisor', 'driver'
         ]) ||
         (isSectorOfficer() && targetRole in [
@@ -567,8 +560,8 @@ service cloud.firestore {
 
     function userRoleNeedsProject(role) {
       return role in [
-        'project_engineer', 'project_manager', 'engineer',
         'project_supervisor', 'supervisor', 'driver',
+        'project_engineer', 'project_manager', 'engineer',
         'project_accountant', 'accountant', 'accounts_manager',
         'movement_monitor'
       ];
@@ -740,7 +733,7 @@ service cloud.firestore {
               request.resource.data.get('governorateId', '') == resource.data.get('governorateId', '') &&
               request.resource.data.get('governorateId', '') == currentGovernorateId()) ||
             (canAccessProject(projectId) &&
-              (isQualityCostManager() || isProjectEngineer() || isProjectSupervisor()) &&
+              (isQualityCostManager() || isProjectSupervisor()) &&
               request.resource.data.diff(resource.data).affectedKeys().hasOnly(projectCostSummaryFields())) ||
             (canAccessProject(projectId) && isQualityCostManager() &&
               request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -833,22 +826,20 @@ service cloud.firestore {
       allow create: if canCreateScopedRecord(request.resource.data) &&
         itemCatalogMatchesProject(request.resource.data) &&
         (isGeneralManager() || isProjectsDepartmentManager() ||
-          isQualityCostManager() || isProjectEngineer());
+          isQualityCostManager());
       allow update: if request.resource.data.get('projectId', '') ==
           resource.data.get('projectId', '') &&
         (isGeneralManager() || (
           canAccessProject(resource.data.get('projectId', '')) &&
           request.resource.data.get('projectId', '') == resource.data.get('projectId', '') &&
-          (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer() ||
+          (isProjectsDepartmentManager() || isQualityCostManager() ||
             (isProjectSupervisor() && request.resource.data.diff(resource.data)
-              .affectedKeys().hasOnly(supervisorActualFields())) ||
-            (isProjectEngineer() && request.resource.data.diff(resource.data)
-              .affectedKeys().hasOnly(engineerExecutionFields())))
+              .affectedKeys().hasOnly(supervisorActualFields())))
         )) &&
         (itemCatalogReferenceUnchanged() || itemCatalogMatchesProject(request.resource.data));
       allow delete: if isGeneralManager() ||
         (canAccessProject(resource.data.get('projectId', '')) &&
-          (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer()));
+          (isProjectsDepartmentManager() || isQualityCostManager()));
     }
 
     match /item_details/{itemId} {
@@ -859,19 +850,19 @@ service cloud.firestore {
       allow create: if itemRecordMatchesProject(itemId, request.resource.data) &&
         (isGeneralManager() || (
           canAccessProject(get(itemPath(itemId)).data.get('projectId', '')) &&
-          (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer())
+          (isProjectsDepartmentManager() || isQualityCostManager())
         ));
       allow update: if itemRecordMatchesProject(itemId, request.resource.data) &&
         (isGeneralManager() || (
           canAccessProject(get(itemPath(itemId)).data.get('projectId', '')) &&
-          (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer() ||
+          (isProjectsDepartmentManager() || isQualityCostManager() ||
             (isProjectSupervisor() && request.resource.data.diff(resource.data)
               .affectedKeys().hasOnly(supervisorActualFields())))
         ));
       allow delete: if isGeneralManager() || (
         exists(/databases/$(database)/documents/items/$(itemId)) &&
         canAccessProject(get(/databases/$(database)/documents/items/$(itemId)).data.get('projectId', '')) &&
-        (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer())
+        (isProjectsDepartmentManager() || isQualityCostManager())
       );
     }
 
@@ -879,49 +870,49 @@ service cloud.firestore {
       allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
       allow create: if canCreateScopedRecord(request.resource.data) &&
         (isGeneralManager() || isProjectsDepartmentManager() ||
-          isQualityCostManager() || isProjectEngineer());
+          isQualityCostManager());
       allow update: if isGeneralManager() || (
         canAccessScopedRecord(resource.data) && canAccessScopedRecord(request.resource.data) &&
         scopeUnchanged() &&
-        (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer())
+        (isProjectsDepartmentManager() || isQualityCostManager())
       );
       allow delete: if isGeneralManager() ||
         (canAccessScopedRecord(resource.data) &&
-          (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer()));
+          (isProjectsDepartmentManager() || isQualityCostManager()));
     }
 
     match /item_drivers/{assignmentId} {
       allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
       allow create: if canCreateScopedRecord(request.resource.data) &&
         (isGeneralManager() || isProjectsDepartmentManager() ||
-          isQualityCostManager() || isProjectEngineer());
+          isQualityCostManager());
       allow update: if isGeneralManager() || (
         canAccessScopedRecord(resource.data) && canAccessScopedRecord(request.resource.data) &&
         scopeUnchanged() &&
-        (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer())
+        (isProjectsDepartmentManager() || isQualityCostManager())
       );
       allow delete: if isGeneralManager() ||
         (canAccessScopedRecord(resource.data) &&
-          (isProjectsDepartmentManager() || isQualityCostManager() || isProjectEngineer()));
+          (isProjectsDepartmentManager() || isQualityCostManager()));
     }
 
     match /item_executions/{executionId} {
       allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
       allow create: if canCreateScopedRecord(request.resource.data) &&
-        (isGeneralManager() || isProjectEngineer() || isProjectSupervisor());
+        (isGeneralManager() || isProjectSupervisor());
       allow update, delete: if isGeneralManager();
     }
 
     match /additional_works/{workId} {
       allow read: if isGeneralManager() || canAccessScopedRecord(resource.data);
       allow create: if canCreateScopedRecord(request.resource.data) &&
-        (isGeneralManager() || isProjectEngineer());
+        (isGeneralManager() || isProjectSupervisor());
       allow update: if isGeneralManager() || (
         canAccessScopedRecord(resource.data) && canAccessScopedRecord(request.resource.data) &&
-        scopeUnchanged() && isProjectEngineer()
+        scopeUnchanged() && isProjectSupervisor()
       );
       allow delete: if isGeneralManager() ||
-        (canAccessScopedRecord(resource.data) && isProjectEngineer());
+        (canAccessScopedRecord(resource.data) && isProjectSupervisor());
     }
 
     match /item_approvals/{approvalId} {

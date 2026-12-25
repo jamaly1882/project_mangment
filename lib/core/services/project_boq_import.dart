@@ -94,12 +94,9 @@ class ProjectBoqImportService {
     final String governorateId =
         (projectData['governorateId'] ?? '').toString().trim();
 
-    // قراءة مهندس ومشرف المشروع المرتبطين (إن وُجدا) لربطهما تلقائيًا بالبنود.
-    ProjectMember? linkedEngineer;
+    // قراءة مشرف المشروع المرتبط (إن وُجد) لربطه تلقائيًا بالبنود.
+    // أُلغي مهندس المشروع، فلا يوجد حقل مهندس على البنود الجديدة.
     ProjectMember? linkedSupervisor;
-    try {
-      linkedEngineer = await ProjectTeam.singleEngineer(projectId);
-    } catch (_) {}
     try {
       linkedSupervisor = await ProjectTeam.singleSupervisor(projectId);
     } catch (_) {}
@@ -209,10 +206,6 @@ class ProjectBoqImportService {
             boqFileName: boqFileName,
           );
 
-      if (linkedEngineer != null) {
-        fields['engineerId'] = linkedEngineer.id;
-        fields['engineerName'] = linkedEngineer.displayName;
-      }
       if (linkedSupervisor != null) {
         fields['supervisorId'] = linkedSupervisor.id;
         fields['supervisorName'] = linkedSupervisor.displayName;

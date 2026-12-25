@@ -13,12 +13,9 @@ import '../admin/admin_page.dart' deferred as admin_page;
 import '../admin/governorate_manager_page.dart' deferred as governorate_manager_page;
 import '../admin/projects_dept_dashboard_page.dart' deferred as projects_dept_page;
 import '../driver/driver_page.dart' deferred as driver_page;
-import '../engineer/engineer_page.dart' deferred as engineer_page;
 import '../movement/diesel_dashboard_page.dart' deferred as diesel_page;
 import '../movement/movement_dashboard_page.dart' deferred as movement_page;
 import '../movement/workshop_dashboard_page.dart' deferred as workshop_page;
-import '../project_manager/project_manager_dashboard_page.dart'
-    deferred as project_manager_page;
 import '../quality/quality_cost_dashboard_page.dart' deferred as quality_page;
 import '../sector/sector_officer_dashboard_page.dart' deferred as sector_page;
 import '../supervisor/supervisor_page.dart' deferred as supervisor_page;
@@ -58,10 +55,6 @@ Future<RoleRoute> resolveRoleRoute({
   // `projectId`، وبعض الحسابات القديمة تخزّن القائمة كنص واحد.
   // نوحّدها كلها في قائمة واحدة حتى لا يُرفض حساب سليم.
   final List<String> projectIds = _projectIdsFrom(data);
-
-  final String projectId = projectIds.isNotEmpty
-      ? projectIds.first
-      : (data['projectId'] ?? '').toString().trim();
 
   switch (raw) {
     // ==========================================================
@@ -120,65 +113,16 @@ Future<RoleRoute> resolveRoleRoute({
       );
 
     // ==========================================================
-    // مهندس المشروع (= مدير المشروع)
+    // مشرف المشروع — ميداني (ومعه الأدوار القديمة)
     //
-    // يحدده مدير إدارة المشاريع عند بناء المشروع،
-    // ويرتبط بمشروع واحد.
+    // أُلغي «مهندس المشروع» وأُسندت مهامه للمشرف، فحسابات الأدوار
+    // القديمة (project_engineer / project_manager / engineer) تفتح
+    // لوحة مشرف المشروع بدل أن تتعطل.
     // ==========================================================
 
+    case 'project_engineer':
     case AppRoles.projectManager:
-    case AppRoles.projectEngineer:
-      final String effectiveProjectId = projectId.isNotEmpty
-          ? projectId
-          : (projectIds.isNotEmpty ? projectIds.first : '');
-
-      if (effectiveProjectId.isEmpty) {
-        return const RoleRoute.error(
-          'مهندس المشروع غير مرتبط بأي مشروع',
-        );
-      }
-      final ProjectAccess engineerAccess = await ProjectAccess.resolve(
-        userProjectIds: projectIds,
-        userData: data,
-      );
-      if (!engineerAccess.allows(effectiveProjectId)) {
-        return const RoleRoute.error(
-          'المشروع المحدد غير تابع لمحافظتك أو غير مسند إلى حسابك.',
-        );
-      }
-
-      await project_manager_page.loadLibrary();
-      return RoleRoute.page(
-        project_manager_page.ProjectManagerDashboardPage(
-          projectId: effectiveProjectId,
-        ),
-      );
-
-    // ==========================================================
-    // مهندس البند (دور قديم)
-    // ==========================================================
-
     case AppRoles.engineer:
-      final ProjectAccess legacyEngineerAccess = await ProjectAccess.resolve(
-        userProjectIds: projectIds,
-        userData: data,
-      );
-      if (!legacyEngineerAccess.isResolved ||
-          !legacyEngineerAccess.scope.isValid ||
-          legacyEngineerAccess.projectIds.isEmpty) {
-        return const RoleRoute.error(
-          'حساب المهندس غير مرتبط بمشروع داخل محافظته.',
-        );
-      }
-      await engineer_page.loadLibrary();
-      return RoleRoute.page(
-        engineer_page.EngineerPage(access: legacyEngineerAccess),
-      );
-
-    // ==========================================================
-    // مشرف المشروع — ميداني
-    // ==========================================================
-
     case AppRoles.supervisor:
     case AppRoles.projectSupervisor:
       final ProjectAccess supervisorAccess = await ProjectAccess.resolve(

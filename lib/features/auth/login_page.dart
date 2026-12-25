@@ -736,7 +736,7 @@ class _LoginPageState extends State<LoginPage> {
             _buildFeature(
               Icons
                   .engineering_outlined,
-              'متابعة المهندسين والتنفيذ',
+              'متابعة المشرفين والتنفيذ',
             ),
 
             _buildFeature(

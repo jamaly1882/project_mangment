@@ -151,17 +151,11 @@ class _ProjectsPageState extends State<ProjectsPage> {
             .toString()
             .toLowerCase();
 
-    final manager =
-        (data['managerName'] ?? '')
-            .toString()
-            .toLowerCase();
-
     return name.contains(_searchText) ||
         code.contains(_searchText) ||
         governorate.contains(_searchText) ||
         district.contains(_searchText) ||
-        sector.contains(_searchText) ||
-        manager.contains(_searchText);
+        sector.contains(_searchText);
   }
 
   // ============================================================
@@ -637,8 +631,8 @@ class _ProjectsPageState extends State<ProjectsPage> {
           color: AppColors.warning,
         ),
         AppStatCard(
-          title: 'بدون مدير',
-          value: '${stats.withoutManager}',
+          title: 'بدون قطاع',
+          value: '${stats.withoutSector}',
           icon: Icons.person_off,
           color: AppColors.danger,
         ),
@@ -858,11 +852,6 @@ class _ProjectCardState
         (data['sectorName'] ?? '')
             .toString()
             .trim();
-
-    final manager =
-        data['managerName']
-                ?.toString() ??
-            'غير محدد';
 
     final location =
         ProjectLocation.fromProject(data);
@@ -1114,12 +1103,6 @@ class _ProjectCardState
               icon: Icons.map_outlined,
               label: 'القطاع',
               value: sector.isEmpty ? 'غير محدد' : sector,
-            ),
-
-            AppInfoRow(
-              icon: Icons.person,
-              label: 'مدير المشروع',
-              value: manager,
             ),
 
             if (location != null)
@@ -1939,8 +1922,6 @@ class _ProjectFormDialogState
 
       if (!_isEditing) {
         projectData.addAll({
-          'managerId': null,
-          'managerName': null,
           'status': 'active',
           'createdAt':
               FieldValue.serverTimestamp(),

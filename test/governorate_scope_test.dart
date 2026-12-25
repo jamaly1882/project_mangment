@@ -260,7 +260,7 @@ void main() {
     test('الحساب المقيّد يرى المشروع المسند داخل المحافظة فقط', () {
       const access = ProjectAccess(
         scope: GovernorateScope(
-          role: AppRoles.projectEngineer,
+          role: AppRoles.projectSupervisor,
           governorateId: 'sanaa',
           governorateName: 'صنعاء',
         ),

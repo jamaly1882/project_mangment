@@ -186,9 +186,9 @@ class _SectorOfficerDashboardPageState extends State<SectorOfficerDashboardPage>
                 final int active = docs
                     .where((doc) => (doc.data()['status'] ?? 'active') == 'active')
                     .length;
-                final int withoutEngineer = docs
-                    .where((doc) =>
-                        (doc.data()['managerId'] ?? '').toString().trim().isEmpty)
+                // أُلغي مهندس المشروع، فلا يُقاس المشروع بوجوده.
+                final int inactive = docs
+                    .where((doc) => (doc.data()['status'] ?? 'active') != 'active')
                     .length;
 
                 return AppResponsiveGrid(
@@ -208,9 +208,9 @@ class _SectorOfficerDashboardPageState extends State<SectorOfficerDashboardPage>
                       color: AppColors.success,
                     ),
                     AppStatCard(
-                      title: 'بدون مهندس مشروع',
-                      value: '$withoutEngineer',
-                      icon: Icons.person_search_outlined,
+                      title: 'مشاريع معطلة',
+                      value: '$inactive',
+                      icon: Icons.pause_circle_outline,
                       color: AppColors.warning,
                     ),
                   ],
@@ -382,7 +382,7 @@ class _SectorOfficerDashboardPageState extends State<SectorOfficerDashboardPage>
     final String name = _text(data['name'], fallback: 'مشروع بدون اسم');
     final String code = _text(data['code']);
     final String district = _text(data['districtName'], fallback: '—');
-    final String engineer = _text(data['managerName'], fallback: 'غير محدد');
+    final String sector = _text(data['sectorName'], fallback: _scope.sectorLabel);
     final bool active = (data['status'] ?? 'active') == 'active';
 
     return Padding(
@@ -414,7 +414,7 @@ class _SectorOfficerDashboardPageState extends State<SectorOfficerDashboardPage>
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'المديرية: $district  |  مهندس المشروع: $engineer',
+                        'المديرية: $district  |  القطاع: $sector',
                         style: AppTextStyles.bodySecondary,
                       ),
                     ],

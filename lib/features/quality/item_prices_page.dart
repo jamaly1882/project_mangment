@@ -136,8 +136,11 @@ class _ItemPricesPageState extends State<ItemPricesPage> {
 
                   final docs = (snapshot.data ??
                           <QueryDocumentSnapshot<Map<String, dynamic>>>[])
+                      // جدول تكاليف مستقل لكل مشروع: البنود تُقيَّد بالمشاريع
+                      // الممرَّرة حتى للحسابات غير المقيدة (المدير العام).
                       .where(
-                        (doc) => widget.access.unrestricted ||
+                        (doc) =>
+                            widget.projectIds.isEmpty ||
                             widget.projectIds.contains(
                               _text(doc.data()['projectId']),
                             ),

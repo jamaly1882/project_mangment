@@ -132,10 +132,6 @@ class AppRoles {
   /// ويتابع تنفيذ المشاريع التابعة للقطاع.
   static const String sectorOfficer = 'sector_officer';
 
-  /// مهندس المشروع — هو مدير المشروع، يحدده مدير إدارة
-  /// المشاريع عند بناء المشروع.
-  static const String projectEngineer = 'project_engineer';
-
   /// مشرف المشروع — ميداني، يدخل الكميات المنفذة والتكاليف.
   static const String projectSupervisor = 'project_supervisor';
 
@@ -205,8 +201,11 @@ class AppRoles {
 
   static const Map<String, String> _legacyAliases = <String, String>{
     admin: generalManager,
-    projectManager: projectEngineer,
-    engineer: projectEngineer,
+    // مهندس المشروع أُلغي: كانت مهامه للمشرف، والحسابات القديمة
+    // تعمل كمشرف مشروع بدل أن تتعطل.
+    'project_engineer': projectSupervisor,
+    projectManager: projectSupervisor,
+    engineer: projectSupervisor,
     supervisor: projectSupervisor,
     driver: projectSupervisor,
     accountant: projectAccountant,
@@ -229,7 +228,6 @@ class AppRoles {
     // للمحافظة ومدير مالي للمحافظة».
     projectsDeptManager: governorateManager,
     qualityCostManager: projectsDeptManager,
-    projectEngineer: projectsDeptManager,
     // ضابط القطاع: مديره المباشر مدير إدارة المشاريع، وهو الذي
     // يحدد له قطاعه من جدول القطاعات.
     sectorOfficer: projectsDeptManager,
@@ -267,9 +265,9 @@ class AppRoles {
         'ينشئ المشروع، ويُدخل جدول القطاعات (المحافظة والمديرية والقطاع) '
             'ثم يستدعيه عند بناء المشروع، ويستورد ملف إكسل لبنود كل مشروع '
             '(اسم البند والوحدة والسعر والإجمالي والكمية)، وينشئ حسابات '
-            'إدارته: مدير التكلفة والإنتاج وضابط القطاع ومهندس المشروع '
-            '(ومشرف المشروع عند الحاجة)، ويدير المواد، ويشرف على مديري '
-            'التكلفة والإنتاج وضباط القطاعات ومهندسي المشاريع.',
+            'إدارته: مدير التكلفة والإنتاج وضابط القطاع ومشرف المشروع، '
+            'ويدير المواد، ويشرف على مدير التكلفة والإنتاج وضباط القطاعات '
+            'ومشرفي المشاريع.',
     qualityCostManager:
         'يختار البند من بنود المشروع المستوردة فتظهر الوحدة والكمية تلقائيًا '
             'للقراءة فقط، ويضيف فقط المدة الزمنية للعقد، ويحدد التكلفة '
@@ -281,12 +279,10 @@ class AppRoles {
             'وينشئ حساب مشرف المشروع ويربطه بمشاريع القطاع، ويتابع '
             'تنفيذ المشاريع التابعة للقطاع (الكميات المنفذة ونسب الإنجاز '
             'وتقارير الصرف والإنجاز).',
-    projectEngineer:
-        'هو مدير المشروع: يحدده مدير إدارة المشاريع عند بناء المشروع. '
-            'يحدد كمية العقد للبنود والتفاصيل ويتابع تنفيذ مشروعه.',
     projectSupervisor:
-        'ميداني: يدخل الكميات المنفذة لكل بند وتكاليف التنفيذ الفعلية '
-            'من مواد وعمالة ومعدات.',
+        'مسؤول المشروع الميداني بعد إلغاء مهندس المشروع: يدخل الكميات '
+            'المنفذة لكل بند وتكاليف التنفيذ الفعلية من مواد وعمالة '
+            'ومعدات، ويتابع بنود مشاريعه المسندة إليه.',
     movementDeptManager:
         'يضيف المعدة إلى حصر المعدات بكودها ويربطها بالمشروع الذي تعمل '
             'فيه (برقم المشروع)، فتنتقل بياناتها تلقائيًا إلى إدارة الديزل '
@@ -377,8 +373,6 @@ class AppRoles {
         return 'مدير التكلفة والإنتاج';
       case sectorOfficer:
         return 'ضابط القطاع';
-      case projectEngineer:
-        return 'مهندس المشروع';
       case projectSupervisor:
         return 'مشرف المشروع';
       case movementDeptManager:
@@ -406,9 +400,9 @@ class AppRoles {
       case admin:
         return 'مسؤول النظام';
       case projectManager:
-        return 'مهندس المشروع';
+        return 'مشرف المشروع';
       case engineer:
-        return 'مهندس';
+        return 'مشرف المشروع';
       case supervisor:
         return 'مشرف';
       case driver:
@@ -560,7 +554,6 @@ class AppRoles {
     financialManager,
     qualityCostManager,
     sectorOfficer,
-    projectEngineer,
     projectSupervisor,
     fuelManager,
     movementMonitor,
@@ -601,7 +594,7 @@ class AppRoles {
   static bool bindsSingleProject(String? role) {
     final String value = normalize(role);
 
-    return value == projectEngineer || value == projectAccountant;
+    return value == projectAccountant;
   }
 
   /// هل الدور مرتبط بمشاريع متعددة عبر `projectIds`؟
