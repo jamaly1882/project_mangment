@@ -18,7 +18,7 @@ import 'sectors_page.dart';
 ///   • إضافة مشروع: يفتح نموذج إنشاء مشروع جديد مباشرة.
 ///   • إضافة مستخدم: يفتح صفحة مستخدمي الإدارة على نموذج الإنشاء.
 ///   • إضافة بنود المشروع: اختيار المشروع ثم استيراد ملف إكسل بنوده.
-///   • عرض المشاريع: صفحة المشاريع مع البنود المستوردة لكل مشروع.
+///   • عرض المشاريع: قائمة مشاريع المحافظة، والضغط على مشروع يعرض بنوده فقط.
 ///
 /// إن كان الحساب تابعًا لمحافظة (ينشئه مشرف المحافظة) فلا يرى إلا مشاريع
 /// محافظته ومستخدميها؛ وإن كان من المشرف الرئيسي العام يرى الكل.
@@ -54,11 +54,13 @@ class _ProjectsDeptDashboardPageState
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
   }
 
-  /// صفحة المشاريع مقيّدة بمحافظة الحساب مع خيار استيراد إكسل لكل مشروع.
+  /// صفحة «عرض المشاريع»: مقيّدة بمحافظة الحساب، والضغط على المشروع
+  /// يعرض بنوده فقط (للقراءة) دون استيراد أو إضافة مشروع.
   ProjectsPage _projectsPage() => ProjectsPage(
         governorateId: _scope.isScoped ? _scope.governorateId : null,
         governorateName: _scope.isScoped ? _scope.governorateName : null,
-        showExcelImport: true,
+        showExcelImport: false,
+        viewItemsOnly: true,
       );
 
   void _openBoqImport(
@@ -284,7 +286,7 @@ class _ProjectsDeptDashboardPageState
                           icon: Icons.folder_copy_outlined,
                           color: AppColors.info,
                           title: 'عرض المشاريع',
-                          subtitle: 'مشاريعك مع البنود المستوردة لكل مشروع',
+                          subtitle: 'اضغط على المشروع لعرض بنوده فقط',
                           onTap: () => _push(context, _projectsPage()),
                         ),
                       ),
