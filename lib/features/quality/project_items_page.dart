@@ -106,9 +106,9 @@ class _ProjectItemsPageState extends State<ProjectItemsPage> {
                   final docs = (snapshot.data ??
                           <QueryDocumentSnapshot<Map<String, dynamic>>>[])
                       .where(
-                        (doc) =>
-                            widget.projectIds.isEmpty ||
-                            widget.projectIds.contains(doc.id),
+                        (doc) => widget.projectIds.isNotEmpty
+                            ? widget.projectIds.contains(doc.id)
+                            : widget.access.unrestricted,
                       )
                       .where((doc) => _matches(doc.data()))
                       .toList();

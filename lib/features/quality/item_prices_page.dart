@@ -138,12 +138,14 @@ class _ItemPricesPageState extends State<ItemPricesPage> {
                           <QueryDocumentSnapshot<Map<String, dynamic>>>[])
                       // جدول تكاليف مستقل لكل مشروع: البنود تُقيَّد بالمشاريع
                       // الممرَّرة حتى للحسابات غير المقيدة (المدير العام).
+                      // جدول لكل مشروع: القائمة الممرَّرة تُقيّد البنود،
+                      // والقائمة الفارغة لا تعني «كل شيء» إلا للمدير العام.
                       .where(
-                        (doc) =>
-                            widget.projectIds.isEmpty ||
-                            widget.projectIds.contains(
-                              _text(doc.data()['projectId']),
-                            ),
+                        (doc) => widget.projectIds.isNotEmpty
+                            ? widget.projectIds.contains(
+                                _text(doc.data()['projectId']),
+                              )
+                            : widget.access.unrestricted,
                       )
                       .where((doc) => _matches(doc.data()))
                       .toList();

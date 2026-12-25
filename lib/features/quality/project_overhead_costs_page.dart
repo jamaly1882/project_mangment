@@ -299,10 +299,14 @@ class _ProjectOverheadCostsPageState extends State<ProjectOverheadCostsPage> {
           .snapshots()
           .map((snapshot) => snapshot.docs);
     }
+    // جدول مستقل لكل مشروع: لا تُعرض مشاريع أخرى إلا للمدير العام.
+    final bool unrestricted = access?.unrestricted ?? true;
     return source.map((documents) => documents.where((doc) {
           final String fixedId = (widget.fixedProjectId ?? '').trim();
           if (fixedId.isNotEmpty && doc.id != fixedId) return false;
-          return widget.projectIds.isEmpty || widget.projectIds.contains(doc.id);
+          return widget.projectIds.isNotEmpty
+              ? widget.projectIds.contains(doc.id)
+              : unrestricted;
         }).toList(growable: false));
   }
 

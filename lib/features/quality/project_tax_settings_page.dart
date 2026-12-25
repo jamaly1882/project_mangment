@@ -232,8 +232,9 @@ class _ProjectTaxSettingsPageState extends State<ProjectTaxSettingsPage> {
                   final projects = (projSnap.data ??
                           <QueryDocumentSnapshot<Map<String, dynamic>>>[])
                       .where((p) =>
-                          (widget.projectIds.isEmpty ||
-                              widget.projectIds.contains(p.id)) &&
+                          (widget.projectIds.isNotEmpty
+                              ? widget.projectIds.contains(p.id)
+                              : widget.access.unrestricted) &&
                           (widget.fixedProjectId.trim().isEmpty ||
                               p.id == widget.fixedProjectId.trim()))
                       .toList()

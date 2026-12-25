@@ -434,10 +434,12 @@ class _ProjectPricesPageState extends State<ProjectPricesPage> {
                       // الجدول صار لكل مشروع: إذا حُدِّدت مشاريع فالالتزام
                       // بها حتى للحسابات غير المقيدة (المدير العام)، فلا
                       // تظهر مشاريع أخرى في جدول مشروع واحد.
+                      // جدول لكل مشروع: القائمة الممرَّرة تُقيّد المشاريع،
+                      // ولا تُعرض مشاريع أخرى إلا للمدير العام بلا تقييد.
                       .where(
-                        (doc) =>
-                            widget.projectIds.isEmpty ||
-                            widget.projectIds.contains(doc.id),
+                        (doc) => widget.projectIds.isNotEmpty
+                            ? widget.projectIds.contains(doc.id)
+                            : widget.access.unrestricted,
                       )
                       .where((doc) => _matches(doc.data()))
                       .toList();
