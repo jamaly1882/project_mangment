@@ -123,6 +123,7 @@ class ItemsPage extends StatelessWidget {
                 projectId: projectId,
                 itemId: itemId,
                 projectName: projectName,
+                openCostsAfterSave: true,
               )
             : readOnly
                 ? ItemOverviewPage(
@@ -998,6 +999,7 @@ class _ContractDurationItemsViewState
                                     projectId: widget.projectId,
                                     itemId: doc.id,
                                     projectName: widget.projectName,
+                                    openCostsAfterSave: true,
                                   ),
                                 ),
                               );
