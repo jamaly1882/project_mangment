@@ -375,7 +375,7 @@ class BoqParseResult {
     final int idx = selectedSheetIndex.clamp(0, rawSheets.length - 1);
     final List<BoqParsedSheet> updatedSheets =
         List<BoqParsedSheet>.from(sheets);
-    final BoqParsedSheet reparsed = parseTableRows(
+    final BoqParsedSheet reparsed = ExcelBoqParser.parseTableRows(
       rawSheets[idx].rows,
       sheetName: rawSheets[idx].name,
       customMapping: customMapping,
@@ -2228,12 +2228,10 @@ class _XlsxReader {
       }
 
       final String rId = sheetNode.attr('id');
-      String? sheetPath;
-      if (rId.isNotEmpty && relTargets.containsKey(rId)) {
-        sheetPath = relTargets[rId];
-      } else {
-        sheetPath = 'xl/worksheets/sheet${i + 1}.xml';
-      }
+      final String sheetPath =
+          (rId.isNotEmpty && relTargets.containsKey(rId))
+              ? (relTargets[rId] ?? 'xl/worksheets/sheet${i + 1}.xml')
+              : 'xl/worksheets/sheet${i + 1}.xml';
 
       Uint8List? sheetBytes = _findZipEntry(files, sheetPath);
       sheetBytes ??= _findZipEntry(files, 'xl/worksheets/sheet${i + 1}.xml');
