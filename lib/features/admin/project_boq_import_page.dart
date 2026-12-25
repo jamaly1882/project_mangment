@@ -1649,7 +1649,7 @@ class _ProjectBoqImportPageState extends State<ProjectBoqImportPage> {
             decoration: const InputDecoration(
               labelText: 'صف العناوين (تبدأ قراءة البنود من السطر الذي يليه)',
               border: OutlineInputBorder(),
-              prefixIcon: Icon(Icons.header_outlined, size: 18),
+              prefixIcon: Icon(Icons.table_chart_outlined, size: 18),
             ),
             items: <DropdownMenuItem<int>>[
               const DropdownMenuItem<int>(
