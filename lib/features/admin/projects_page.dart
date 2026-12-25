@@ -10,6 +10,7 @@ import '../../core/utils/costs.dart';
 import '../../core/utils/project_location.dart';
 import '../../core/utils/project_statistics.dart';
 import '../../core/widgets/app_widgets.dart';
+import '../project_manager/items_page.dart';
 import 'project_boq_import_page.dart';
 
 /// Deletes only the project document. Related records are not removed by Firestore.
@@ -47,6 +48,7 @@ class ProjectsPage extends StatefulWidget {
     this.governorateId,
     this.governorateName,
     this.showExcelImport = true,
+    this.viewItemsOnly = false,
   });
 
   /// تقييد الصفحة بمحافظة (يُمرَّر من شاشة مشرف المحافظة أو مديرها).
@@ -58,6 +60,10 @@ class ProjectsPage extends StatefulWidget {
   /// إظهار خيار «استيراد ملف إكسل للبنود» عند اختيار المشروع (لمدير إدارة المشاريع).
   final bool showExcelImport;
 
+  /// وضع «عرض المشاريع» لمدير إدارة المشاريع: الضغط على المشروع يعرض
+  /// بنوده فقط (للقراءة)، دون استيراد أو إضافة/تعديل/حذف مشروع.
+  final bool viewItemsOnly;
+
   @override
   State<ProjectsPage> createState() => _ProjectsPageState();
 }
@@ -68,6 +74,10 @@ class _ProjectsPageState extends State<ProjectsPage> {
 
   final TextEditingController _searchController =
       TextEditingController();
+
+  /// وحدة تحكم تمرير قائمة المشاريع لعرض شريط تمرير واضح دائمًا.
+  final ScrollController _listScrollController =
+      ScrollController();
 
   String _searchText = '';
 
@@ -102,6 +112,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
   void dispose() {
     _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
+    _listScrollController.dispose();
 
     super.dispose();
   }
@@ -320,28 +331,52 @@ class _ProjectsPageState extends State<ProjectsPage> {
   }
 
   // ============================================================
+  // عرض بنود المشروع فقط (وضع viewItemsOnly)
+  // ============================================================
+
+  void _openProjectItems(
+    String projectId,
+    Map<String, dynamic> data,
+  ) {
+    final String name =
+        (data['name'] ?? 'مشروع بدون اسم').toString().trim();
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => ItemsPage(
+          projectId: projectId,
+          projectName: name.isEmpty ? 'مشروع بدون اسم' : name,
+          readOnly: true,
+        ),
+      ),
+    );
+  }
+
+  // ============================================================
   // الصفحة
   // ============================================================
 
   @override
   Widget build(BuildContext context) {
     return AppScaffold(
-      title: 'المشاريع',
-      actions: [
-        IconButton(
-          tooltip: 'إضافة مشروع',
-          onPressed: _showAddProjectDialog,
-          icon: const Icon(
-            Icons.add_business,
+      title: widget.viewItemsOnly ? 'عرض المشاريع' : 'المشاريع',
+      actions: <Widget>[
+        if (!widget.viewItemsOnly)
+          IconButton(
+            tooltip: 'إضافة مشروع',
+            onPressed: _showAddProjectDialog,
+            icon: const Icon(
+              Icons.add_business,
+            ),
           ),
-        ),
       ],
-      floatingActionButton:
-          FloatingActionButton.extended(
-        onPressed: _showAddProjectDialog,
-        icon: const Icon(Icons.add),
-        label: const Text('إضافة مشروع'),
-      ),
+      floatingActionButton: widget.viewItemsOnly
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _showAddProjectDialog,
+              icon: const Icon(Icons.add),
+              label: const Text('إضافة مشروع'),
+            ),
       child: Directionality(
         textDirection: TextDirection.rtl,
         child: AppPage(
@@ -355,10 +390,14 @@ class _ProjectsPageState extends State<ProjectsPage> {
               // ==================================================
 
               AppPageHeader(
-                title: 'إدارة المشاريع',
-                subtitle: widget.showExcelImport
-                    ? 'إضافة المشاريع واختيار أي مشروع لاستيراد أي ملف لبنوده (Excel / PDF / Word / CSV / أي ملف)'
-                    : 'إضافة ومتابعة وإدارة مشاريع النظام',
+                title: widget.viewItemsOnly
+                    ? 'عرض المشاريع'
+                    : 'إدارة المشاريع',
+                subtitle: widget.viewItemsOnly
+                    ? 'اضغط على أي مشروع لعرض بنوده فقط'
+                    : widget.showExcelImport
+                        ? 'إضافة المشاريع واختيار أي مشروع لاستيراد أي ملف لبنوده (Excel / PDF / Word / CSV / أي ملف)'
+                        : 'إضافة ومتابعة وإدارة مشاريع النظام',
                 icon: Icons.business,
               ),
 
@@ -404,9 +443,11 @@ class _ProjectsPageState extends State<ProjectsPage> {
 
               AppSectionTitle(
                 title: 'المشاريع المضافة',
-                subtitle: widget.showExcelImport
-                    ? 'اختر المشروع لعرض تفاصيله أو لاستيراد أي ملف لبنود المشروع'
-                    : 'اضغط على المشروع لعرض تفاصيله',
+                subtitle: widget.viewItemsOnly
+                    ? 'اضغط على المشروع لعرض بنوده فقط'
+                    : widget.showExcelImport
+                        ? 'اختر المشروع لعرض تفاصيله أو لاستيراد أي ملف لبنود المشروع'
+                        : 'اضغط على المشروع لعرض تفاصيله',
                 icon: Icons.business_center,
               ),
 
@@ -492,12 +533,18 @@ class _ProjectsPageState extends State<ProjectsPage> {
                         );
                       }
 
-                      return ListView.separated(
+                      return Scrollbar(
+                        controller: _listScrollController,
+                        thumbVisibility: true,
+                        trackVisibility: true,
+                        thickness: 8,
+                        child: ListView.separated(
+                        controller: _listScrollController,
                         physics:
                             const AlwaysScrollableScrollPhysics(),
                         padding:
-                            const EdgeInsets.only(
-                          bottom: 100,
+                            EdgeInsets.only(
+                          bottom: widget.viewItemsOnly ? 24 : 100,
                         ),
                         itemCount:
                             filteredDocs.length,
@@ -524,6 +571,14 @@ class _ProjectsPageState extends State<ProjectsPage> {
                             data: data,
                             showExcelImport:
                                 widget.showExcelImport,
+                            viewItemsOnly:
+                                widget.viewItemsOnly,
+                            onOpenItems: () {
+                              _openProjectItems(
+                                doc.id,
+                                data,
+                              );
+                            },
                             onImportExcel: () {
                               _openBoqImport(
                                 doc.id,
@@ -550,6 +605,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                             },
                           );
                         },
+                        ),
                       );
                     },
                   ),
@@ -652,19 +708,28 @@ class _ProjectCard extends StatefulWidget {
   final Map<String, dynamic> data;
   final bool showExcelImport;
 
+  /// عرض البنود فقط: الضغط على البطاقة يعرض بنود المشروع (للقراءة)،
+  /// دون استيراد أو تفاصيل إدارة.
+  final bool viewItemsOnly;
+
   final VoidCallback onImportExcel;
   final VoidCallback onEdit;
   final VoidCallback onToggleStatus;
   final VoidCallback onDelete;
 
+  /// تُستدعى في وضع viewItemsOnly عند الضغط على المشروع.
+  final VoidCallback? onOpenItems;
+
   const _ProjectCard({
     required this.projectId,
     required this.data,
     this.showExcelImport = true,
+    this.viewItemsOnly = false,
     required this.onImportExcel,
     required this.onEdit,
     required this.onToggleStatus,
     required this.onDelete,
+    this.onOpenItems,
   });
 
   @override
@@ -888,6 +953,7 @@ class _ProjectCardState
     return AppCard(
       padding:
           const EdgeInsets.all(18),
+      onTap: widget.viewItemsOnly ? widget.onOpenItems : null,
       child: Column(
         crossAxisAlignment:
             CrossAxisAlignment.stretch,
@@ -1003,9 +1069,11 @@ class _ProjectCardState
                   AppSpacingHorizontal.xs,
 
                   Icon(
-                    _expanded
-                        ? Icons.expand_less
-                        : Icons.expand_more,
+                    widget.viewItemsOnly
+                        ? Icons.chevron_left
+                        : _expanded
+                            ? Icons.expand_less
+                            : Icons.expand_more,
                     color:
                         AppColors.textSecondary,
                   ),
@@ -1014,8 +1082,31 @@ class _ProjectCardState
             ),
           ),
 
+          // في وضع العرض فقط: تلميح لعدد البنود والضغط لعرضها (بلا استيراد).
+          if (widget.viewItemsOnly) ...[
+            AppSpacing.verticalSm,
+            Row(
+              children: [
+                const Icon(
+                  Icons.table_chart_outlined,
+                  size: 16,
+                  color: AppColors.textSecondary,
+                ),
+                AppSpacingHorizontal.xs,
+                Expanded(
+                  child: Text(
+                    boqItemsCount > 0
+                        ? '$boqItemsCount بند مستورد — اضغط لعرض بنود المشروع'
+                        : 'اضغط لعرض بنود المشروع',
+                    style: AppTextStyles.bodySecondary,
+                  ),
+                ),
+              ],
+            ),
+          ],
+
           // خيار سريع وواضح لاستيراد أي ملف بنود عند اختيار المشروع.
-          if (widget.showExcelImport) ...[
+          if (widget.showExcelImport && !widget.viewItemsOnly) ...[
             AppSpacing.verticalSm,
             Wrap(
               spacing: 10,
@@ -1139,7 +1230,7 @@ class _ProjectCardState
                 value: '$duration يوم',
               ),
 
-            if (widget.showExcelImport) ...[
+            if (widget.showExcelImport && !widget.viewItemsOnly) ...[
               AppSpacing.verticalMd,
               const Divider(),
               AppSpacing.verticalMd,

@@ -663,7 +663,10 @@ class ItemsPage extends StatelessWidget {
                 // =================================================
 
                 Expanded(
-                  child: ListView.builder(
+                  child: _ListWithVisibleScrollbar(
+                    builder: (context, scrollController) =>
+                        ListView.builder(
+                    controller: scrollController,
                     padding: const EdgeInsets.only(
                       bottom: 20,
                     ),
@@ -704,6 +707,7 @@ class ItemsPage extends StatelessWidget {
                         ),
                       );
                     },
+                    ),
                   ),
                 ),
               ],
@@ -749,6 +753,41 @@ class ItemsPage extends StatelessWidget {
 // قائمة بنود المشروع لمدير التكلفة والإنتاج (اختيار البند ← المدة فقط)
 // =============================================================
 
+/// غلاف يوفّر وحدة تحكم تمرير وشريط تمرير واضحًا دائمًا لقائمة بنود.
+/// يُستخدم لأن [ItemsPage] بلا حالة ولا تحتفظ بوحدة تحكم بنفسها.
+class _ListWithVisibleScrollbar extends StatefulWidget {
+  final Widget Function(BuildContext context, ScrollController controller)
+      builder;
+
+  const _ListWithVisibleScrollbar({required this.builder});
+
+  @override
+  State<_ListWithVisibleScrollbar> createState() =>
+      _ListWithVisibleScrollbarState();
+}
+
+class _ListWithVisibleScrollbarState
+    extends State<_ListWithVisibleScrollbar> {
+  final ScrollController _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scrollbar(
+      controller: _controller,
+      thumbVisibility: true,
+      trackVisibility: true,
+      thickness: 8,
+      child: widget.builder(context, _controller),
+    );
+  }
+}
+
 class _ContractDurationItemsView extends StatefulWidget {
   const _ContractDurationItemsView({
     required this.projectId,
@@ -766,12 +805,17 @@ class _ContractDurationItemsView extends StatefulWidget {
 class _ContractDurationItemsViewState
     extends State<_ContractDurationItemsView> {
   final TextEditingController _searchController = TextEditingController();
+
+  /// وحدة تحكم تمرير قائمة البنود لعرض شريط تمرير واضح دائمًا.
+  final ScrollController _listScrollController = ScrollController();
+
   String _search = '';
   String _filter = 'all'; // all | pending | set
 
   @override
   void dispose() {
     _searchController.dispose();
+    _listScrollController.dispose();
     super.dispose();
   }
 
@@ -908,7 +952,13 @@ class _ContractDurationItemsViewState
                           icon: Icons.search_off,
                           message: 'لا توجد بنود مطابقة.',
                         )
-                      : ListView.separated(
+                      : Scrollbar(
+                          controller: _listScrollController,
+                          thumbVisibility: true,
+                          trackVisibility: true,
+                          thickness: 8,
+                          child: ListView.separated(
+                          controller: _listScrollController,
                           itemCount: filtered.length,
                           separatorBuilder: (_, __) => AppSpacing.verticalSm,
                           itemBuilder: (context, index) {
@@ -1055,6 +1105,7 @@ class _ContractDurationItemsViewState
                               ),
                             );
                           },
+                          ),
                         ),
                 ),
               ],
