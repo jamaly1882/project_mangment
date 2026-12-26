@@ -7,7 +7,7 @@ import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
 
-import 'contract_duration_picker_page.dart';
+import '../project_manager/items_page.dart';
 
 /// ============================================================
 /// «بنود المشاريع ومدة العقد» — صلاحية مدير التكلفة والإنتاج
@@ -134,12 +134,13 @@ class _ProjectItemsPageState extends State<ProjectItemsPage> {
                           ProjectCosts.nonNegative(data['boqItemsCount']).round();
 
                       return AppCard(
-                        onTap: () => Navigator.push<bool>(
+                        onTap: () => Navigator.push(
                           context,
-                          MaterialPageRoute<bool>(
-                            builder: (_) => ContractDurationPickerPage(
+                          MaterialPageRoute(
+                            builder: (_) => ItemsPage(
                               projectId: doc.id,
                               projectName: name,
+                              contractDurationOnly: true,
                             ),
                           ),
                         ),

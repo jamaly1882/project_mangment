@@ -10,18 +10,15 @@ import '../../core/services/project_access.dart';
 import '../../core/utils/costs.dart';
 import 'approvals_page.dart';
 import 'non_matching_requests_page.dart';
-import 'project_items_page.dart';
 import 'project_workspace_page.dart';
 
 // =============================================================
 // لوحة مدير التكلفة والإنتاج
 // =============================================================
-// الهيكل: أربع أيقونات علوية:
+// الهيكل الجديد: ثلاث أيقونات علوية فقط:
 //   • المشاريع: اختيار المشروع أولًا، ثم مساحة عمله (استيراد
 //     التكاليف، بنود المشروع والفترة الزمنية، الضريبة لكل بند،
 //     التكاليف المحملة على المشروع).
-//   • البنود: بنود المشاريع ومدة العقد — اختيار المشروع ثم البند
-//     ثم إضافة المدة الزمنية للعقد.
 //   • طلبات الاحتياج: الطلبات المحالة لعدم مطابقة التكاليف.
 //   • التجاوزات: الكميات الإضافية وتمديد الوقت وتجاوز التكاليف.
 // =============================================================
@@ -357,27 +354,7 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
             ),
             AppSpacing.verticalSm,
 
-            // 2) بنود المشاريع ومدة العقد: اختيار المشروع ثم البند ثم المدة.
-            _mainTile(
-              icon: Icons.assignment_outlined,
-              color: AppColors.info,
-              title: 'البنود',
-              subtitle:
-                  'بنود المشاريع ومدة العقد — اختر المشروع ثم البند وأضف المدة '
-                  'الزمنية للعقد.',
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => ProjectItemsPage(
-                    projectIds: projectIds,
-                    access: _access,
-                  ),
-                ),
-              ),
-            ),
-            AppSpacing.verticalSm,
-
-            // 3) طلبات الاحتياج غير المطابقة للتكاليف.
+            // 2) طلبات الاحتياج غير المطابقة للتكاليف.
             _mainTile(
               icon: Icons.rule_folder_outlined,
               color: AppColors.danger,
@@ -389,7 +366,7 @@ class _QualityCostDashboardPageState extends State<QualityCostDashboardPage> {
             ),
             AppSpacing.verticalSm,
 
-            // 4) التجاوزات: كميات إضافية وتمديد وقت وتجاوز تكاليف.
+            // 3) التجاوزات: كميات إضافية وتمديد وقت وتجاوز تكاليف.
             _mainTile(
               icon: Icons.trending_up,
               color: AppColors.warning,
