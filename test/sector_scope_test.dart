@@ -230,6 +230,35 @@ void main() {
       );
     });
 
+    test('لا يسمح بمشروع صريح من محافظة أخرى ويقبل القطاع القديم بلا محافظة', () {
+      const ProjectAccess access = ProjectAccess(
+        scope: GovernorateScope(
+          role: AppRoles.sectorOfficer,
+          governorateId: 'sanaa',
+          governorateName: 'صنعاء',
+          sectorId: 'sec-1',
+          sectorName: 'قطاع طريق إب',
+        ),
+        projectIds: <String>{'legacy', 'other-governorate'},
+        isRestricted: true,
+        sectorRestricted: true,
+      );
+
+      expect(
+        access.allowsProjectData('legacy', <String, dynamic>{
+          'sectorId': 'sec-1',
+        }),
+        isTrue,
+      );
+      expect(
+        access.allowsProjectData('other-governorate', <String, dynamic>{
+          'governorateId': 'aden',
+          'sectorId': 'sec-1',
+        }),
+        isFalse,
+      );
+    });
+
     test('النطاق غير المقيَّد بقطاع لا يفرض شرط القطاع', () {
       const ProjectAccess access = ProjectAccess(
         scope: GovernorateScope(

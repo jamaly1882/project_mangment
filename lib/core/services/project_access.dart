@@ -69,9 +69,16 @@ class ProjectAccess {
     if (!isResolved) return false;
     if (unrestricted) return true;
     if (data == null) return false;
-    if (scope.isScoped &&
-        (data['governorateId'] ?? '').toString().trim() != scope.governorateId) {
-      return false;
+    if (scope.isScoped) {
+      final String projectGovernorate =
+          (data['governorateId'] ?? '').toString().trim();
+      // مشاريع القطاع القديمة قد تفتقد governorateId؛ يبقى القطاع نفسه
+      // هو الربط، أما أي محافظة صريحة مختلفة فتُرفض.
+      if (projectGovernorate.isNotEmpty &&
+          projectGovernorate != scope.governorateId) {
+        return false;
+      }
+      if (!sectorRestricted && projectGovernorate.isEmpty) return false;
     }
     if (sectorRestricted &&
         (data['sectorId'] ?? '').toString().trim() != scope.sectorId) {
@@ -210,7 +217,21 @@ class ProjectAccess {
             : await projects
                 .where('governorateId', isEqualTo: scope.governorateId)
                 .get();
-        allowed = snapshot.docs.map((doc) => doc.id).toSet();
+        allowed = snapshot.docs
+            .where((doc) {
+              final Map<String, dynamic> data = doc.data();
+              if (sectorRequired) {
+                final String projectGovernorate =
+                    (data['governorateId'] ?? '').toString().trim();
+                return (projectGovernorate.isEmpty ||
+                        projectGovernorate == scope.governorateId) &&
+                    (data['sectorId'] ?? '').toString().trim() ==
+                        scope.sectorId;
+              }
+              return true;
+            })
+            .map((doc) => doc.id)
+            .toSet();
       }
 
       return ProjectAccess(
@@ -271,7 +292,17 @@ class ProjectAccess {
       return projects
           .where('sectorId', isEqualTo: scope.sectorId)
           .snapshots()
-          .map((snapshot) => snapshot.docs);
+          .map((snapshot) => snapshot.docs
+              .where((doc) {
+                final Map<String, dynamic> data = doc.data();
+                final String projectGovernorate =
+                    (data['governorateId'] ?? '').toString().trim();
+                return (projectGovernorate.isEmpty ||
+                        projectGovernorate == scope.governorateId) &&
+                    (data['sectorId'] ?? '').toString().trim() ==
+                        scope.sectorId;
+              })
+              .toList(growable: false));
     }
 
     if (scope.isScoped) {
