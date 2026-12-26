@@ -965,12 +965,16 @@ class _ProjectCardState
           InkWell(
             borderRadius:
                 BorderRadius.circular(12),
-            onTap: () {
-              setState(() {
-                _expanded =
-                    !_expanded;
-              });
-            },
+            // في وضع «عرض المشاريع» يفتح الضغط على رأس البطاقة بنود
+            // المشروع للقراءة فقط، بدل طي/فتح التفاصيل.
+            onTap: widget.viewItemsOnly
+                ? widget.onOpenItems
+                : () {
+                    setState(() {
+                      _expanded =
+                          !_expanded;
+                    });
+                  },
             child: Padding(
               padding:
                   const EdgeInsets.all(4),
