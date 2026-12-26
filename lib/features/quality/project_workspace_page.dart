@@ -181,8 +181,8 @@ class ProjectWorkspacePage extends StatelessWidget {
               color: AppColors.qualityCostManager,
               title: 'بنود المشروع',
               subtitle:
-                  'تظهر الوحدة والكمية تلقائيًا للقراءة فقط — أضف فقط الفترة '
-                  'الزمنية للبند.',
+                  'تظهر الوحدة والكمية تلقائيًا للقراءة فقط — اضغط أيقونة '
+                  '«إضافة المدة الزمنية» واختر البند ثم أدخل عدد الأيام.',
               onTap: () => _push(
                 context,
                 ItemsPage(

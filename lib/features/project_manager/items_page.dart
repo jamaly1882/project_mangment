@@ -7,6 +7,7 @@ import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/app_tap_feedback.dart';
 import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
+import '../quality/contract_duration_picker_page.dart';
 import '../quality/set_item_contract_duration_page.dart';
 
 import 'item_details_page.dart';
@@ -143,13 +144,12 @@ class ItemsPage extends StatelessWidget {
   // =========================================================
 
   void _openContractDurationPicker(BuildContext context) {
-    Navigator.push(
+    Navigator.push<bool>(
       context,
-      MaterialPageRoute<void>(
-        builder: (_) => ItemsPage(
+      MaterialPageRoute<bool>(
+        builder: (_) => ContractDurationPickerPage(
           projectId: projectId,
           projectName: projectName,
-          contractDurationOnly: true,
         ),
       ),
     );
@@ -557,10 +557,10 @@ class ItemsPage extends StatelessWidget {
           : FloatingActionButton.extended(
               onPressed: () => _openContractDurationPicker(context),
               icon: const Icon(
-                Icons.timelapse_outlined,
+                Icons.more_time,
               ),
               label: const Text(
-                'المدة الزمنية للعقد',
+                'إضافة المدة الزمنية',
               ),
             ),
       child: AppPage(
@@ -823,6 +823,67 @@ class _ContractDurationItemsViewState
   double _toDouble(dynamic value) => ProjectCosts.nonNegative(value);
   String _fmt(double value) => ProjectCosts.formatNumber(value);
 
+  /// فتح صفحة «إضافة المدة الزمنية» لاختيار البند من بنود المشروع.
+  void _openDurationPicker() {
+    Navigator.push<bool>(
+      context,
+      MaterialPageRoute<bool>(
+        builder: (_) => ContractDurationPickerPage(
+          projectId: widget.projectId,
+          projectName: widget.projectName,
+        ),
+      ),
+    );
+  }
+
+  /// أيقونة/بطاقة «إضافة المدة الزمنية» أعلى صفحة البنود.
+  Widget _addDurationIcon() {
+    return AppCard(
+      onTap: _openDurationPicker,
+      padding: const EdgeInsets.all(16),
+      color: AppColors.qualityCostManager.withValues(alpha: 0.06),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              color: AppColors.qualityCostManager.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(
+              Icons.more_time,
+              color: AppColors.qualityCostManager,
+              size: 28,
+            ),
+          ),
+          AppSpacing.horizontalMd,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'إضافة المدة الزمنية',
+                  style: AppTextStyles.cardTitle,
+                ),
+                AppSpacing.verticalXs,
+                Text(
+                  'افتح صفحة المدة الزمنية واختر البند لإدخال عدد أيام العقد.',
+                  style: AppTextStyles.bodySecondary,
+                ),
+              ],
+            ),
+          ),
+          AppSpacing.horizontalSm,
+          const Icon(
+            Icons.chevron_left,
+            color: AppColors.qualityCostManager,
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final String displayProject = widget.projectName.trim();
@@ -830,6 +891,11 @@ class _ContractDurationItemsViewState
     return AppScaffold(
       title: 'بنود المشروع — مدة العقد',
       showBackButton: true,
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _openDurationPicker,
+        icon: const Icon(Icons.more_time),
+        label: const Text('إضافة المدة الزمنية'),
+      ),
       child: AppPage(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -866,6 +932,8 @@ class _ContractDurationItemsViewState
                         : 'المشروع: $displayProject — اختر البند لعرض الوحدة والكمية وإضافة المدة الزمنية للعقد فقط.',
                     icon: Icons.timelapse_outlined,
                   ),
+                  AppSpacing.verticalMd,
+                  _addDurationIcon(),
                   const SizedBox(height: 24),
                   const Expanded(
                     child: AppEmpty(
@@ -916,6 +984,8 @@ class _ContractDurationItemsViewState
                     color: pendingCount == 0 ? AppColors.success : AppColors.warning,
                   ),
                 ),
+                AppSpacing.verticalSm,
+                _addDurationIcon(),
                 AppSpacing.verticalMd,
                 AppTextField(
                   controller: _searchController,
@@ -960,6 +1030,7 @@ class _ContractDurationItemsViewState
                           thickness: 8,
                           child: ListView.separated(
                           controller: _listScrollController,
+                          padding: const EdgeInsets.only(bottom: 90),
                           itemCount: filtered.length,
                           separatorBuilder: (_, __) => AppSpacing.verticalSm,
                           itemBuilder: (context, index) {
@@ -1097,8 +1168,8 @@ class _ContractDurationItemsViewState
                                   const SizedBox(height: 12),
                                   AppButton(
                                     text: hasDuration
-                                        ? 'تعديل الفترة الزمنية للبند'
-                                        : 'إضافة الفترة الزمنية للبند',
+                                        ? 'تعديل المدة الزمنية للبند'
+                                        : 'إضافة المدة الزمنية للبند',
                                     icon: Icons.timelapse_outlined,
                                     expanded: true,
                                     onPressed: openDurationPage,
