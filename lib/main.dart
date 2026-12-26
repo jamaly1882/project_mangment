@@ -16,16 +16,16 @@ Future<void> main() async {
   runApp(const MyApp());
   WidgetsBinding.instance.addPostFrameCallback((_) {
     unawaited(AppTapFeedback.loadPreference());
-    Timer(const Duration(seconds: 2), () {
-      unawaited(
-        supabase_storage
-            .loadLibrary()
-            .then<void>((_) => supabase_storage.SupabaseStorageService.initialize())
-            .catchError((Object error) {
-          debugPrint('SUPABASE INITIALIZATION ERROR: $error');
-        }),
-      );
-    });
+
+    // نحمّل Supabase في الخلفية بعد ظهور الدخول دون انتظار ثابت.
+    unawaited(
+      supabase_storage
+          .loadLibrary()
+          .then<void>((_) => supabase_storage.SupabaseStorageService.initialize())
+          .catchError((Object error) {
+        debugPrint('SUPABASE INITIALIZATION ERROR: $error');
+      }),
+    );
   });
 }
 

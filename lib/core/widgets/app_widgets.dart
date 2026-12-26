@@ -1358,6 +1358,8 @@ class AppTextField extends StatelessWidget {
   final int maxLines;
   final String? Function(String?)? validator;
   final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+  final TextInputAction? textInputAction;
   final VoidCallback? onTap;
   final bool readOnly;
   final bool enabled;
@@ -1377,6 +1379,8 @@ class AppTextField extends StatelessWidget {
     this.maxLines = 1,
     this.validator,
     this.onChanged,
+    this.onSubmitted,
+    this.textInputAction,
     this.onTap,
     this.readOnly = false,
     this.enabled = true,
@@ -1394,6 +1398,8 @@ class AppTextField extends StatelessWidget {
         maxLines: maxLines,
         validator: validator,
         onChanged: onChanged,
+        onFieldSubmitted: onSubmitted,
+        textInputAction: textInputAction,
         onTap: onTap,
         readOnly: readOnly,
         enabled: enabled,
