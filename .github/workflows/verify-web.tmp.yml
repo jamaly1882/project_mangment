@@ -2,6 +2,9 @@ name: Temporary web verification
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - arena/56ab8b0d-project-mangment
 
 permissions:
   contents: read
