@@ -5,6 +5,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../project_manager/items_page.dart';
+import 'contract_duration_picker_page.dart';
 import 'item_prices_page.dart';
 import 'project_costs_page.dart';
 import 'project_overhead_costs_page.dart';
@@ -107,6 +108,9 @@ class ProjectWorkspacePage extends StatelessWidget {
     required String title,
     required String subtitle,
     required VoidCallback onTap,
+
+    /// زر/أيقونة إضافية أسفل وصف البطاقة (مثل «إضافة المدة الزمنية»).
+    Widget? footer,
   }) {
     return AppCard(
       padding: EdgeInsets.zero,
@@ -132,6 +136,10 @@ class ProjectWorkspacePage extends StatelessWidget {
                   Text(title, style: AppTextStyles.cardTitle),
                   AppSpacing.verticalXs,
                   Text(subtitle, style: AppTextStyles.bodySecondary),
+                  if (footer != null) ...[
+                    AppSpacing.verticalSm,
+                    footer,
+                  ],
                 ],
               ),
             ),
@@ -181,8 +189,8 @@ class ProjectWorkspacePage extends StatelessWidget {
               color: AppColors.qualityCostManager,
               title: 'بنود المشروع',
               subtitle:
-                  'تظهر الوحدة والكمية تلقائيًا للقراءة فقط — أضف فقط الفترة '
-                  'الزمنية للبند.',
+                  'تظهر الوحدة والكمية تلقائيًا للقراءة فقط — اضغط أيقونة '
+                  '«إضافة المدة الزمنية» واختر البند ثم أدخل عدد الأيام.',
               onTap: () => _push(
                 context,
                 ItemsPage(
@@ -191,22 +199,18 @@ class ProjectWorkspacePage extends StatelessWidget {
                   contractDurationOnly: true,
                 ),
               ),
-            ),
-            AppSpacing.verticalSm,
-
-            // احتساب الضريبة لكل بند في هذا المشروع.
-            _buildTile(
-              icon: Icons.percent_outlined,
-              color: AppColors.primary,
-              title: 'احتساب الضريبة لكل بند',
-              subtitle:
-                  'نسبة الضريبة (%) لكل بند في هذا المشروع ونسبة المشروع الافتراضية.',
-              onTap: () => _push(
-                context,
-                ProjectTaxSettingsPage(
-                  projectIds: <String>[projectId],
-                  access: access,
-                  fixedProjectId: projectId,
+              // أيقونة/زر «إضافة المدة الزمنية» ظاهر في بطاقة البنود نفسها:
+              // يفتح صفحة المدة الزمنية لاختيار البند ثم إدخال عدد الأيام.
+              footer: AppOutlinedButton(
+                text: 'إضافة المدة الزمنية',
+                icon: Icons.more_time,
+                expanded: true,
+                onPressed: () => _push(
+                  context,
+                  ContractDurationPickerPage(
+                    projectId: projectId,
+                    projectName: projectName,
+                  ),
                 ),
               ),
             ),
@@ -225,6 +229,24 @@ class ProjectWorkspacePage extends StatelessWidget {
                   projectIds: <String>[projectId],
                   fixedProjectId: projectId,
                   access: access,
+                ),
+              ),
+            ),
+            AppSpacing.verticalSm,
+
+            // احتساب الضريبة لكل بند في هذا المشروع.
+            _buildTile(
+              icon: Icons.percent_outlined,
+              color: AppColors.primary,
+              title: 'احتساب الضريبة لكل بند',
+              subtitle:
+                  'نسبة الضريبة (%) لكل بند في هذا المشروع ونسبة المشروع الافتراضية.',
+              onTap: () => _push(
+                context,
+                ProjectTaxSettingsPage(
+                  projectIds: <String>[projectId],
+                  access: access,
+                  fixedProjectId: projectId,
                 ),
               ),
             ),
