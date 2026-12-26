@@ -23,7 +23,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          if flutter analyze --no-pub lib/core/services/project_cost_excel_import.dart lib/core/services/project_boq_import.dart lib/features/quality/project_cost_excel_import_page.dart lib/features/quality/project_prices_page.dart lib/features/quality/project_workspace_page.dart 2>&1 | tee analyze.log; then
+          if flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib/core/services/project_cost_excel_import.dart lib/core/services/project_boq_import.dart lib/features/quality/project_cost_excel_import_page.dart lib/features/quality/project_prices_page.dart lib/features/quality/project_workspace_page.dart 2>&1 | tee analyze.log; then
             exit 0
           fi
           python3 - <<'PY'

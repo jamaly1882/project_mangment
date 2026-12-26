@@ -286,7 +286,7 @@ class _ProjectCostExcelImportPageState
             if (parseResult != null && parseResult.sheets.length > 1) ...<Widget>[
               AppSpacing.verticalSm,
               DropdownButtonFormField<int>(
-                value: parseResult.selectedSheetIndex,
+                initialValue: parseResult.selectedSheetIndex,
                 decoration: const InputDecoration(
                   labelText: 'ورقة Excel',
                   border: OutlineInputBorder(),
