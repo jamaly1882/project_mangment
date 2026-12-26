@@ -15,6 +15,7 @@ import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
 
 import 'price_import_dialog.dart';
+import 'project_cost_excel_import_page.dart';
 import 'project_items_prices_page.dart';
 
 /// ============================================================
@@ -524,6 +525,26 @@ class _ProjectPricesPageState extends State<ProjectPricesPage> {
                               runSpacing: 6,
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: <Widget>[
+                                OutlinedButton.icon(
+                                  onPressed: busy
+                                      ? null
+                                      : () => Navigator.push(
+                                            context,
+                                            MaterialPageRoute<void>(
+                                              builder: (_) =>
+                                                  ProjectCostExcelImportPage(
+                                                projectId: doc.id,
+                                                projectName: name,
+                                                access: widget.access,
+                                              ),
+                                            ),
+                                          ),
+                                  icon: const Icon(
+                                    Icons.upload_file_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text('استيراد ملف Excel'),
+                                ),
                                 OutlinedButton.icon(
                                   onPressed: busy
                                       ? null

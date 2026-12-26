@@ -286,7 +286,10 @@ class ProjectBoqImportService {
   }
 
   /// إعادة حساب إجماليات جدول الكميات في وثيقة المشروع بعد تعديل أو حذف بند.
-  static Future<void> syncProjectBoqSummary(String projectId) async {
+  static Future<void> syncProjectBoqSummary(
+    String projectId, {
+    bool updateContractValue = true,
+  }) async {
     if (projectId.trim().isEmpty) return;
 
     final DocumentReference<Map<String, dynamic>> projectRef =
@@ -321,7 +324,7 @@ class ProjectBoqImportService {
       'boqTotal': total,
       'boqGrandTotal': grandTotal,
       'updatedAt': FieldValue.serverTimestamp(),
-      if (existingContractValue <= 0 && grandTotal > 0)
+      if (updateContractValue && existingContractValue <= 0 && grandTotal > 0)
         'contractValue': grandTotal,
     };
 

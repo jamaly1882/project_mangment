@@ -7,9 +7,9 @@ import '../../core/widgets/app_widgets.dart';
 import '../project_manager/items_page.dart';
 import 'contract_duration_picker_page.dart';
 import 'item_prices_page.dart';
+import 'project_cost_excel_import_page.dart';
 import 'project_costs_page.dart';
 import 'project_overhead_costs_page.dart';
-import 'project_prices_page.dart';
 import 'project_tax_settings_page.dart';
 
 // =============================================================
@@ -41,63 +41,25 @@ class ProjectWorkspacePage extends StatelessWidget {
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
   }
 
-  /// استيراد التكاليف: تحديث جماعي لكل البنود، أو إدخال تكاليف بند محدد.
-  Future<void> _showImportOptions(BuildContext context) async {
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          title: const Text('استيراد التكاليف للمشروع'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              ListTile(
-                leading: const Icon(Icons.price_change_outlined),
-                title: const Text('استيراد وتحديث أسعار كل البنود'),
-                subtitle: const Text(
-                  'الصق جدول الأسعار مرة واحدة ليُحدَّث كل بند في المشروع '
-                  'في أقسامه الستة.',
-                ),
-                onTap: () {
-                  Navigator.pop(dialogContext);
-                  _push(
-                    context,
-                    ProjectPricesPage(
-                      projectIds: <String>[projectId],
-                      access: access,
-                    ),
-                  );
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.playlist_add_outlined),
-                title: const Text('إدخال تكاليف جديدة لبند محدد'),
-                subtitle: const Text(
-                  'اختر البند ثم أضف أسطر تكاليف جديدة بأسعارها '
-                  '(مواد، مواد غير أولية، معدات، عمالة، سائقون ومشرفون، '
-                  'مصروفات أخرى).',
-                ),
-                onTap: () {
-                  Navigator.pop(dialogContext);
-                  _push(
-                    context,
-                    ItemPricesPage(
-                      projectIds: <String>[projectId],
-                      access: access,
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('إلغاء'),
-            ),
-          ],
-        ),
+  /// يفتح ملف Excel للمشروع المختار فقط، دون جدول أسعار مرجعي عام.
+  void _openExcelImport(BuildContext context) {
+    _push(
+      context,
+      ProjectCostExcelImportPage(
+        projectId: projectId,
+        projectName: projectName,
+        access: access,
+      ),
+    );
+  }
+
+  /// إدخال يدوي لبند محدد يبقى متاحًا بشكل مستقل عن استيراد Excel.
+  void _openManualItemCosts(BuildContext context) {
+    _push(
+      context,
+      ItemPricesPage(
+        projectIds: <String>[projectId],
+        access: access,
       ),
     );
   }
@@ -171,15 +133,21 @@ class ProjectWorkspacePage extends StatelessWidget {
             ),
             AppSpacing.verticalMd,
 
-            // استيراد التكاليف للمشروع (جماعي أو بند محدد).
+            // استيراد ملف Excel خاص بالمشروع المختار فقط.
             _buildTile(
               icon: Icons.price_change_outlined,
               color: AppColors.info,
               title: 'استيراد التكاليف للمشروع',
               subtitle:
-                  'استورد جدول أسعار كل البنود مرة واحدة، أو أدخل تكاليف '
-                  'جديدة لبند محدد.',
-              onTap: () => _showImportOptions(context),
+                  'اختر ملف Excel الخاص بهذا المشروع وطابق تكاليف بنوده '
+                  'الموجودة بعد المعاينة.',
+              onTap: () => _openExcelImport(context),
+              footer: AppOutlinedButton(
+                text: 'إدخال تكاليف لبند محدد',
+                icon: Icons.playlist_add_outlined,
+                expanded: true,
+                onPressed: () => _openManualItemCosts(context),
+              ),
             ),
             AppSpacing.verticalSm,
 

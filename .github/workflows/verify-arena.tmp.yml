@@ -1,0 +1,27 @@
+name: Verify Arena Excel Import
+
+on:
+  push:
+    branches:
+      - arena/bd459937-project-mangment
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Analyze
+        run: flutter analyze --no-pub
+      - name: Excel import tests
+        run: flutter test test/project_cost_excel_import_test.dart test/excel_boq_parser_test.dart
+      - name: Build Flutter Web
+        run: flutter build web --release --pwa-strategy=none
