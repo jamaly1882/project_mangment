@@ -147,7 +147,7 @@ class ProjectCostExcelImportService {
       } else if (nameCandidates.isEmpty && codeCandidates.isEmpty &&
           (!hasCodeColumn || _codeKey(row.code).isEmpty)) {
         // تطابق تقريبي محدود الطول لتفادي اختلاف التشكيل أو علامات الوصف.
-        // لا نستخدم الاسم التقريبي إذا كان كودExcel صريحًا وغير موجود.
+        // لا نستخدم الاسم التقريبي إذا كان كود Excel صريحًا وغير موجود.
         final fuzzy = _fuzzyNameCandidates(row.itemName, items);
         if (fuzzy.length == 1) {
           selected = fuzzy.single;
