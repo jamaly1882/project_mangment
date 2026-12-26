@@ -40,7 +40,6 @@
 
   <title>نظام ادارة مشاريع</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="preload" href="flutter_bootstrap.js" as="script">
 
   <style>
     html, body {
@@ -228,7 +227,7 @@
         var hasCaches = 'caches' in window;
         if (!hasSw && !hasCaches) return;
 
-        var FLAG = 'azal-app-cache-reset';
+        var FLAG = 'azal-app-cache-reset-v2';
         if (sessionStorage.getItem(FLAG) === '1') return;
 
         var changed = false;
@@ -278,6 +277,21 @@
     })();
   </script>
 
-  <script src="flutter_bootstrap.js" async></script>
+  <!--
+    حمّل ملف التهيئة برابط جديد في كل فتح صفحة. ملف التهيئة يضيف المعرّف
+    نفسه إلى main.dart.js وإلى كل جزء deferred، فيمنع الخلط بين نسختين.
+  -->
+  <script>
+    (function () {
+      var version = Date.now().toString(36) + '-' +
+        Math.random().toString(36).slice(2);
+      window.__AZAL_WEB_VERSION__ = version;
+
+      var bootstrap = document.createElement('script');
+      bootstrap.src = 'flutter_bootstrap.js?v=' + encodeURIComponent(version);
+      bootstrap.async = false;
+      document.body.appendChild(bootstrap);
+    })();
+  </script>
 </body>
 </html>

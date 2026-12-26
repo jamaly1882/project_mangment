@@ -37,7 +37,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          if flutter build web --release 2>&1 | tee build.log; then
+          if flutter build web --release --pwa-strategy=none 2>&1 | tee build.log; then
             exit 0
           fi
           # أظهر أخطاء البناء كتعليقات (annotations) ليقرأها المسؤول

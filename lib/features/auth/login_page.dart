@@ -12,6 +12,7 @@ import '../../core/widgets/app_widgets.dart';
 import '../../firebase_options.dart' as firebase_options;
 
 import '../admin/admin_page.dart' deferred as admin_page;
+import 'deferred_load_error.dart';
 import 'role_route.dart';
 
 class LoginPage extends StatefulWidget {
@@ -298,12 +299,12 @@ class _LoginPageState extends State<LoginPage> {
         loginStep = 'تحميل لوحة المدير';
         try {
           await admin_page.loadLibrary();
-        } on DeferredLoadException {
+        } catch (error) {
+          if (!isDeferredLoadFailure(error)) {
+            rethrow;
+          }
           // نشر جديد أثناء فتح الصفحة: الجزء المطلوب لم يُحمَّل.
-          _showMessage(
-            'تم تحديث نسخة النظام على الخادم أثناء فتح الصفحة. '
-            'أعد تحميل الصفحة ثم سجّل الدخول من جديد.',
-          );
+          _showMessage(deferredLoadMessage);
           return;
         }
         if (!mounted) {
@@ -415,6 +416,12 @@ class _LoginPageState extends State<LoginPage> {
 
       return;
     } catch (e) {
+      if (isDeferredLoadFailure(e)) {
+        debugPrint('Deferred loading error during $loginStep: $e');
+        _showMessage(deferredLoadMessage);
+        return;
+      }
+
       // نعرض رسائل المصادقة المعروفة، ونترك أخطاء التحميل أو الشبكة واضحة.
       String? code;
       String? authMessage;
