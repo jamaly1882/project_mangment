@@ -33,7 +33,18 @@ jobs:
             lib/features/project_manager/items_page.dart
 
       - name: Run admin report tests
-        run: flutter test test/admin_reports_hub_test.dart
+        shell: bash
+        run: |
+          set -o pipefail
+          if flutter test test/admin_reports_hub_test.dart --reporter expanded 2>&1 | tee admin-report-test.log; then
+            exit 0
+          fi
+          python3 - <<'PY'
+          import urllib.parse
+          lines = [line.rstrip() for line in open('admin-report-test.log', encoding='utf-8', errors='replace')]
+          print('::error::' + urllib.parse.quote('\n'.join(lines[-160:])[:60000], safe=''))
+          PY
+          exit 1
 
       - name: Run role tests
         run: flutter test test/roles_creation_test.dart
