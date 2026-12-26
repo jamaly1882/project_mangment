@@ -222,6 +222,8 @@
   -->
   <script>
     (function () {
+      window.__AZAL_CACHE_CLEANUP__ = Promise.resolve();
+      window.__AZAL_RELOAD__ = false;
       try {
         var hasSw = 'serviceWorker' in navigator;
         var hasCaches = 'caches' in window;
@@ -262,10 +264,11 @@
           );
         }
 
-        Promise.all(tasks)
+        window.__AZAL_CACHE_CLEANUP__ = Promise.all(tasks)
           .then(function () {
             if (!changed) return;
             sessionStorage.setItem(FLAG, '1');
+            window.__AZAL_RELOAD__ = true;
             location.reload();
           })
           .catch(function () {
@@ -287,10 +290,20 @@
         Math.random().toString(36).slice(2);
       window.__AZAL_WEB_VERSION__ = version;
 
-      var bootstrap = document.createElement('script');
-      bootstrap.src = 'flutter_bootstrap.js?v=' + encodeURIComponent(version);
-      bootstrap.async = false;
-      document.body.appendChild(bootstrap);
+      function loadBootstrap() {
+        // إذا وجد Service Worker أو كاش قديم، أعد تحميل الصفحة أولًا.
+        if (window.__AZAL_RELOAD__) return;
+
+        var bootstrap = document.createElement('script');
+        bootstrap.src = 'flutter_bootstrap.js?v=' + encodeURIComponent(version);
+        bootstrap.async = false;
+        document.body.appendChild(bootstrap);
+      }
+
+      // لا نحمّل main.dart.js قبل إزالة نسخة Service Worker القديمة.
+      Promise.resolve(window.__AZAL_CACHE_CLEANUP__)
+        .catch(function () {})
+        .then(loadBootstrap);
     })();
   </script>
 </body>

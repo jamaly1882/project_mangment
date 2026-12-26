@@ -22,18 +22,7 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
       - name: Test deferred error handling
-        shell: bash
-        run: |
-          set +e
-          flutter test test/deferred_load_error_test.dart > /tmp/azal-test.log 2>&1
-          status=$?
-          python3 - <<'PY'
-          import base64
-          from pathlib import Path
-          output = Path('/tmp/azal-test.log').read_text(errors='replace')
-          print('::error::AZAL_TEST_LOG_BASE64:' + base64.b64encode(output.encode()).decode())
-          PY
-          exit "$status"
+        run: flutter test test/deferred_load_error_test.dart
       - name: Build web
         run: flutter build web --release --pwa-strategy=none
       - name: Check generated bootstrap and compare deployed part 19
@@ -73,7 +62,8 @@ jobs:
           sleep 2
           set +e
           "$chrome" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \
-            --virtual-time-budget=15000 --dump-dom http://127.0.0.1:8765/ \
+            --enable-logging=stderr --virtual-time-budget=15000 --dump-dom \
+            http://127.0.0.1:8765/ \
             >/tmp/azal-dom.html 2>/tmp/azal-chrome.log
           status=$?
           set -e
@@ -85,6 +75,20 @@ jobs:
               print(f'::notice::{name}_BASE64:' + base64.b64encode(data).decode())
           PY
           echo "Chrome exit status: $status"
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          http = Path('/tmp/azal-http.log').read_text(errors='replace')
+          requests = re.findall(r'GET (/main\.dart\.js[^ ]*) HTTP/[^"]+" (\d+)', http)
+          print('::notice::MAIN_REQUESTS:' + ';'.join(f'{url} [{status}]' for url, status in requests))
+          chrome = Path('/tmp/azal-chrome.log').read_text(errors='replace')
+          relevant = [line for line in chrome.splitlines() if any(
+              text in line for text in ('DeferredLoadException', 'Success callback invoked', 'part ', 'not loaded', 'CONSOLE')
+          )]
+          print('::notice::BROWSER_RELEVANT_LOG:' + ' | '.join(relevant))
+          if any('DeferredLoadException' in line or 'Success callback invoked' in line or 'not loaded' in line for line in relevant):
+              raise SystemExit('Browser reported a deferred loading failure')
+          PY
       - name: Upload web build for inspection
         uses: actions/upload-artifact@v4
         with:
