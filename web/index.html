@@ -212,6 +212,72 @@
       window.addEventListener('flutter-first-frame', hideSplash, { once: true });
     })();
   </script>
+  <!--
+    حماية من عدم تطابق النسخة بعد أي نشر جديد:
+    تطبيق Flutter على الويب يحمّل أجزاء مؤجلة (deferred parts) مثل
+    main.dart.js_228.part.js. فإذا بقي main.dart.js القديم في كاش
+    المتصفح أو في Service Worker، يطلب أجزاء لم تعد موجودة بعد النشر
+    فتظهر: DeferredLoadException ... part main.dart.js_228.part.js not loaded.
+    لذلك نُلغي أي Service Worker قديم، ونمسح الكاش، ثم نعيد التحميل مرة
+    واحدة فقط لكل جلسة تبويب حتى تُحمَّل النسخة الجديدة كاملة.
+  -->
+  <script>
+    (function () {
+      try {
+        var hasSw = 'serviceWorker' in navigator;
+        var hasCaches = 'caches' in window;
+        if (!hasSw && !hasCaches) return;
+
+        var FLAG = 'azal-app-cache-reset';
+        if (sessionStorage.getItem(FLAG) === '1') return;
+
+        var changed = false;
+
+        var tasks = [];
+
+        if (hasSw) {
+          tasks.push(
+            navigator.serviceWorker.getRegistrations().then(function (regs) {
+              if (!regs || regs.length === 0) return;
+              changed = true;
+              return Promise.all(
+                regs.map(function (reg) {
+                  return reg.unregister();
+                })
+              );
+            })
+          );
+        }
+
+        if (hasCaches) {
+          tasks.push(
+            caches.keys().then(function (keys) {
+              if (!keys || keys.length === 0) return;
+              changed = true;
+              return Promise.all(
+                keys.map(function (key) {
+                  return caches.delete(key);
+                })
+              );
+            })
+          );
+        }
+
+        Promise.all(tasks)
+          .then(function () {
+            if (!changed) return;
+            sessionStorage.setItem(FLAG, '1');
+            location.reload();
+          })
+          .catch(function () {
+            /* فشل التنظيف لا يمنع تحميل التطبيق */
+          });
+      } catch (e) {
+        /* تجاهل أي خطأ في التنظيف */
+      }
+    })();
+  </script>
+
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

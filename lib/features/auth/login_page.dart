@@ -296,7 +296,16 @@ class _LoginPageState extends State<LoginPage> {
       if (firebaseUser.email?.toLowerCase() ==
           _adminEmail.toLowerCase()) {
         loginStep = 'تحميل لوحة المدير';
-        await admin_page.loadLibrary();
+        try {
+          await admin_page.loadLibrary();
+        } on DeferredLoadException {
+          // نشر جديد أثناء فتح الصفحة: الجزء المطلوب لم يُحمَّل.
+          _showMessage(
+            'تم تحديث نسخة النظام على الخادم أثناء فتح الصفحة. '
+            'أعد تحميل الصفحة ثم سجّل الدخول من جديد.',
+          );
+          return;
+        }
         if (!mounted) {
           return;
         }
