@@ -1070,7 +1070,7 @@ class _ContractDurationItemsViewState
                                     projectId: widget.projectId,
                                     itemId: doc.id,
                                     projectName: widget.projectName,
-                                    openCostsAfterSave: true,
+                                    openDetailsAfterSave: true,
                                   ),
                                 ),
                               );

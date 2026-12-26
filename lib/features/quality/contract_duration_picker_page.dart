@@ -71,6 +71,7 @@ class _ContractDurationPickerPageState
           itemId: itemId,
           projectName: widget.projectName,
           openCostsAfterSave: widget.showCostsAfterSave,
+          openDetailsAfterSave: true,
         ),
       ),
     );
