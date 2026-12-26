@@ -15,6 +15,7 @@ import 'issues_page.dart';
 import 'need_requests_page.dart';
 import '../assignment/project_site_photos_page.dart';
 import 'org_chart_page.dart';
+import 'projects_page.dart';
 
 // ============================================================
 // لوحة المشرف الرئيسي (المدير) — صفحة نظيفة
@@ -34,10 +35,12 @@ import 'org_chart_page.dart';
 // • المدير المالي: المحاسب، ثم السندات والصندوق والقيود
 //   (AccountantPage / AccountingDashboardPage).
 //
-// لذلك لا توجد هنا أدوات مشاريع أو مستخدمين عامين أو بنود
-// أو مواد أو معدات — تبقى فقط: المحافظات والمديريات،
-// إدارة المديرين الثلاثة، والهيكل الإداري (عرض فقط حتى لا
-// يكون بابًا خلفيًا لإنشاء الحسابات)، وإحصائيات عامة.
+// لذلك لا توجد هنا أدوات تعديل مشاريع أو مستخدمين عامين أو بنود
+// أو مواد أو معدات. أُضيف فقط مدخل «المشاريع» للقراءة: يفتح
+// ProjectsPage(viewItemsOnly: true) ثم ItemsPage(readOnly: true).
+// تبقى بقية الأدوات: المحافظات والمديريات، وإدارة المديرين الثلاثة،
+// والهيكل الإداري (عرض فقط حتى لا يكون بابًا خلفيًا لإنشاء الحسابات)،
+// وإحصائيات عامة.
 // ============================================================
 
 class AdminPage extends StatefulWidget {
@@ -338,6 +341,19 @@ class _AdminPageState extends State<AdminPage> {
                       .toList(),
                 );
               },
+            ),
+            _section('المشاريع'),
+            _tile(
+              icon: Icons.folder_copy_outlined,
+              title: 'المشاريع',
+              subtitle:
+                  'عرض جميع المشاريع، والضغط على مشروع لعرض بنوده للقراءة',
+              onTap: () => _push(
+                const ProjectsPage(
+                  showExcelImport: false,
+                  viewItemsOnly: true,
+                ),
+              ),
             ),
             _section('المتابعة والتقارير'),
             _tileGrid([
