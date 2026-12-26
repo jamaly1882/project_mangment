@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/constants/roles.dart';
@@ -43,9 +45,31 @@ class RoleRoute {
   bool get hasError => error != null;
 }
 
+/// رسالة موحّدة عند فشل تحميل جزء من التطبيق (نشر جديد أثناء فتح الصفحة).
+const String _deferredLoadMessage =
+    'تم تحديث نسخة النظام على الخادم أثناء فتح الصفحة، فلم يكتمل تحميل '
+    'شاشة هذا الحساب. حدّث الصفحة (إعادة تحميل المتصفح) ثم سجّل الدخول من جديد.';
+
 /// يحدد الشاشة المناسبة للدور [role] استنادًا إلى بيانات
 /// المستخدم [data]، ويحمل صفحة ذلك الدور عند الحاجة فقط.
 Future<RoleRoute> resolveRoleRoute({
+  required String role,
+  required Map<String, dynamic> data,
+}) async {
+  try {
+    return await _resolveRoleRoute(role: role, data: data);
+  } on DeferredLoadException {
+    // إعادة محاولة واحدة: قد يكون الانقطاع لحظيًا في الشبكة.
+    try {
+      return await _resolveRoleRoute(role: role, data: data);
+    } on DeferredLoadException {
+      return const RoleRoute.error(_deferredLoadMessage);
+    }
+  }
+}
+
+/// التوجيه الفعلي: يحمّل صفحة الدور المطلوب فقط (deferred).
+Future<RoleRoute> _resolveRoleRoute({
   required String role,
   required Map<String, dynamic> data,
 }) async {
