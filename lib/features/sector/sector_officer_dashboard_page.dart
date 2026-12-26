@@ -8,6 +8,7 @@ import '../../core/services/project_access.dart';
 import '../../core/services/sector_scope.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/utils/project_execution_progress.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../admin/daily_reports_page.dart';
 import '../admin/department_users_page.dart';
@@ -119,6 +120,26 @@ class _SectorOfficerDashboardPageState extends State<SectorOfficerDashboardPage>
       DailyReportsPage(
         projectIds: projectIds.isEmpty ? _sectorProjectIds : projectIds,
         showSupervisorCosts: true,
+      ),
+    );
+  }
+
+  void _openExecutionProgress({List<String> projectIds = const <String>[]}) {
+    final List<String> ids =
+        projectIds.isEmpty ? _sectorProjectIds : projectIds;
+    if (ids.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('لا توجد مشاريع في القطاع بعد.'),
+        ),
+      );
+      return;
+    }
+
+    _push(
+      ProjectProgressReportPage(
+        projectIds: ids,
+        initialAllPeriods: true,
       ),
     );
   }
@@ -273,9 +294,10 @@ class _SectorOfficerDashboardPageState extends State<SectorOfficerDashboardPage>
             // التنفيذ التابع للقطاع
             // ==================================================
             AppSectionTitle(
-              title: 'التنفيذ التابع للقطاع',
+              title: 'متابعة تنفيذ مشاريع القطاع',
               subtitle:
-                  'الكميات المنفذة وبنود المشاريع (قراءة فقط) وتقارير الصرف والإنجاز',
+                  'مستوى تنفيذ كل مشروع وبنوده من الكميات المسجلة، للقراءة فقط '
+                  'دون تعديل الكميات أو قيمة العقد.',
               icon: Icons.insights_outlined,
             ),
             AppResponsiveGrid(
@@ -292,29 +314,13 @@ class _SectorOfficerDashboardPageState extends State<SectorOfficerDashboardPage>
                   onTap: () => _openSectorReports(),
                 ),
                 AppManagementCard(
-                  title: 'الكميات المنفذة للقطاع',
+                  title: 'مستوى تنفيذ مشاريع القطاع',
                   subtitle:
-                      'افتح مشروعًا من القائمة لمراجعة بنوده وكمياته المنفذة '
-                      'ونسبة الإنجاز (قراءة فقط).',
+                      'افتح متابعة التنفيذ لعرض نسبة كل مشروع وبنوده، '
+                      'والكميات المنفذة والمكتملة (قراءة فقط).',
                   icon: Icons.stacked_line_chart_outlined,
                   color: AppColors.qualityCostManager,
-                  onTap: () {
-                    if (_sectorProjectIds.isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('لا توجد مشاريع في القطاع بعد.'),
-                        ),
-                      );
-                      return;
-                    }
-                    _push(
-                      DailyReportsPage(
-                        projectIds: _sectorProjectIds,
-                        cumulative: true,
-                        showSupervisorCosts: true,
-                      ),
-                    );
-                  },
+                  onTap: () => _openExecutionProgress(),
                 ),
               ],
             ),
@@ -377,8 +383,79 @@ class _SectorOfficerDashboardPageState extends State<SectorOfficerDashboardPage>
     );
   }
 
+  Widget _projectExecutionStream(String projectId) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _firestore
+          .collection('items')
+          .where('projectId', isEqualTo: projectId)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Text(
+            'تعذر تحميل بيانات تنفيذ المشروع.',
+            style: AppTextStyles.small.copyWith(color: AppColors.danger),
+          );
+        }
+        if (!snapshot.hasData) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        final ProjectExecutionProgress progress =
+            ProjectExecutionProgress.fromItems(
+          snapshot.data!.docs.map((doc) => doc.data()),
+        );
+
+        if (!progress.hasProgressData) {
+          return Text(
+            progress.itemCount == 0
+                ? 'لا توجد بنود مستوردة لهذا المشروع بعد.'
+                : 'لم تُسجل كميات تعاقدية للبنود بعد.',
+            style: AppTextStyles.small.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          );
+        }
+
+        return Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppColors.primary.withValues(alpha: 0.045),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              AppProgress(
+                value: progress.progress,
+                label: 'مستوى التنفيذ (متوسط نسب البنود)',
+                progressColor: progress.progress >= 1
+                    ? AppColors.success
+                    : AppColors.primary,
+              ),
+              AppSpacing.verticalXs,
+              Text(
+                '${progress.completedItemCount} من ${progress.itemCount} '
+                'بند مكتمل${progress.itemsWithoutContractQuantity > 0 ? '  |  '
+                '${progress.itemsWithoutContractQuantity} بلا كمية تعاقدية' : ''}',
+                style: AppTextStyles.small,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Widget _projectCard(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
     final Map<String, dynamic> data = doc.data();
+    // defense in depth: لا تُبنى البطاقة إذا كان المشروع خارج نطاق
+    // المحافظة والقطاع حتى لو ظهرت في نتيجة استعلام قديمة.
+    if (!_access.allowsProjectData(doc.id, data)) {
+      return const SizedBox.shrink();
+    }
     final String name = _text(data['name'], fallback: 'مشروع بدون اسم');
     final String code = _text(data['code']);
     final String district = _text(data['districtName'], fallback: '—');
@@ -427,6 +504,8 @@ class _SectorOfficerDashboardPageState extends State<SectorOfficerDashboardPage>
               ],
             ),
             const Divider(height: 22),
+            _projectExecutionStream(doc.id),
+            AppSpacing.verticalMd,
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -435,6 +514,13 @@ class _SectorOfficerDashboardPageState extends State<SectorOfficerDashboardPage>
                   onPressed: () => _openProjectItems(doc.id, name),
                   icon: const Icon(Icons.list_alt_outlined, size: 18),
                   label: const Text('بنود التنفيذ والكميات'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _openExecutionProgress(
+                    projectIds: <String>[doc.id],
+                  ),
+                  icon: const Icon(Icons.trending_up_outlined, size: 18),
+                  label: const Text('متابعة مستوى التنفيذ'),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => _openSectorReports(projectIds: <String>[doc.id]),

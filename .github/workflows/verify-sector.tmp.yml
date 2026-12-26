@@ -1,0 +1,43 @@
+name: Verify sector progress
+
+on:
+  push:
+    branches:
+      - arena/bd459937-project-mangment
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze changed Dart files
+        run: |
+          set -e
+          flutter analyze lib/core/utils/project_execution_progress.dart
+          flutter analyze lib/core/services/project_access.dart
+          flutter analyze lib/features/sector/sector_officer_dashboard_page.dart
+          flutter analyze lib/features/admin/daily_reports_page.dart
+
+      - name: Run sector tests
+        run: |
+          set -e
+          flutter test test/project_execution_progress_test.dart
+          flutter test test/sector_scope_test.dart
+
+      - name: Build Flutter Web
+        run: flutter build web --release --pwa-strategy=none

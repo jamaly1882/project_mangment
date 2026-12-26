@@ -6,6 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/admin_daily_summary.dart';
 import '../../core/utils/costs.dart';
+import '../../core/utils/project_execution_progress.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../../core/widgets/supervisor_cost_report_card.dart';
 import '../assignment/daily_report_output_page.dart';
@@ -1131,20 +1132,11 @@ class _ProjectProgressReportPageState extends State<ProjectProgressReportPage> {
         .where((d) => _text(d.data()['projectId']) == pid)
         .toList();
 
-    double totalContract = 0;
-    double totalExecuted = 0;
-    int completedItems = 0;
-
-    for (final item in pItems) {
-      final m = item.data();
-      final contract = ProjectCosts.nonNegative(m['contractQuantity']);
-      final executed = ProjectCosts.nonNegative(m['executedQuantity']);
-      totalContract += contract;
-      totalExecuted += executed;
-      if (contract > 0 && executed >= contract) {
-        completedItems++;
-      }
-    }
+    final ProjectExecutionProgress progress =
+        ProjectExecutionProgress.fromItems(
+      pItems.map((item) => item.data()),
+    );
+    final int completedItems = progress.completedItemCount;
 
     final Map<String, double> periodQtyByItem = {};
     double periodExecCount = 0;
@@ -1158,11 +1150,9 @@ class _ProjectProgressReportPageState extends State<ProjectProgressReportPage> {
       periodExecCount += qty;
     }
 
-    final double overallProgress = pItems.isEmpty
-        ? 0
-        : (totalContract > 0
-            ? (totalExecuted / totalContract).clamp(0.0, 1.0)
-            : 0.0);
+    // لا نجمع كميات البنود ذات الوحدات المختلفة. نعرض متوسط نسب البنود
+    // القابلة للقياس ونبقي نسبة كل بند مستقلة أدناه.
+    final double overallProgress = progress.progress;
 
     return AppCard(
       child: Column(
@@ -1230,8 +1220,10 @@ class _ProjectProgressReportPageState extends State<ProjectProgressReportPage> {
           AppSpacing.verticalSm,
           AppProgress(
             value: overallProgress,
-            label: 'نسبة الإنجاز الإجمالية',
-            progressColor: AppColors.success,
+            label: 'متوسط نسبة تنفيذ البنود القابلة للقياس',
+            progressColor: overallProgress >= 1
+                ? AppColors.success
+                : AppColors.primary,
           ),
           if (pItems.isNotEmpty) ...[
             const Divider(height: 18),
