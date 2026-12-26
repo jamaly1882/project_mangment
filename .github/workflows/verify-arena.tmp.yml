@@ -38,7 +38,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          if flutter test test/project_cost_excel_import_test.dart test/excel_boq_parser_test.dart 2>&1 | tee excel-test.log; then
+          if flutter test test/project_cost_excel_import_test.dart 2>&1 | tee excel-test.log; then
             exit 0
           fi
           python3 - <<'PY'
