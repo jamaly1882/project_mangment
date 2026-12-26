@@ -40,7 +40,6 @@
 
   <title>نظام ادارة مشاريع</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="preload" href="flutter_bootstrap.js" as="script">
 
   <style>
     html, body {
@@ -223,12 +222,14 @@
   -->
   <script>
     (function () {
+      window.__AZAL_CACHE_CLEANUP__ = Promise.resolve();
+      window.__AZAL_RELOAD__ = false;
       try {
         var hasSw = 'serviceWorker' in navigator;
         var hasCaches = 'caches' in window;
         if (!hasSw && !hasCaches) return;
 
-        var FLAG = 'azal-app-cache-reset';
+        var FLAG = 'azal-app-cache-reset-v2';
         if (sessionStorage.getItem(FLAG) === '1') return;
 
         var changed = false;
@@ -263,10 +264,11 @@
           );
         }
 
-        Promise.all(tasks)
+        window.__AZAL_CACHE_CLEANUP__ = Promise.all(tasks)
           .then(function () {
             if (!changed) return;
             sessionStorage.setItem(FLAG, '1');
+            window.__AZAL_RELOAD__ = true;
             location.reload();
           })
           .catch(function () {
@@ -278,6 +280,31 @@
     })();
   </script>
 
-  <script src="flutter_bootstrap.js" async></script>
+  <!--
+    حمّل ملف التهيئة برابط جديد في كل فتح صفحة. ملف التهيئة يضيف المعرّف
+    نفسه إلى main.dart.js وإلى كل جزء deferred، فيمنع الخلط بين نسختين.
+  -->
+  <script>
+    (function () {
+      var version = Date.now().toString(36) + '-' +
+        Math.random().toString(36).slice(2);
+      window.__AZAL_WEB_VERSION__ = version;
+
+      function loadBootstrap() {
+        // إذا وجد Service Worker أو كاش قديم، أعد تحميل الصفحة أولًا.
+        if (window.__AZAL_RELOAD__) return;
+
+        var bootstrap = document.createElement('script');
+        bootstrap.src = 'flutter_bootstrap.js?v=' + encodeURIComponent(version);
+        bootstrap.async = false;
+        document.body.appendChild(bootstrap);
+      }
+
+      // لا نحمّل main.dart.js قبل إزالة نسخة Service Worker القديمة.
+      Promise.resolve(window.__AZAL_CACHE_CLEANUP__)
+        .catch(function () {})
+        .then(loadBootstrap);
+    })();
+  </script>
 </body>
 </html>
