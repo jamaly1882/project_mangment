@@ -8,7 +8,7 @@ void main() {
     test('يتعرف على DeferredLoadException', () {
       expect(
         isDeferredLoadFailure(
-          DeferredLoadException(),
+          DeferredLoadException('loading failed'),
         ),
         isTrue,
       );
