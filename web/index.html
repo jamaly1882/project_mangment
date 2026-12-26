@@ -5,305 +5,144 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
-  <meta name="description" content="نظام ادارة مشاريع - منصة متكاملة لإدارة المشاريع والبنود والتنفيذ والحسابات">
-  <meta name="application-name" content="نظام ادارة مشاريع">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="نظام إدارة المشاريع والبنود والتنفيذ والحسابات">
+  <meta name="application-name" content="نظام إدارة المشاريع">
   <meta name="theme-color" content="#173F7A">
 
-  <!-- Open Graph / WhatsApp / Telegram Link Preview -->
   <meta property="og:type" content="website">
-  <meta property="og:title" content="نظام ادارة مشاريع">
-  <meta property="og:site_name" content="نظام ادارة مشاريع">
-  <meta property="og:description" content="منصة متكاملة لإدارة المشاريع والبنود والتنفيذ والحسابات">
+  <meta property="og:title" content="نظام إدارة المشاريع">
+  <meta property="og:description" content="إدارة المشاريع والبنود والتنفيذ والحسابات">
   <meta property="og:image" content="icons/Icon-512.png">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="نظام ادارة مشاريع">
-  <meta name="twitter:description" content="منصة متكاملة لإدارة المشاريع والبنود والتنفيذ والحسابات">
+  <meta name="twitter:title" content="نظام إدارة المشاريع">
   <meta name="twitter:image" content="icons/Icon-512.png">
 
-  <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="نظام ادارة مشاريع">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="نظام إدارة المشاريع">
   <link rel="apple-touch-icon" sizes="192x192" href="icons/Icon-192.png">
-
-  <!-- Favicon -->
-  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png"/>
-  <link rel="shortcut icon" type="image/png" href="favicon.png"/>
-
-  <!-- Keep the logo splash independent from the app fonts and prioritize its small image. -->
-  <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-  <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
-  <link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin>
-  <link rel="preload" href="assets/assets/icon/executive_unit_logo.png" as="image">
-
-  <title>نظام ادارة مشاريع</title>
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
+  <link rel="shortcut icon" type="image/png" href="favicon.png">
   <link rel="manifest" href="manifest.json">
+
+  <title>نظام إدارة المشاريع</title>
 
   <style>
     html, body {
       margin: 0;
-      padding: 0;
       width: 100%;
       height: 100%;
-      background-color: #F5F7FB;
+      background: #F5F7FB;
       font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
-      direction: rtl;
     }
 
+    /* شاشة تحميل خفيفة جدًا: لا صور ولا خطوط خارجية ولا إعادة تحميل. */
     #app-splash {
       position: fixed;
       inset: 0;
       z-index: 999999;
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
-      /* أزرق كحلي مستمد من هوية الوحدة التنفيذية، مع لمسة برتقالية خفيفة. */
-      background:
-        radial-gradient(circle at 86% 10%, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0) 42%),
-        radial-gradient(circle at 10% 94%, rgba(245, 130, 32, 0.22) 0%, rgba(245, 130, 32, 0) 46%),
-        linear-gradient(135deg, #0B2244 0%, #102B55 38%, #173F7A 72%, #1E5AA8 100%);
-      color: #FFFFFF;
-      text-align: center;
-      padding: 24px;
-      transition: opacity 0.2s ease-out, visibility 0.2s ease-out;
+      background: #F5F7FB;
+      color: #173F7A;
+      font-size: 16px;
     }
 
-    #app-splash.splash-hidden {
-      opacity: 0;
-      visibility: hidden;
-      pointer-events: none;
-    }
-
-    .splash-content {
+    .simple-splash {
       display: flex;
-      flex-direction: column;
       align-items: center;
-      max-width: 540px;
-      animation: splashRise 0.5s ease-out both;
+      gap: 12px;
+      padding: 20px;
     }
 
-    /* لوحة بيضاء تحمل شعار الوحدة التنفيذية. */
-    .splash-logo-plate {
-      background: #FFFFFF;
-      border-radius: 28px;
-      padding: 20px 26px;
-      box-shadow: 0 22px 54px rgba(4, 16, 36, 0.38), 0 0 0 1px rgba(255, 255, 255, 0.55);
-      margin-bottom: 26px;
+    .simple-spinner {
+      width: 22px;
+      height: 22px;
+      border: 3px solid rgba(23, 63, 122, 0.20);
+      border-top-color: #173F7A;
+      border-radius: 50%;
+      animation: simpleSpin 0.8s linear infinite;
     }
 
-    .splash-logo-plate img {
-      display: block;
-      width: 210px;
-      max-width: 60vw;
-      height: auto;
-    }
-
-    .splash-title {
-      font-size: 30px;
-      font-weight: 700;
-      line-height: 1.5;
-      margin: 0 0 8px 0;
-    }
-
-    .splash-subtitle {
-      font-size: 15px;
-      line-height: 1.8;
-      color: rgba(255, 255, 255, 0.84);
-      margin: 0 0 30px 0;
-    }
-
-    .splash-progress {
-      width: 200px;
-      height: 4px;
-      background: rgba(255, 255, 255, 0.22);
-      border-radius: 999px;
-      overflow: hidden;
-      position: relative;
-    }
-
-    .splash-progress-bar {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      width: 45%;
-      background: #FFFFFF;
-      border-radius: 999px;
-      animation: splashSlide 1.1s infinite ease-in-out;
-    }
-
-    @keyframes splashSlide {
-      0% { right: -45%; }
-      100% { right: 100%; }
-    }
-
-    @keyframes splashRise {
-      from { opacity: 0; transform: translateY(10px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    @media (max-width: 480px) {
-      .splash-logo-plate {
-        padding: 16px 20px;
-        border-radius: 24px;
-        margin-bottom: 22px;
-      }
-
-      .splash-logo-plate img {
-        width: 170px;
-      }
-
-      .splash-title {
-        font-size: 24px;
-      }
-
-      .splash-subtitle {
-        font-size: 13.5px;
-        margin-bottom: 26px;
-      }
+    @keyframes simpleSpin {
+      to { transform: rotate(360deg); }
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .splash-content {
-        animation: none;
-      }
-
-      .splash-progress-bar {
-        animation-duration: 2.4s;
-      }
+      .simple-spinner { animation: none; }
     }
   </style>
 </head>
 <body>
-  <div id="app-splash" role="status" aria-label="جاري تحميل نظام ادارة مشاريع">
-    <div class="splash-content">
-      <div class="splash-logo-plate">
-        <img
-          fetchpriority="high"
-          src="assets/assets/icon/executive_unit_logo.png"
-          alt="الوحدة التنفيذية لإنشاء وصيانة الطرق والأماكن العامة"
-          onerror="this.onerror=null;this.src='icons/Icon-192.png';"
-        >
-      </div>
-      <h1 class="splash-title">نظام ادارة مشاريع</h1>
-      <p class="splash-subtitle">منصة متكاملة لإدارة المشاريع والبنود والتنفيذ والحسابات</p>
-      <div class="splash-progress" aria-hidden="true">
-        <div class="splash-progress-bar"></div>
-      </div>
+  <div id="app-splash" role="status" aria-label="جارٍ تحميل نظام إدارة المشاريع">
+    <div class="simple-splash">
+      <span class="simple-spinner" aria-hidden="true"></span>
+      <span>جارٍ فتح نظام إدارة المشاريع...</span>
     </div>
   </div>
 
   <script>
     (function () {
       function hideSplash() {
-        var el = document.getElementById('app-splash');
-        if (!el || el.classList.contains('splash-hidden')) return;
-        el.classList.add('splash-hidden');
-        setTimeout(function () {
-          if (el && el.parentNode) {
-            el.parentNode.removeChild(el);
-          }
-        }, 170);
+        var splash = document.getElementById('app-splash');
+        if (splash) splash.remove();
       }
 
+      // أول إطار من Flutter هو إشارة جاهزية الدخول؛ لا مدة انتظار إضافية.
       window.addEventListener('flutter-first-frame', hideSplash, { once: true });
     })();
   </script>
-  <!--
-    حماية من عدم تطابق النسخة بعد أي نشر جديد:
-    تطبيق Flutter على الويب يحمّل أجزاء مؤجلة (deferred parts) مثل
-    main.dart.js_228.part.js. فإذا بقي main.dart.js القديم في كاش
-    المتصفح أو في Service Worker، يطلب أجزاء لم تعد موجودة بعد النشر
-    فتظهر: DeferredLoadException ... part main.dart.js_228.part.js not loaded.
-    لذلك نُلغي أي Service Worker قديم، ونمسح الكاش، ثم نعيد التحميل مرة
-    واحدة فقط لكل جلسة تبويب حتى تُحمَّل النسخة الجديدة كاملة.
-  -->
+
   <script>
     (function () {
-      window.__AZAL_CACHE_CLEANUP__ = Promise.resolve();
-      window.__AZAL_RELOAD__ = false;
+      // إزالة Service Worker والكاش القديم في الخلفية فقط. لا ننتظر تنظيفه
+      // ونحمّل التطبيق مباشرة حتى لا نعيد تحميل الصفحة أو نؤخر الدخول.
       try {
-        var hasSw = 'serviceWorker' in navigator;
-        var hasCaches = 'caches' in window;
-        if (!hasSw && !hasCaches) return;
-
-        var FLAG = 'azal-app-cache-reset-v2';
-        if (sessionStorage.getItem(FLAG) === '1') return;
-
-        var changed = false;
+        var flag = 'azal-app-cache-reset-v3';
+        if (sessionStorage.getItem(flag) === '1') return;
 
         var tasks = [];
-
-        if (hasSw) {
+        if ('serviceWorker' in navigator) {
           tasks.push(
-            navigator.serviceWorker.getRegistrations().then(function (regs) {
-              if (!regs || regs.length === 0) return;
-              changed = true;
-              return Promise.all(
-                regs.map(function (reg) {
-                  return reg.unregister();
-                })
-              );
+            navigator.serviceWorker.getRegistrations().then(function (registrations) {
+              return Promise.all((registrations || []).map(function (registration) {
+                return registration.unregister();
+              }));
             })
           );
         }
-
-        if (hasCaches) {
+        if ('caches' in window) {
           tasks.push(
             caches.keys().then(function (keys) {
-              if (!keys || keys.length === 0) return;
-              changed = true;
-              return Promise.all(
-                keys.map(function (key) {
-                  return caches.delete(key);
-                })
-              );
+              return Promise.all((keys || []).map(function (key) {
+                return caches.delete(key);
+              }));
             })
           );
         }
-
         window.__AZAL_CACHE_CLEANUP__ = Promise.all(tasks)
-          .then(function () {
-            if (!changed) return;
-            sessionStorage.setItem(FLAG, '1');
-            window.__AZAL_RELOAD__ = true;
-            location.reload();
-          })
-          .catch(function () {
-            /* فشل التنظيف لا يمنع تحميل التطبيق */
-          });
-      } catch (e) {
-        /* تجاهل أي خطأ في التنظيف */
+          .then(function () { sessionStorage.setItem(flag, '1'); })
+          .catch(function () { /* التنظيف الاختياري لا يمنع تحميل التطبيق */ });
+      } catch (error) {
+        window.__AZAL_CACHE_CLEANUP__ = Promise.resolve();
       }
     })();
   </script>
 
-  <!--
-    حمّل ملف التهيئة برابط جديد في كل فتح صفحة. ملف التهيئة يضيف المعرّف
-    نفسه إلى main.dart.js وإلى كل جزء deferred، فيمنع الخلط بين نسختين.
-  -->
   <script>
     (function () {
+      // معرّف النسخة يمنع خلط أجزاء Flutter القديمة دون إعادة تحميل.
       var version = Date.now().toString(36) + '-' +
         Math.random().toString(36).slice(2);
       window.__AZAL_WEB_VERSION__ = version;
 
-      function loadBootstrap() {
-        // إذا وجد Service Worker أو كاش قديم، أعد تحميل الصفحة أولًا.
-        if (window.__AZAL_RELOAD__) return;
-
-        var bootstrap = document.createElement('script');
-        bootstrap.src = 'flutter_bootstrap.js?v=' + encodeURIComponent(version);
-        bootstrap.async = false;
-        document.body.appendChild(bootstrap);
-      }
-
-      // لا نحمّل main.dart.js قبل إزالة نسخة Service Worker القديمة.
-      Promise.resolve(window.__AZAL_CACHE_CLEANUP__)
-        .catch(function () {})
-        .then(loadBootstrap);
+      var bootstrap = document.createElement('script');
+      bootstrap.src = 'flutter_bootstrap.js?v=' + encodeURIComponent(version);
+      bootstrap.async = false;
+      document.body.appendChild(bootstrap);
     })();
   </script>
 </body>

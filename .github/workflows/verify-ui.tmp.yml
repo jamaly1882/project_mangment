@@ -1,0 +1,44 @@
+name: Verify simplified login UI
+
+on:
+  push:
+    branches:
+      - arena/bd459937-project-mangment
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze changed Dart files
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings \
+            lib/main.dart \
+            lib/features/auth/login_page.dart \
+            lib/core/widgets/app_widgets.dart \
+            test/app_text_field_test.dart
+
+      - name: Run UI widget tests
+        run: |
+          flutter test test/app_text_field_test.dart
+          flutter test test/app_widgets_responsive_test.dart
+
+      - name: Build Flutter Web
+        run: flutter build web --release --pwa-strategy=none
