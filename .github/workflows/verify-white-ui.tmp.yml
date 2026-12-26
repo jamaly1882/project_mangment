@@ -1,0 +1,40 @@
+name: Verify white login UI
+
+on:
+  push:
+    branches:
+      - arena/bd459937-project-mangment
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze authentication screens
+        run: |
+          flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings \
+            lib/features/auth/login_page.dart \
+            lib/features/auth/splash_page.dart
+
+      - name: Run UI widget tests
+        run: |
+          flutter test test/app_text_field_test.dart
+          flutter test test/app_widgets_responsive_test.dart
+
+      - name: Build Flutter Web
+        run: flutter build web --release --pwa-strategy=none
