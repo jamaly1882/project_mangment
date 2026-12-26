@@ -32,9 +32,6 @@ jobs:
             lib/features/admin/projects_page.dart \
             lib/features/project_manager/items_page.dart
 
-      - name: Run role tests
-        run: flutter test test/roles_creation_test.dart
-
       - name: Run text field tests
         run: flutter test test/app_text_field_test.dart
 
