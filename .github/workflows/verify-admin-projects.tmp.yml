@@ -32,11 +32,14 @@ jobs:
             lib/features/admin/projects_page.dart \
             lib/features/project_manager/items_page.dart
 
-      - name: Run related tests
-        run: |
-          flutter test test/admin_reports_hub_test.dart
-          flutter test test/roles_creation_test.dart
-          flutter test test/app_text_field_test.dart
+      - name: Run admin report tests
+        run: flutter test test/admin_reports_hub_test.dart
+
+      - name: Run role tests
+        run: flutter test test/roles_creation_test.dart
+
+      - name: Run text field tests
+        run: flutter test test/app_text_field_test.dart
 
       - name: Build Flutter Web
         run: flutter build web --release --pwa-strategy=none
