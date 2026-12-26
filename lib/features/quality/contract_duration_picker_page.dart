@@ -122,6 +122,9 @@ class _ContractDurationPickerPageState
       title: 'إضافة المدة الزمنية',
       showBackButton: true,
       child: AppPage(
+        // القائمة تستخدم Expanded وListView داخل Column؛ تحتاج ارتفاعًا
+        // مقيدًا بدل SingleChildScrollView حتى تظهر البنود دون خطأ تخطيط.
+        scrollable: false,
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: FirebaseFirestore.instance

@@ -20,7 +20,8 @@ class ItemsPage extends StatelessWidget {
   final String projectName;
 
   /// عرض فقط: بلا إضافة بنود، بلا إدخال كميات، وبطاقة إحصاءات للبند.
-  /// يُستخدم لمهندس المشروع؛ فالإدخال صلاحية مدير التكلفة والإنتاج والمشرف.
+  /// يُستخدم لمدير إدارة المشاريع في «عرض المشاريع» ويبقى للقراءة فقط؛
+  /// إدخال المدة والتكاليف اختصاص مدير التكلفة والإنتاج.
   final bool readOnly;
 
   /// وضع مدير التكلفة والإنتاج: يختار البند من البنود المستوردة (فتظهر
@@ -124,7 +125,7 @@ class ItemsPage extends StatelessWidget {
                 projectId: projectId,
                 itemId: itemId,
                 projectName: projectName,
-                openCostsAfterSave: true,
+                openDetailsAfterSave: true,
               )
             : readOnly
                 ? ItemOverviewPage(
@@ -564,6 +565,9 @@ class ItemsPage extends StatelessWidget {
               ),
             ),
       child: AppPage(
+        // عند وجود بنود يعود StreamBuilder بعمود يحتوي Expanded وListView.
+        // يجب تقييد الارتفاع حتى لا يقع خطأ RenderFlex داخل تمرير الصفحة.
+        scrollable: false,
         padding: const EdgeInsets.fromLTRB(
           16,
           16,
@@ -897,6 +901,8 @@ class _ContractDurationItemsViewState
         label: const Text('إضافة المدة الزمنية'),
       ),
       child: AppPage(
+        // قائمة المدة تستخدم Expanded وListView؛ تحتاج ارتفاعًا مقيدًا.
+        scrollable: false,
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: FirebaseFirestore.instance
