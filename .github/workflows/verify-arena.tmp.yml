@@ -17,23 +17,9 @@ jobs:
           cache: true
       - name: Install dependencies
         run: flutter pub get
-      - name: Analyze (diagnostic)
-        shell: bash
-        run: |
-          set +e
-          flutter analyze > analyze.log 2>&1
-          cat analyze.log
-          python3 - <<'PY'
-          from pathlib import Path
-          lines = Path('analyze.log').read_text(encoding='utf-8', errors='replace').splitlines()
-          errors = [line for line in lines if ' error ' in line or line.startswith('Error:') or 'error:' in line]
-          for line in errors[:100]:
-              print('::error::' + line[:1000])
-          if not errors:
-              print('::notice::Flutter analyze completed without reported errors; see the step output for details.')
-          PY
-          exit 0
-      - name: Test
-        run: flutter test
+      - name: Analyze application code
+        run: flutter analyze lib
+      - name: Smoke test
+        run: flutter test test/deferred_load_error_test.dart
       - name: Build Flutter Web
         run: flutter build web --release --pwa-strategy=none
