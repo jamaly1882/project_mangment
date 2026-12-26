@@ -35,6 +35,18 @@ jobs:
           PY
           exit 1
       - name: Excel import tests
-        run: flutter test test/project_cost_excel_import_test.dart test/excel_boq_parser_test.dart
+        shell: bash
+        run: |
+          set -o pipefail
+          if flutter test test/project_cost_excel_import_test.dart test/excel_boq_parser_test.dart 2>&1 | tee excel-test.log; then
+            exit 0
+          fi
+          python3 - <<'PY'
+          import urllib.parse
+          lines = [line.rstrip() for line in open('excel-test.log', encoding='utf-8', errors='replace')]
+          for line in lines[-100:]:
+              print('::error::' + urllib.parse.quote(line[:700], safe=''))
+          PY
+          exit 1
       - name: Build Flutter Web
         run: flutter build web --release --pwa-strategy=none
