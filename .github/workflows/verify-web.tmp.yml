@@ -89,6 +89,61 @@ jobs:
           if any('DeferredLoadException' in line or 'Success callback invoked' in line or 'not loaded' in line for line in relevant):
               raise SystemExit('Browser reported a deferred loading failure')
           PY
+      - name: Load part 19 with the versioned deferred loader
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f build/web/main.dart.js_19.part.js
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          part = Path('build/web/main.dart.js_19.part.js').read_text()
+          hashes = re.findall(r'[A-Za-z0-9+/]{27}=', part)
+          if not hashes:
+              raise SystemExit('No deferred initializer hash found in part 19')
+          expected = hashes[0]
+          html = f'''<!doctype html>
+          <html><head><base href="/"></head><body>
+          <script>window.__AZAL_WEB_VERSION__ = "part19-smoke";</script>
+          <script src="flutter_bootstrap.js"></script>
+          <script>
+            setTimeout(function () {{
+              window.dartDeferredLibraryLoader(
+                "main.dart.js_19.part.js?dart2jsRetry=3",
+                function () {{
+                  var initializers = self["$__dart_deferred_initializers__"];
+                  var loaded = initializers && initializers["{expected}"];
+                  document.body.setAttribute("data-part19", loaded ? "registered" : "missing");
+                }},
+                function (error) {{
+                  document.body.setAttribute("data-part19", "error");
+                  console.error(error);
+                }}
+              );
+            }}, 3000);
+          </script>
+          </body></html>'''
+          Path('build/web/part19-smoke.html').write_text(html)
+          print('Expected part 19 initializer:', expected)
+          PY
+          python3 -m http.server 8766 --directory build/web >/tmp/azal-part19-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          sleep 2
+          chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          set +e
+          "$chrome" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage \
+            --enable-logging=stderr --virtual-time-budget=20000 --dump-dom \
+            http://127.0.0.1:8766/part19-smoke.html \
+            >/tmp/azal-part19-dom.html 2>/tmp/azal-part19-chrome.log
+          status=$?
+          set -e
+          cat /tmp/azal-part19-http.log
+          grep -o 'data-part19="[^"]*"' /tmp/azal-part19-dom.html || true
+          grep -E 'DeferredLoadException|Success callback invoked|not loaded|part19-smoke' /tmp/azal-part19-chrome.log || true
+          grep -q 'data-part19="registered"' /tmp/azal-part19-dom.html
+          grep -q 'main.dart.js_19.part.js?dart2jsRetry=3&v=part19-smoke' /tmp/azal-part19-http.log
+          echo "Part 19 browser check passed (Chrome status: $status)"
       - name: Upload web build for inspection
         uses: actions/upload-artifact@v4
         with:
