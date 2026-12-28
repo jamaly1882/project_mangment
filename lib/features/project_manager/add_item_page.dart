@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import '../../core/constants/previous_prices.dart';
 import '../../core/services/governorate_scope.dart';
 import '../../core/services/project_cost_sync.dart';
-import '../../core/services/unit_analysis_seed.dart';
 import '../../core/services/project_team.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
@@ -68,10 +67,6 @@ class _AddItemPageState extends State<AddItemPage> {
   String _selectedPreviousPriceYear = '';
 
   bool _saving = false;
-
-  /// تعبئة أسعار التحليل (133 سطرًا) في البند الجديد فور إنشائه،
-  /// فتظهر للمشرف في تكليفه بلا انتظار استيراد يدوي.
-  bool _seedAnalysisPrices = false;
 
   static const List<String> _units = [
     'م3',
@@ -193,7 +188,6 @@ class _AddItemPageState extends State<AddItemPage> {
         _projectPlannedCosts = planned;
         _projectPlannedTotal = plannedTotal;
         _projectLoaded = true;
-        _seedAnalysisPrices = GovernorateNames.isSanaa(governorateName);
       });
     } catch (e) {
       debugPrint('خطأ في جلب بيانات المشروع: $e');
@@ -202,7 +196,6 @@ class _AddItemPageState extends State<AddItemPage> {
         _projectLoaded = true;
         _projectGovernorateId = null;
         _projectGovernorateName = '';
-        _seedAnalysisPrices = false;
       });
     }
   }
@@ -920,11 +913,9 @@ class _AddItemPageState extends State<AddItemPage> {
         // يبدأ التنفيذ من صفر.
         'executedQuantity': 0.0,
 
-        // أسعار التحليل تُحفظ مع البند نفسه: بلا كميات (تكلفة صفر)
-        // حتى يدخل المشرف كمياته، فلا حاجة لكتابة إضافية بعد الإنشاء.
-        if (_seedAnalysisPrices) ...UnitAnalysisSeed.saveData(
-          contractQuantity: quantity,
-        ),
+        // تكاليف البند لا تُزرع تلقائيًا: تُستورد من ملف Excel واحد
+        // يحتوي كل الأقسام عبر «استيراد الكلفة» في مدير التكلفة
+        // والإنتاج، أو تُدخل يدويًا من تفاصيل البند.
 
         'detailsAdded': false,
         'status': 'active',
@@ -936,7 +927,7 @@ class _AddItemPageState extends State<AddItemPage> {
 
       await itemRef.set(itemData);
 
-      // مجاميع المشروع تُحدّث بعد حفظ أسطر التحليل (وهي صفرية بلا كميات).
+      // مجاميع المشروع تُحدّث بعد إنشاء البند (تكاليفه صفرية قبل الاستيراد).
       try {
         await ProjectCostSync.applyTotals(widget.projectId);
       } catch (e) {
@@ -1221,34 +1212,15 @@ class _AddItemPageState extends State<AddItemPage> {
 
               AppCard(
                 color: AppColors.background,
-                child: !_projectLoaded
-                    ? const Text('جاري التحقق من نطاق المشروع...')
-                    : _isSanaaProject
-                            ? SwitchListTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: const Text(
-                                  'تعبئة أسعار التحليل في البند الجديد',
-                                ),
-                                subtitle: Text(
-                                  '${UnitAnalysisSeed.lineCount} سطرًا بأسعارها وبلا كميات '
-                                  '(${UnitAnalysisSeed.summary}). '
-                                  'تظهر للمشرف في تكليف البند ويُدخل الكميات فقط.',
-                                  style: AppTextStyles.bodySecondary,
-                                ),
-                                value: _seedAnalysisPrices,
-                                onChanged: (value) => setState(
-                                  () => _seedAnalysisPrices = value,
-                                ),
-                              )
-                            : const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 8),
-                                child: Text(
-                                  'لن تُستخدم أسعار التحليل المرجعية الخاصة بصنعاء '
-                                  'في هذا المشروع. أضف أسطر التكاليف وأسعارها الخاصة '
-                                  'بمحافظتك من تفاصيل البند.',
-                                  style: AppTextStyles.bodySecondary,
-                                ),
-                              ),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    'تكاليف البنود تُستورد من ملف Excel واحد يحتوي كل الأقسام '
+                    'عبر «استيراد الكلفة» في مدير التكلفة والإنتاج، أو تُدخل '
+                    'يدويًا من تفاصيل البند — لا تُزرع أسعار التحليل تلقائيًا.',
+                    style: AppTextStyles.bodySecondary,
+                  ),
+                ),
               ),
 
               AppSpacing.verticalLg,
