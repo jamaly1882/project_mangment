@@ -421,10 +421,16 @@ class _ProjectCostExcelImportPageState
         : widget.projectName;
     final BoqParseResult? parseResult = _parseResult;
     final bool breakdownMode = _breakdownMode;
+    final bool hasPreview = parseResult != null && !_loadingMatches;
+    final bool showSaveBar =
+        hasPreview && (breakdownMode || _matches.isNotEmpty);
 
     return AppScaffold(
       title: 'استيراد كلفة المشروع من Excel',
       showBackButton: true,
+      // الشريط السفلي الثابت: زر الاستيراد ظاهر دائمًا مهما طالت
+      // المعاينة — لا حاجة للنزول داخل القائمة للضغط عليه.
+      bottomBar: showSaveBar ? _buildStickySaveBar(breakdownMode) : null,
       child: AppPage(
         scrollable: false,
         child: Column(
@@ -481,54 +487,122 @@ class _ProjectCostExcelImportPageState
                 icon: Icons.table_view_outlined,
                 message: 'اختر ملف Excel لعرض المعاينة. لن يتم أي حفظ قبل تأكيدك.',
               )
-            else if (breakdownMode)
+            else
+              // المعاينة كاملة داخل قائمة تمرير واحدة: بطاقات الملخص
+              // والمجاميع ثم بطاقات البنود، وشريط الاستيراد السفلي
+              // يبقى ثابتًا فوقها.
               Expanded(
-                child: _buildBreakdownPreview(),
-              )
-            else if (_matches.isEmpty)
-              const AppEmpty(
-                icon: Icons.search_off_outlined,
-                message: 'لا توجد صفوف بنود مقروءة في الملف.',
-              )
-            else ...<Widget>[
-              AppCard(
-                color: AppColors.info.withValues(alpha: 0.06),
-                child: Text(
-                  'صفوف الملف: ${_matches.length}  |  '
-                  'بنود المشروع: $_projectItemsCount  |  '
-                  'جاهزة للحفظ: $_matchedCount  |  '
-                  'غير المطابقة: $_unmatchedCount',
-                  style: AppTextStyles.body,
-                ),
+                child: _buildPreviewList(breakdownMode),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ============================================================
+  // قائمة المعاينة + الشريط السفلي الثابت
+  // ============================================================
+
+  /// قائمة المعاينة الواحدة: بطاقات الملخص أولًا (تُمرَّر مع البقية)
+  /// ثم بطاقة كل بند، أو رسالة فارغة إن لم تُقرأ أي بنود.
+  Widget _buildPreviewList(bool breakdownMode) {
+    final int matchCount =
+        breakdownMode ? _breakdownMatches.length : _matches.length;
+
+    // الوضع القديم بلا صفوف: رسالة فارغة فقط كما كان سابقًا.
+    if (!breakdownMode && matchCount == 0) {
+      return ListView(
+        children: const <Widget>[
+          AppEmpty(
+            icon: Icons.search_off_outlined,
+            message: 'لا توجد صفوف بنود مقروءة في الملف.',
+          ),
+        ],
+      );
+    }
+
+    final List<Widget> leading = breakdownMode
+        ? <Widget>[
+            _buildBreakdownStatsCard(),
+            _buildBreakdownTotalsCard(),
+          ]
+        : <Widget>[_buildLegacyStatsCard()];
+    final bool hasMatches = matchCount > 0;
+    final int itemCount = leading.length + (hasMatches ? matchCount : 1);
+
+    return ListView.separated(
+      itemCount: itemCount,
+      separatorBuilder: (_, __) => AppSpacing.verticalSm,
+      itemBuilder: (context, index) {
+        if (index < leading.length) {
+          return leading[index];
+        }
+        if (!hasMatches) {
+          return AppEmpty(
+            icon: Icons.search_off_outlined,
+            message: breakdownMode
+                ? 'لا توجد بنود تكلفة مقروءة في الملف.'
+                : 'لا توجد صفوف بنود مقروءة في الملف.',
+          );
+        }
+        final int matchIndex = index - leading.length;
+        return breakdownMode
+            ? _buildBreakdownMatchCard(_breakdownMatches[matchIndex])
+            : _buildMatchCard(_matches[matchIndex]);
+      },
+    );
+  }
+
+  /// شريط الاستيراد الثابت أسفل الصفحة: ملخص الجاهزية وزر الاستيراد
+  /// والتنبيه، ظاهرة دائمًا دون الحاجة للنزول داخل قائمة المعاينة.
+  Widget _buildStickySaveBar(bool breakdownMode) {
+    final String label = breakdownMode
+        ? (_matchedCount == 0
+            ? 'لا توجد بنود جاهزة للحفظ'
+            : 'استيراد كلفة $_matchedCount بندًا')
+        : (_matchedCount == 0
+            ? 'لا توجد صفوف جاهزة للحفظ'
+            : 'حفظ تكاليف $_matchedCount بندًا');
+
+    return Material(
+      color: AppColors.surface,
+      elevation: 10,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(
+                'جاهزة للحفظ: $_matchedCount  |  غير المطابقة: $_unmatchedCount',
+                style: AppTextStyles.small,
+                textAlign: TextAlign.center,
               ),
               AppSpacing.verticalSm,
-              Expanded(
-                child: ListView.separated(
-                  itemCount: _matches.length,
-                  separatorBuilder: (_, __) => AppSpacing.verticalSm,
-                  itemBuilder: (context, index) =>
-                      _buildMatchCard(_matches[index]),
-                ),
-              ),
-              AppSpacing.verticalMd,
               AppButton(
-                label: _matchedCount == 0
-                    ? 'لا توجد صفوف جاهزة للحفظ'
-                    : 'حفظ تكاليف $_matchedCount بندًا',
+                label: label,
                 icon: Icons.save_outlined,
                 expanded: true,
                 loading: _saving,
-                onPressed: _matchedCount == 0 || _busy ? null : _save,
+                onPressed: _matchedCount == 0 || _busy
+                    ? null
+                    : (breakdownMode ? _saveBreakdown : _save),
               ),
               AppSpacing.verticalSm,
               Text(
-                'الحفظ يطبّق على البنود المطابقة في هذا المشروع فقط، '
-                'ولا ينشئ أو يحذف بنودًا ولا يغيّر الكميات أو قيمة العقد.',
+                breakdownMode
+                    ? 'الحفظ يستبدل أقسام الملف في البنود المطابقة فقط، '
+                        'ولا ينشئ أو يحذف بنودًا ولا يغيّر الكميات أو قيمة العقد.'
+                    : 'الحفظ يطبّق على البنود المطابقة في هذا المشروع فقط، '
+                        'ولا ينشئ أو يحذف بنودًا ولا يغيّر الكميات أو قيمة العقد.',
                 style: AppTextStyles.small,
                 textAlign: TextAlign.center,
               ),
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -538,114 +612,97 @@ class _ProjectCostExcelImportPageState
   // معاينة الكلفة التفصيلية
   // ============================================================
 
-  Widget _buildBreakdownPreview() {
+  /// بطاقة ملخص قراءة الملف (أعداد البنود والأسطر والمطابقة + تحذيرات
+  /// المحلل) — تظهر أول عنصر داخل قائمة المعاينة.
+  Widget _buildBreakdownStatsCard() {
     final CostBreakdownParseResult breakdown = _breakdown!;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        // ملخص الأقسام.
-        AppCard(
-          color: AppColors.info.withValues(alpha: 0.06),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                'بنود الملف: ${breakdown.groups.length}  |  '
-                'أسطر التكلفة: ${breakdown.lineCount}  |  '
-                'بنود المشروع: $_projectItemsCount  |  '
-                'جاهزة للحفظ: $_matchedCount  |  '
-                'غير المطابقة: $_unmatchedCount',
-                style: AppTextStyles.body,
+    return AppCard(
+      color: AppColors.info.withValues(alpha: 0.06),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            'بنود الملف: ${breakdown.groups.length}  |  '
+            'أسطر التكلفة: ${breakdown.lineCount}  |  '
+            'بنود المشروع: $_projectItemsCount  |  '
+            'جاهزة للحفظ: $_matchedCount  |  '
+            'غير المطابقة: $_unmatchedCount',
+            style: AppTextStyles.body,
+          ),
+          if (breakdown.warnings.isNotEmpty) ...<Widget>[
+            AppSpacing.verticalXs,
+            Text(
+              breakdown.warnings.join('\n'),
+              style: AppTextStyles.small.copyWith(
+                color: AppColors.warning,
               ),
-              if (breakdown.warnings.isNotEmpty) ...<Widget>[
-                AppSpacing.verticalXs,
-                Text(
-                  breakdown.warnings.join('\n'),
-                  style: AppTextStyles.small.copyWith(
-                    color: AppColors.warning,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// بطاقة مجاميع الأقسام الستة المستوردة — ثاني عنصر في قائمة المعاينة.
+  Widget _buildBreakdownTotalsCard() {
+    final CostBreakdownParseResult breakdown = _breakdown!;
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text('مجاميع الأقسام المستوردة', style: AppTextStyles.sectionTitle),
+          AppSpacing.verticalSm,
+          for (final CostLineSchema schema in CostLineSchema.ordered)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    breakdown.foundCategories.contains(schema.kind)
+                        ? Icons.check_circle
+                        : Icons.remove_circle_outline,
+                    size: 18,
+                    color: breakdown.foundCategories.contains(schema.kind)
+                        ? AppColors.success
+                        : AppColors.textLight,
                   ),
-                ),
-              ],
-            ],
-          ),
-        ),
-        AppSpacing.verticalSm,
-        // مجاميع الأقسام الستة.
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text('مجاميع الأقسام المستوردة', style: AppTextStyles.sectionTitle),
-              AppSpacing.verticalSm,
-              for (final CostLineSchema schema in CostLineSchema.ordered)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Row(
-                    children: <Widget>[
-                      Icon(
-                        breakdown.foundCategories.contains(schema.kind)
-                            ? Icons.check_circle
-                            : Icons.remove_circle_outline,
-                        size: 18,
-                        color: breakdown.foundCategories.contains(schema.kind)
-                            ? AppColors.success
-                            : AppColors.textLight,
-                      ),
-                      AppSpacing.horizontalSm,
-                      Expanded(
-                        child: Text(
-                          schema.title,
-                          style: AppTextStyles.bodySecondary,
-                        ),
-                      ),
-                      Text(
-                        ProjectCosts.formatMoney(
-                          _breakdownTotals[schema.kind] ?? 0,
-                        ),
-                        style: AppTextStyles.body.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: schema.categoryColor,
-                        ),
-                      ),
-                    ],
+                  AppSpacing.horizontalSm,
+                  Expanded(
+                    child: Text(
+                      schema.title,
+                      style: AppTextStyles.bodySecondary,
+                    ),
                   ),
-                ),
-            ],
-          ),
-        ),
-        AppSpacing.verticalSm,
-        Expanded(
-          child: _breakdownMatches.isEmpty
-              ? const AppEmpty(
-                  icon: Icons.search_off_outlined,
-                  message: 'لا توجد بنود تكلفة مقروءة في الملف.',
-                )
-              : ListView.separated(
-                  itemCount: _breakdownMatches.length,
-                  separatorBuilder: (_, __) => AppSpacing.verticalSm,
-                  itemBuilder: (context, index) =>
-                      _buildBreakdownMatchCard(_breakdownMatches[index]),
-                ),
-        ),
-        AppSpacing.verticalMd,
-        AppButton(
-          label: _matchedCount == 0
-              ? 'لا توجد بنود جاهزة للحفظ'
-              : 'استيراد كلفة $_matchedCount بندًا',
-          icon: Icons.save_outlined,
-          expanded: true,
-          loading: _saving,
-          onPressed: _matchedCount == 0 || _busy ? null : _saveBreakdown,
-        ),
-        AppSpacing.verticalSm,
-        Text(
-          'الحفظ يستبدل أقسام الملف في البنود المطابقة فقط، ولا ينشئ أو '
-          'يحذف بنودًا ولا يغيّر الكميات أو قيمة العقد.',
-          style: AppTextStyles.small,
-          textAlign: TextAlign.center,
-        ),
-      ],
+                  Text(
+                    ProjectCosts.formatMoney(
+                      _breakdownTotals[schema.kind] ?? 0,
+                    ),
+                    style: AppTextStyles.body.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: schema.categoryColor,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// بطاقة ملخص الوضع القديم (قالب أسعار جدول الكميات).
+  Widget _buildLegacyStatsCard() {
+    return AppCard(
+      color: AppColors.info.withValues(alpha: 0.06),
+      child: Text(
+        'صفوف الملف: ${_matches.length}  |  '
+        'بنود المشروع: $_projectItemsCount  |  '
+        'جاهزة للحفظ: $_matchedCount  |  '
+        'غير المطابقة: $_unmatchedCount',
+        style: AppTextStyles.body,
+      ),
     );
   }
 

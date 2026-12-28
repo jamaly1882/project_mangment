@@ -205,6 +205,12 @@ class AppScaffold extends StatelessWidget {
   final List<Widget>? actions;
   final Widget? floatingActionButton;
 
+  /// شريط ثابت أسفل الصفحة (مثل شريط زر الحفظ/الاستيراد).
+  ///
+  /// يمرّر إلى Scaffold.bottomNavigationBar فيبقى ظاهرًا مهما تمرّر
+  /// المحتوى، ويحترم المسافة السفلية الآمنة على الجوال.
+  final Widget? bottomBar;
+
   /// إذا كانت true يظهر زر الرجوع.
   ///
   /// وإذا كانت false فسيظهر زر الرجوع تلقائيًا
@@ -224,6 +230,7 @@ class AppScaffold extends StatelessWidget {
     this.drawer,
     this.actions,
     this.floatingActionButton,
+    this.bottomBar,
     this.showBackButton = false,
     this.onBack,
     this.backgroundColor,
@@ -282,6 +289,8 @@ class AppScaffold extends StatelessWidget {
         body: SafeArea(
           child: child,
         ),
+
+        bottomNavigationBar: bottomBar,
 
         floatingActionButton:
             floatingActionButton,
