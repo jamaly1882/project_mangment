@@ -7,6 +7,7 @@ import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/admin_daily_summary.dart';
 import '../../core/utils/costs.dart';
 import '../../core/utils/project_execution_progress.dart';
+import '../../core/utils/stream_combine.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../../core/widgets/supervisor_cost_report_card.dart';
 import '../assignment/daily_report_output_page.dart';
@@ -345,7 +346,7 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
   _ReportRange _range = _ReportRange.today;
   String _projectFilter = 'all';
   late final Future<ProjectAccess> _accessFuture;
-  late Future<_SpentSnapshot> _future;
+  late Stream<_SpentSnapshot> _stream;
   late final Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
       _itemsStream;
   late final Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
@@ -358,12 +359,12 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
     _accessFuture = ProjectAccess.resolve(userProjectIds: widget.projectIds);
     _itemsStream = _scopedStream('items');
     _changesStream = _scopedStream('item_cost_changes');
-    _future = _load();
+    _stream = _watch();
   }
 
   void _reload() {
     setState(() {
-      _future = _load();
+      _stream = _watch();
     });
   }
 
@@ -411,33 +412,40 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
     });
   }
 
-  Future<_SpentSnapshot> _load() async {
-    final access = await _accessFuture;
-    final projectIds = _authorizedProjectIds(access);
-    final projectDocs = await access
-        .projectsStream(_firestore.collection('projects'))
-        .first;
-    final results = await Future.wait<
-        List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
-      <Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>>>[
-        access.recordsOnce(_firestore.collection('items')),
-        access.recordsOnce(_firestore.collection('project_overhead_costs')),
-        access.recordsOnce(_firestore.collection('vouchers')),
-        access.recordsOnce(_firestore.collection('diesel_consumption_logs')),
-        access.recordsOnce(_firestore.collection('maintenance_logs')),
-      ],
-    );
-
-    return _SpentSnapshot(
-      projects: projectIds == null
-          ? projectDocs
-          : projectDocs.where((doc) => projectIds.contains(doc.id)).toList(),
-      items: _withinProjectScope(results[0], projectIds),
-      overheads: _withinProjectScope(results[1], projectIds),
-      vouchers: _withinProjectScope(results[2], projectIds),
-      dieselLogs: _withinProjectScope(results[3], projectIds),
-      maintenanceLogs: _withinProjectScope(results[4], projectIds),
-    );
+  /// بثّ مباشر لنفس لقطة الصرف: المشاريع والبنود والمصروفات
+  /// الخمس بأحدث قيمة من كل مجموعة، فأي صرف يُسجَّل في أي
+  /// متصفح يظهر في التقرير فورًا دون تحديث.
+  Stream<_SpentSnapshot> _watch() {
+    return Stream<ProjectAccess>.fromFuture(_accessFuture).asyncExpand((access) {
+      try {
+        final projectIds = _authorizedProjectIds(access);
+        return combineLatestAll<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+          <Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>>[
+            access.projectsStream(_firestore.collection('projects')),
+            access.recordsStream(_firestore.collection('items')),
+            access.recordsStream(_firestore.collection('project_overhead_costs')),
+            access.recordsStream(_firestore.collection('vouchers')),
+            access.recordsStream(_firestore.collection('diesel_consumption_logs')),
+            access.recordsStream(_firestore.collection('maintenance_logs')),
+          ],
+        ).map(
+          (results) => _SpentSnapshot(
+            projects: projectIds == null
+                ? results[0]
+                : results[0]
+                    .where((doc) => projectIds.contains(doc.id))
+                    .toList(),
+            items: _withinProjectScope(results[1], projectIds),
+            overheads: _withinProjectScope(results[2], projectIds),
+            vouchers: _withinProjectScope(results[3], projectIds),
+            dieselLogs: _withinProjectScope(results[4], projectIds),
+            maintenanceLogs: _withinProjectScope(results[5], projectIds),
+          ),
+        );
+      } catch (error, stackTrace) {
+        return Stream<_SpentSnapshot>.error(error, stackTrace);
+      }
+    });
   }
 
   String _text(dynamic v, {String fallback = ''}) {
@@ -472,8 +480,8 @@ class _ProjectSpentReportPageState extends State<ProjectSpentReportPage> {
               if (!changesSnapshot.hasData) {
                 return const AppLoading(message: 'جاري تحميل حركة التكاليف...');
               }
-              return FutureBuilder<_SpentSnapshot>(
-        future: _future,
+              return StreamBuilder<_SpentSnapshot>(
+        stream: _stream,
         builder: (context, snap) {
           if (snap.hasError) {
             return AppError(
@@ -951,61 +959,73 @@ class _ProjectProgressReportPageState extends State<ProjectProgressReportPage> {
   _ReportRange _range = _ReportRange.today;
   String _projectFilter = 'all';
   late final Future<ProjectAccess> _accessFuture;
-  late Future<_ProgressSnapshot> _future;
+  late Stream<_ProgressSnapshot> _stream;
 
   @override
   void initState() {
     super.initState();
     if (widget.initialAllPeriods) _range = _ReportRange.all;
     _accessFuture = ProjectAccess.resolve(userProjectIds: widget.projectIds);
-    _future = _load();
+    _stream = _watch();
   }
 
   void _reload() {
     setState(() {
-      _future = _load();
+      _stream = _watch();
     });
   }
 
-  Future<_ProgressSnapshot> _load() async {
-    final access = await _accessFuture;
-    if (!access.isResolved || !access.scope.isValid) {
-      throw StateError('تعذر التحقق من نطاق المحافظة والتعيين.');
-    }
-    final requested = widget.projectIds
-        .map((id) => id.trim())
-        .where((id) => id.isNotEmpty)
-        .toSet();
-    if (!access.unrestricted && !access.projectIds.containsAll(requested)) {
-      throw StateError('أحد المشاريع خارج نطاق المحافظة أو الإسناد.');
-    }
-    final Set<String>? allowed = requested.isNotEmpty
-        ? requested
-        : (access.unrestricted ? null : access.projectIds);
-    final projects = await access
-        .projectsStream(_firestore.collection('projects'))
-        .first;
-    final results = await Future.wait<
-        List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
-      <Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>>>[
-        access.recordsOnce(_firestore.collection('items')),
-        access.recordsOnce(_firestore.collection('item_executions')),
-      ],
-    );
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> scopedRecords(int i) =>
-        allowed == null
-            ? results[i]
-            : results[i]
-                .where((doc) =>
-                    allowed.contains((doc.data()['projectId'] ?? '').toString()))
-                .toList(growable: false);
-    return _ProgressSnapshot(
-      projects: allowed == null
-          ? projects
-          : projects.where((doc) => allowed.contains(doc.id)).toList(),
-      items: scopedRecords(0),
-      executions: scopedRecords(1),
-    );
+  /// بثّ مباشر لنفس لقطة الإنجاز: المشاريع والبنود والتنفيذات
+  /// بأحدث قيمة من كل مجموعة، فأي تنفيذ يُسجَّل يظهر فورًا.
+  Stream<_ProgressSnapshot> _watch() {
+    return Stream<ProjectAccess>.fromFuture(_accessFuture).asyncExpand((access) {
+      try {
+        if (!access.isResolved || !access.scope.isValid) {
+          throw StateError('تعذر التحقق من نطاق المحافظة والتعيين.');
+        }
+        final requested = widget.projectIds
+            .map((id) => id.trim())
+            .where((id) => id.isNotEmpty)
+            .toSet();
+        if (!access.unrestricted &&
+            !access.projectIds.containsAll(requested)) {
+          throw StateError('أحد المشاريع خارج نطاق المحافظة أو الإسناد.');
+        }
+        final Set<String>? allowed = requested.isNotEmpty
+            ? requested
+            : (access.unrestricted ? null : access.projectIds);
+
+        List<QueryDocumentSnapshot<Map<String, dynamic>>> scopedRecords(
+          List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+        ) =>
+            allowed == null
+                ? docs
+                : docs
+                    .where((doc) => allowed.contains(
+                        (doc.data()['projectId'] ?? '').toString()))
+                    .toList(growable: false);
+
+        return combineLatestAll<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+          <Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>>[
+            access.projectsStream(_firestore.collection('projects')),
+            access.recordsStream(_firestore.collection('items')),
+            access.recordsStream(_firestore.collection('item_executions')),
+          ],
+        ).map(
+          (results) => _ProgressSnapshot(
+            projects: allowed == null
+                ? results[0]
+                : results[0]
+                    .where((doc) => allowed.contains(doc.id))
+                    .toList(),
+            items: scopedRecords(results[1]),
+            executions: scopedRecords(results[2]),
+          ),
+        );
+      } catch (error, stackTrace) {
+        return Stream<_ProgressSnapshot>.error(error, stackTrace);
+      }
+    });
   }
 
   String _text(dynamic v, {String fallback = ''}) {
@@ -1025,8 +1045,8 @@ class _ProjectProgressReportPageState extends State<ProjectProgressReportPage> {
           onPressed: _reload,
         ),
       ],
-      child: FutureBuilder<_ProgressSnapshot>(
-        future: _future,
+      child: StreamBuilder<_ProgressSnapshot>(
+        stream: _stream,
         builder: (context, snap) {
           if (snap.hasError) {
             return AppError(

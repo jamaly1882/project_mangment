@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/utils/stream_combine.dart';
 import '../../core/widgets/app_widgets.dart';
 import 'accounting_format.dart';
 import 'accounting_models.dart';
@@ -45,37 +46,47 @@ class CashBoxPage extends StatefulWidget {
 class _CashBoxPageState extends State<CashBoxPage> {
   final AccountingService _service = AccountingService();
 
-  late Future<AccountingSnapshot> _future;
+  late Stream<(AccountingSnapshot, List<ProjectCashAccount>)> _stream;
 
   MoneyBoxFilter _filter = MoneyBoxFilter.cash;
   _CashPeriod _period = _CashPeriod.all;
   OpeningBalance _opening = const OpeningBalance();
-  List<ProjectCashAccount> _virtualCashAccounts = const <ProjectCashAccount>[];
 
   @override
   void initState() {
     super.initState();
-    _future = _load();
+    _stream = _watch();
   }
 
-  Future<AccountingSnapshot> _load() async {
-    final AccountingSnapshot snapshot = await _service.loadSnapshot(
-      projectId: widget.scope.projectId,
+  /// بثّ مباشر: لقطة الصندوق والقيود مع حسابات صناديق المشروع.
+  /// تعذّر قراءة الحسابات الفرعية لا يوقف الصندوق (قائمة فارغة)،
+  /// كما كان في التحميل الواحد من قبل.
+  Stream<(AccountingSnapshot, List<ProjectCashAccount>)> _watch() {
+    final Stream<List<ProjectCashAccount>> accounts = _accountsOrEmpty();
+    final Stream<AccountingSnapshot> snapshot =
+        _service.watchSnapshot(projectId: widget.scope.projectId).map((value) {
+      _opening = value.opening;
+      return value;
+    });
+    return combineLatest2<AccountingSnapshot, List<ProjectCashAccount>>(
+      snapshot,
+      accounts,
     );
-    _opening = snapshot.opening;
+  }
+
+  Stream<List<ProjectCashAccount>> _accountsOrEmpty() async* {
     try {
-      _virtualCashAccounts = await _service.loadProjectCashAccounts(
+      yield* _service.watchProjectCashAccounts(
         projectId: widget.scope.projectId,
       );
     } catch (_) {
-      _virtualCashAccounts = const <ProjectCashAccount>[];
+      yield const <ProjectCashAccount>[];
     }
-    return snapshot;
   }
 
   void _reload() {
     setState(() {
-      _future = _load();
+      _stream = _watch();
     });
   }
 
@@ -330,8 +341,8 @@ class _CashBoxPageState extends State<CashBoxPage> {
           onPressed: _reload,
         ),
       ],
-      child: FutureBuilder<AccountingSnapshot>(
-        future: _future,
+      child: StreamBuilder<(AccountingSnapshot, List<ProjectCashAccount>)>(
+        stream: _stream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return AppError(
@@ -345,13 +356,16 @@ class _CashBoxPageState extends State<CashBoxPage> {
             return const AppLoading(message: 'جاري تحميل حركة الصندوق...');
           }
 
-          final AccountingSnapshot data =
+          final (AccountingSnapshot data, List<ProjectCashAccount> accounts) =
               snapshot.data ??
-              const AccountingSnapshot(
-                vouchers: <Voucher>[],
-                entries: <JournalEntry>[],
-                opening: OpeningBalance(),
-                movements: <CashMovement>[],
+              (
+                const AccountingSnapshot(
+                  vouchers: <Voucher>[],
+                  entries: <JournalEntry>[],
+                  opening: OpeningBalance(),
+                  movements: <CashMovement>[],
+                ),
+                const <ProjectCashAccount>[],
               );
 
           final _DateRange range = _periodRange(_period);
@@ -377,7 +391,7 @@ class _CashBoxPageState extends State<CashBoxPage> {
           return RefreshIndicator(
             onRefresh: () async {
               _reload();
-              await _future;
+              await _stream.first;
             },
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
@@ -471,9 +485,9 @@ class _CashBoxPageState extends State<CashBoxPage> {
 
                 AppSectionTitle(
                   title: 'حسابات الصناديق الفرعية (باسم المشروع)',
-                  subtitle: _virtualCashAccounts.isEmpty
+                  subtitle: accounts.isEmpty
                       ? 'يمكن للمحاسب المالي للمشروع إضافة حساب وهمي لصندوق باسم المشروع'
-                      : '${_virtualCashAccounts.length} حساب صندوق باسم المشروع',
+                      : '${accounts.length} حساب صندوق باسم المشروع',
                   icon: Icons.account_balance_wallet_outlined,
                   trailing: widget.canEdit
                       ? TextButton.icon(
@@ -483,8 +497,8 @@ class _CashBoxPageState extends State<CashBoxPage> {
                         )
                       : null,
                 ),
-                if (_virtualCashAccounts.isNotEmpty) ...<Widget>[
-                  for (final ProjectCashAccount acc in _virtualCashAccounts)
+                if (accounts.isNotEmpty) ...<Widget>[
+                  for (final ProjectCashAccount acc in accounts)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: AppCard(

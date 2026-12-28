@@ -33,7 +33,7 @@ class DailyReportLauncherPage extends StatefulWidget {
 }
 
 class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
-  late Future<List<_ReportProject>> _future;
+  late Stream<List<_ReportProject>> _stream;
   late DateTime _date;
 
   @override
@@ -41,7 +41,7 @@ class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
     super.initState();
     final now = DateTime.now();
     _date = DateTime(now.year, now.month, now.day);
-    _future = _load();
+    _stream = _watch();
   }
 
   /// اختيار تاريخ التقرير اليومي قبل فتح معاينة المشروع.
@@ -61,7 +61,8 @@ class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
     setState(() => _date = DateTime(picked.year, picked.month, picked.day));
   }
 
-  Future<List<_ReportProject>> _load() async {
+  /// بثّ مباشر لنفس قائمة المشاريع المسموحة المطلوبة.
+  Stream<List<_ReportProject>> _watch() async* {
     final FirebaseFirestore db = FirebaseFirestore.instance;
     final Set<String> requested = widget.projectIds
         .map((id) => id.trim())
@@ -80,8 +81,7 @@ class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
       throw StateError('أحد المشاريع المطلوبة خارج نطاق المحافظة أو الإسناد.');
     }
 
-    final List<QueryDocumentSnapshot<Map<String, dynamic>>> documents =
-        await access.projectsStream(db.collection('projects')).first;
+    yield* access.projectsStream(db.collection('projects')).map((documents) {
     final List<_ReportProject> projects = documents
         .where((doc) => access.unrestricted
             ? requested.isEmpty || requested.contains(doc.id)
@@ -100,6 +100,7 @@ class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
         .toList()
       ..sort((a, b) => a.name.compareTo(b.name));
     return projects;
+    });
   }
 
   static String _name(Map<String, dynamic> data) {
@@ -124,8 +125,8 @@ class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
             ),
           ],
         ),
-        body: FutureBuilder<List<_ReportProject>>(
-          future: _future,
+        body: StreamBuilder<List<_ReportProject>>(
+          stream: _stream,
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const Center(child: CircularProgressIndicator());
@@ -141,7 +142,7 @@ class _DailyReportLauncherPageState extends State<DailyReportLauncherPage> {
                           textAlign: TextAlign.center),
                       const SizedBox(height: 12),
                       TextButton(
-                        onPressed: () => setState(() => _future = _load()),
+                        onPressed: () => setState(() => _stream = _watch()),
                         child: const Text('إعادة المحاولة'),
                       ),
                     ],

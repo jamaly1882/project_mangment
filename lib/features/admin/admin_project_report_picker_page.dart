@@ -47,7 +47,7 @@ class AdminProjectReportPickerPage extends StatefulWidget {
 class _AdminProjectReportPickerPageState
     extends State<AdminProjectReportPickerPage> {
   late DateTime _date;
-  late Future<List<_ReportProject>> _future;
+  late Stream<List<_ReportProject>> _stream;
   String? _projectId;
 
   bool get _cumulative => widget.scope == AdminProjectReportScope.cumulative;
@@ -58,40 +58,46 @@ class _AdminProjectReportPickerPageState
     final now = DateTime.now();
     _date = DateTime(now.year, now.month, now.day);
     _projectId = widget.initialProjectId;
-    _future = _load();
+    _stream = _watch();
   }
 
-  Future<List<_ReportProject>> _load() async {
-    try {
-      // تقارير المحافظة فقط: نحسب المشاريع المسموحة أولًا ثم نقيّد القائمة.
-      // المشرف الرئيسي العام يرى كل المشاريع.
-      final access = await ProjectAccess.resolve();
-      if (!access.isResolved || !access.scope.isValid) {
-        throw StateError('تعذر التحقق من نطاق المحافظة والمشاريع.');
-      }
+  /// بثّ مباشر لنفس قائمة المشاريع المسموحة: أي مشروع يُضاف أو
+  /// يُسمّى يظهر هنا فورًا دون إعادة فتح الصفحة.
+  Stream<List<_ReportProject>> _watch() async* {
+    // تقارير المحافظة فقط: نحسب المشاريع المسموحة أولًا ثم نقيّد القائمة.
+    // المشرف الرئيسي العام يرى كل المشاريع.
+    final access = await ProjectAccess.resolve();
+    if (!access.isResolved || !access.scope.isValid) {
+      throw StateError('تعذر التحقق من نطاق المحافظة والمشاريع.');
+    }
 
-      final documents = await access
+    try {
+      yield* access
           .projectsStream(FirebaseFirestore.instance.collection('projects'))
-          .first;
-      final projects = <_ReportProject>[];
-      for (final doc in documents) {
+          .map((documents) {
         // projectsStream نفسه يستخدم governorateId أو projectIds في
         // Firestore ويعيد المستندات المصرّح بها فقط.
-        final data = doc.data();
-        projects.add(_ReportProject(
-          id: doc.id,
-          name: _text(data['name'] ?? data['projectName'], 'مشروع بدون اسم'),
-          code: _text(data['code']),
-          district: _text(data['districtName']),
-          governorate: _text(data['governorateName']),
-        ));
-      }
-      projects.sort((a, b) {
-        final byCode = a.code.compareTo(b.code);
-        return byCode != 0 ? byCode : a.name.compareTo(b.name);
+        final projects = <_ReportProject>[
+          for (final doc in documents)
+            _ReportProject(
+              id: doc.id,
+              name: _text(doc.data()['name'] ?? doc.data()['projectName'],
+                  'مشروع بدون اسم'),
+              code: _text(doc.data()['code']),
+              district: _text(doc.data()['districtName']),
+              governorate: _text(doc.data()['governorateName']),
+            ),
+        ];
+        projects.sort((a, b) {
+          final byCode = a.code.compareTo(b.code);
+          return byCode != 0 ? byCode : a.name.compareTo(b.name);
+        });
+        return projects;
+      }).handleError((Object error) {
+        throw StateError('تعذر تحميل المشاريع: $error');
       });
-      return projects;
     } catch (error) {
+      if (error is StateError) rethrow;
       throw StateError('تعذر تحميل المشاريع: $error');
     }
   }
@@ -101,7 +107,7 @@ class _AdminProjectReportPickerPageState
     return text.isEmpty ? fallback : text;
   }
 
-  void _reload() => setState(() => _future = _load());
+  void _reload() => setState(() => _stream = _watch());
 
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
@@ -154,8 +160,8 @@ class _AdminProjectReportPickerPageState
           onPressed: _reload,
         ),
       ],
-      child: FutureBuilder<List<_ReportProject>>(
-        future: _future,
+      child: StreamBuilder<List<_ReportProject>>(
+        stream: _stream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return AppError(

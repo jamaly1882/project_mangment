@@ -8,8 +8,9 @@ import '../../core/services/project_access.dart';
 // ============================================================
 //
 // السند/القيد قد يُربط بمشروع (اختياريًا) لتظهر حركته في
-// تقارير المشروع. القائمة تُقرأ مرة واحدة من `projects` وتبقى
-// قابلة لإعادة الاستخدام في نموذج السند ونموذج القيد.
+// تقارير المشروع. القائمة بثّ مباشر من `projects` (انظر
+// [watchAccountingProjects]) وتبقى قابلة لإعادة الاستخدام في
+// نموذج السند ونموذج القيد، فتتحدث فور إضافة مشروع جديد.
 // ============================================================
 
 class AccountingProjectOption {
@@ -31,29 +32,10 @@ class AccountingProjectOption {
   }
 }
 
-Future<List<AccountingProjectOption>> loadAccountingProjects({
-  ProjectAccess? access,
-  String projectId = '',
-}) async {
-  final String requestedProjectId = projectId.trim();
-  final ProjectAccess resolvedAccess = access ?? await ProjectAccess.resolve(
-    userProjectIds: requestedProjectId.isEmpty
-        ? const <String>[]
-        : <String>[requestedProjectId],
-  );
-  if (!resolvedAccess.isResolved || !resolvedAccess.scope.isValid) {
-    throw StateError('تعذر التحقق من نطاق المشاريع المالية.');
-  }
-  if (requestedProjectId.isNotEmpty &&
-      !resolvedAccess.allows(requestedProjectId)) {
-    throw StateError('المشروع خارج نطاق المحافظة أو الإسناد.');
-  }
-
-  final CollectionReference<Map<String, dynamic>> projects =
-      FirebaseFirestore.instance.collection('projects');
-  final List<QueryDocumentSnapshot<Map<String, dynamic>>> documents =
-      await resolvedAccess.projectsStream(projects).first;
-
+List<AccountingProjectOption> _optionsFrom(
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> documents,
+  String requestedProjectId,
+) {
   final List<AccountingProjectOption> options = documents
       .where((doc) =>
           requestedProjectId.isEmpty || doc.id == requestedProjectId)
@@ -70,6 +52,41 @@ Future<List<AccountingProjectOption>> loadAccountingProjects({
   options.sort((a, b) => a.label.compareTo(b.label));
 
   return options;
+}
+
+Future<List<AccountingProjectOption>> loadAccountingProjects({
+  ProjectAccess? access,
+  String projectId = '',
+}) =>
+    watchAccountingProjects(access: access, projectId: projectId).first;
+
+/// بثّ مباشر لخيارات المشاريع بنفس نطاق [loadAccountingProjects]
+/// وقاعدة تحققها تمامًا: أي مشروع يُضاف أو يُعطَّل في أي متصفح
+/// يظهر في القائمة فورًا دون إعادة فتح النموذج.
+Stream<List<AccountingProjectOption>> watchAccountingProjects({
+  ProjectAccess? access,
+  String projectId = '',
+}) async* {
+  final String requestedProjectId = projectId.trim();
+  final ProjectAccess resolvedAccess = access ?? await ProjectAccess.resolve(
+    userProjectIds: requestedProjectId.isEmpty
+        ? const <String>[]
+        : <String>[requestedProjectId],
+  );
+  if (!resolvedAccess.isResolved || !resolvedAccess.scope.isValid) {
+    throw StateError('تعذر التحقق من نطاق المشاريع المالية.');
+  }
+  if (requestedProjectId.isNotEmpty &&
+      !resolvedAccess.allows(requestedProjectId)) {
+    throw StateError('المشروع خارج نطاق المحافظة أو الإسناد.');
+  }
+
+  final CollectionReference<Map<String, dynamic>> projects =
+      FirebaseFirestore.instance.collection('projects');
+
+  yield* resolvedAccess.projectsStream(projects).map(
+        (documents) => _optionsFrom(documents, requestedProjectId),
+      );
 }
 
 class AccountingProjectField extends StatefulWidget {
@@ -102,16 +119,16 @@ class AccountingProjectField extends StatefulWidget {
 }
 
 class _AccountingProjectFieldState extends State<AccountingProjectField> {
-  late Future<List<AccountingProjectOption>> _future;
+  late Stream<List<AccountingProjectOption>> _stream;
 
   @override
   void initState() {
     super.initState();
-    _future = _loadProjects();
+    _stream = _watchProjects();
   }
 
-  Future<List<AccountingProjectOption>> _loadProjects() =>
-      loadAccountingProjects(
+  Stream<List<AccountingProjectOption>> _watchProjects() =>
+      watchAccountingProjects(
         access: widget.access,
         projectId: widget.projectId,
       );
@@ -121,14 +138,14 @@ class _AccountingProjectFieldState extends State<AccountingProjectField> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.projectId != widget.projectId ||
         oldWidget.access != widget.access) {
-      _future = _loadProjects();
+      _stream = _watchProjects();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<AccountingProjectOption>>(
-      future: _future,
+    return StreamBuilder<List<AccountingProjectOption>>(
+      stream: _stream,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData) {

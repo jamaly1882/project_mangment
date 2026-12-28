@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/utils/stream_combine.dart';
+
 import '../../core/services/project_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
@@ -63,7 +65,7 @@ class _ProjectBudgetPageState extends State<ProjectBudgetPage> {
   final AccountingService _service = AccountingService();
   final GlobalKey _detailsKey = GlobalKey();
 
-  late Future<_BudgetData> _future;
+  late Stream<_BudgetData> _stream;
   late String _selected;
   _BudgetPeriod _period = _BudgetPeriod.all;
 
@@ -79,12 +81,15 @@ class _ProjectBudgetPageState extends State<ProjectBudgetPage> {
   void initState() {
     super.initState();
     _selected = _isScoped ? widget.scope.projectId : _allProjectsKey;
-    _future = _hasAccess ? _load() : Future<_BudgetData>.value(
+    _stream = _hasAccess ? _watch() : Stream<_BudgetData>.value(
       const _BudgetData.empty(),
     );
   }
 
-  Future<_BudgetData> _load() async {
+  /// بثّ مباشر لقاعدة الميزانية نفسها: مشروع واحد، أو مشاريع
+  /// الإسناد مدمجة مع أرصدة كل مشروع، أو العام كله مع الأرصدة
+  /// الافتتاحية لكل مشروع. أي سند/قيد/مشروع جديد يُرى فورًا.
+  Stream<_BudgetData> _watch() async* {
     final String scopeId = widget.scope.projectId.trim();
     final ProjectAccess access = widget.access ?? await ProjectAccess.resolve(
       userProjectIds: scopeId.isEmpty ? const <String>[] : <String>[scopeId],
@@ -96,45 +101,64 @@ class _ProjectBudgetPageState extends State<ProjectBudgetPage> {
       throw StateError('المشروع خارج نطاق المحافظة أو الإسناد.');
     }
 
-    late final AccountingSnapshot snapshot;
-    final Map<String, OpeningBalance> openings = <String, OpeningBalance>{};
-    List<AccountingProjectOption> projects =
-        const <AccountingProjectOption>[];
-
     if (scopeId.isNotEmpty) {
-      snapshot = await _service.loadSnapshot(projectId: scopeId);
-      openings[scopeId] = snapshot.opening;
-      projects = await loadAccountingProjects(
-        access: access,
-        projectId: scopeId,
-      );
-    } else if (!access.unrestricted) {
-      final List<AccountingSnapshot> parts = await Future.wait(
-        access.projectIds.map(
-          (id) => _service.loadSnapshot(projectId: id),
+      yield* combineLatest2<AccountingSnapshot, List<AccountingProjectOption>>(
+        _service.watchSnapshot(projectId: scopeId),
+        watchAccountingProjects(access: access, projectId: scopeId),
+      ).map(
+        (values) => _BudgetData(
+          snapshot: values.$1,
+          openings: <String, OpeningBalance>{scopeId: values.$1.opening},
+          projects: values.$2,
         ),
       );
-      for (int i = 0; i < parts.length; i++) {
-        openings[access.projectIds.elementAt(i)] = parts[i].opening;
-      }
-      snapshot = _mergeAccountingSnapshots(parts);
-      projects = await loadAccountingProjects(access: access);
-    } else {
-      snapshot = await _service.loadSnapshot();
-      try {
-        openings.addAll(await _service.loadOpeningBalances(access: access));
-      } catch (_) {
-        // نكمل برصيد الوحدة من لقطة القيود.
-      }
-      openings.putIfAbsent('', () => snapshot.opening);
-      projects = await loadAccountingProjects(access: access);
+      return;
     }
 
-    return _BudgetData(
-      snapshot: snapshot,
-      openings: openings,
-      projects: projects,
-    );
+    if (!access.unrestricted) {
+      final List<String> ids = access.projectIds.toList();
+      yield* combineLatest2<List<AccountingSnapshot>, List<AccountingProjectOption>>(
+        _service.watchProjectSnapshots(ids),
+        watchAccountingProjects(access: access),
+      ).map((values) {
+        final Map<String, OpeningBalance> openings =
+            <String, OpeningBalance>{};
+        for (int i = 0; i < ids.length; i++) {
+          openings[ids[i]] = values.$1[i].opening;
+        }
+        return _BudgetData(
+          snapshot: _mergeAccountingSnapshots(values.$1),
+          openings: openings,
+          projects: values.$2,
+        );
+      });
+      return;
+    }
+
+    yield* combineLatest3<AccountingSnapshot, Map<String, OpeningBalance>, List<AccountingProjectOption>>(
+      _service.watchSnapshot(),
+      _openingsOrEmpty(access),
+      watchAccountingProjects(access: access),
+    ).map((values) {
+      final Map<String, OpeningBalance> openings =
+          Map<String, OpeningBalance>.of(values.$2);
+      openings.putIfAbsent('', () => values.$1.opening);
+      return _BudgetData(
+        snapshot: values.$1,
+        openings: openings,
+        projects: values.$3,
+      );
+    });
+  }
+
+  Stream<Map<String, OpeningBalance>> _openingsOrEmpty(
+    ProjectAccess access,
+  ) async* {
+    try {
+      yield* _service.watchOpeningBalances(access: access);
+    } catch (_) {
+      yield const <String, OpeningBalance>{};
+    }
   }
 
   AccountingSnapshot _mergeAccountingSnapshots(
@@ -162,7 +186,7 @@ class _ProjectBudgetPageState extends State<ProjectBudgetPage> {
     if (!_hasAccess) return;
 
     setState(() {
-      _future = _load();
+      _stream = _watch();
     });
   }
 
@@ -262,8 +286,8 @@ class _ProjectBudgetPageState extends State<ProjectBudgetPage> {
           onPressed: _reload,
         ),
       ],
-      child: FutureBuilder<_BudgetData>(
-        future: _future,
+      child: StreamBuilder<_BudgetData>(
+        stream: _stream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return AppError(
@@ -334,7 +358,7 @@ class _ProjectBudgetPageState extends State<ProjectBudgetPage> {
           return RefreshIndicator(
             onRefresh: () async {
               _reload();
-              await _future;
+              await _stream.first;
             },
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
