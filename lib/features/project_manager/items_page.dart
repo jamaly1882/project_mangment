@@ -565,14 +565,15 @@ class ItemsPage extends StatelessWidget {
               ),
             ),
       child: AppPage(
-        // عند وجود بنود يعود StreamBuilder بعمود يحتوي Expanded وListView.
-        // يجب تقييد الارتفاع حتى لا يقع خطأ RenderFlex داخل تمرير الصفحة.
+        // تمرير واحد للصفحة كلها (انظر القائمة أدناه): الرأس والبنود
+        // في CustomScrollView واحد، والمسافة السفلية لزر الإضافة
+        // العائم داخل القائمة نفسها حتى لا تأكلها الهوامش الثابتة.
         scrollable: false,
         padding: const EdgeInsets.fromLTRB(
           16,
           16,
           16,
-          100,
+          16,
         ),
         child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: itemsCollection
@@ -630,92 +631,97 @@ class ItemsPage extends StatelessWidget {
             // عنوان الصفحة والقائمة
             // ===================================================
 
-            return Column(
-              crossAxisAlignment:
-                  CrossAxisAlignment.stretch,
-              children: [
-                AppPageHeader(
-                  title: 'بنود المشروع',
-                  subtitle:
-                      'عرض البنود والوحدات والكميات التعاقدية والمنفذة ومدة العقد',
-                  icon: Icons.assignment,
-                  trailing: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(
-                        alpha: 0.10,
-                      ),
-                      borderRadius:
-                          BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      '${documents.length} بند',
-                      style: const TextStyle(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.bold,
-                      ),
+            // سطح تمرير واحد: الرأس ثم البنود في CustomScrollView،
+            // حتى لا يأكل الرأس الثابت ارتفاعَ قائمة البنود على
+            // الشاشات القصيرة (هواتف صغيرة/أفقي/شريط المتصفح) فتختفي
+            // البنود أو تنكمش إلى شريط ضيق. المسافة السفلية لزر الإضافة
+            // العائم داخل القائمة نفسها (SliverPadding أدناه).
+            return _ListWithVisibleScrollbar(
+              builder: (context, scrollController) =>
+                  CustomScrollView(
+                controller: scrollController,
+                slivers: <Widget>[
+                  SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment:
+                          CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        AppPageHeader(
+                          title: 'بنود المشروع',
+                          subtitle:
+                              'عرض البنود والوحدات والكميات التعاقدية والمنفذة ومدة العقد',
+                          icon: Icons.assignment,
+                          trailing: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(
+                                alpha: 0.10,
+                              ),
+                              borderRadius:
+                                  BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              '${documents.length} بند',
+                              style: const TextStyle(
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                        AppSpacing.verticalMd,
+                      ],
                     ),
                   ),
-                ),
-
-                AppSpacing.verticalMd,
-
-                // =================================================
-                // القائمة
-                // =================================================
-
-                Expanded(
-                  child: _ListWithVisibleScrollbar(
-                    builder: (context, scrollController) =>
-                        ListView.builder(
-                    controller: scrollController,
-                    padding: const EdgeInsets.only(
-                      bottom: 20,
+                  SliverPadding(
+                    padding: EdgeInsets.only(
+                      bottom: readOnly ? 20 : 100,
                     ),
-                    itemCount: documents.length,
-                    itemBuilder: (
-                      context,
-                      index,
-                    ) {
-                      final doc = documents[index];
+                    sliver: SliverList.builder(
+                      itemCount: documents.length,
+                      itemBuilder: (
+                        context,
+                        index,
+                      ) {
+                        final doc = documents[index];
 
-                      final data = doc.data();
+                        final data = doc.data();
 
-                      return Padding(
-                        padding:
-                            const EdgeInsets.only(
-                          bottom: 14,
-                        ),
-                        child: _ItemCard(
-                          itemId: doc.id,
-                          data: data,
-                          formatDate: _formatDate,
-                          toDouble: _toDouble,
-                          formatNumber: _formatNumber,
-                          onDetails: () {
-                            _openDetails(
-                              context,
-                              doc.id,
-                            );
-                          },
-                          onAddQuantity: () {
-                            _showAddQuantityDialog(
-                              context,
-                              doc.id,
-                              data,
-                            );
-                          },
-                          readOnly: readOnly,
-                        ),
-                      );
-                    },
+                        return Padding(
+                          padding:
+                              const EdgeInsets.only(
+                            bottom: 14,
+                          ),
+                          child: _ItemCard(
+                            itemId: doc.id,
+                            data: data,
+                            formatDate: _formatDate,
+                            toDouble: _toDouble,
+                            formatNumber: _formatNumber,
+                            onDetails: () {
+                              _openDetails(
+                                context,
+                                doc.id,
+                              );
+                            },
+                            onAddQuantity: () {
+                              _showAddQuantityDialog(
+                                context,
+                                doc.id,
+                                data,
+                              );
+                            },
+                            readOnly: readOnly,
+                          ),
+                        );
+                      },
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             );
           },
         ),
@@ -976,67 +982,83 @@ class _ContractDurationItemsViewState
               return name.contains(q) || code.contains(q) || unit.contains(q);
             }).toList();
 
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                AppPageHeader(
-                  title: 'اختر البند لإضافة المدة الزمنية للعقد',
-                  subtitle: displayProject.isEmpty
-                      ? 'تظهر الوحدة والكمية تلقائيًا عند اختيار البند — أضف فقط المدة الزمنية للعقد.'
-                      : 'المشروع: $displayProject — اختر البند فتظهر الوحدة والكمية تلقائيًا وتضيف فقط المدة الزمنية للعقد.',
-                  icon: Icons.timelapse_outlined,
-                  trailing: AppStatusBadge(
-                    text: 'تم تحديد المدة: $setCount / ${allDocs.length}',
-                    color: pendingCount == 0 ? AppColors.success : AppColors.warning,
+            // سطح تمرير واحد: الرأس والبحث والمرشحات ثم قائمة البنود،
+            // حتى لا تحجز الأجزاء الثابتة ارتفاعَ الشاشة على الهاتف
+            // (كعند فتح لوحة مفاتيح البحث) فتنكمش القائمة أو تختفي.
+            // المسافة السفلية لزر الإضافة العائم داخل القائمة نفسها.
+            return Scrollbar(
+              controller: _listScrollController,
+              thumbVisibility: true,
+              trackVisibility: true,
+              thickness: 8,
+              child: CustomScrollView(
+                controller: _listScrollController,
+                slivers: <Widget>[
+                  SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        AppPageHeader(
+                          title: 'اختر البند لإضافة المدة الزمنية للعقد',
+                          subtitle: displayProject.isEmpty
+                              ? 'تظهر الوحدة والكمية تلقائيًا عند اختيار البند — أضف فقط المدة الزمنية للعقد.'
+                              : 'المشروع: $displayProject — اختر البند فتظهر الوحدة والكمية تلقائيًا وتضيف فقط المدة الزمنية للعقد.',
+                          icon: Icons.timelapse_outlined,
+                          trailing: AppStatusBadge(
+                            text: 'تم تحديد المدة: $setCount / ${allDocs.length}',
+                            color: pendingCount == 0 ? AppColors.success : AppColors.warning,
+                          ),
+                        ),
+                        AppSpacing.verticalSm,
+                        _addDurationIcon(),
+                        AppSpacing.verticalMd,
+                        AppTextField(
+                          controller: _searchController,
+                          label: 'البحث عن بند',
+                          hint: 'ابحث باسم البند أو رقمه أو الوحدة',
+                          prefixIcon: Icons.search,
+                          onChanged: (String v) => setState(() => _search = v),
+                        ),
+                        AppSpacing.verticalSm,
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: <Widget>[
+                            ChoiceChip(
+                              label: Text('الكل (${allDocs.length})'),
+                              selected: _filter == 'all',
+                              onSelected: (_) => setState(() => _filter = 'all'),
+                            ),
+                            ChoiceChip(
+                              label: Text('بانتظار المدة ($pendingCount)'),
+                              selected: _filter == 'pending',
+                              onSelected: (_) => setState(() => _filter = 'pending'),
+                            ),
+                            ChoiceChip(
+                              label: Text('محددة المدة ($setCount)'),
+                              selected: _filter == 'set',
+                              onSelected: (_) => setState(() => _filter = 'set'),
+                            ),
+                          ],
+                        ),
+                        AppSpacing.verticalMd,
+                      ],
+                    ),
                   ),
-                ),
-                AppSpacing.verticalSm,
-                _addDurationIcon(),
-                AppSpacing.verticalMd,
-                AppTextField(
-                  controller: _searchController,
-                  label: 'البحث عن بند',
-                  hint: 'ابحث باسم البند أو رقمه أو الوحدة',
-                  prefixIcon: Icons.search,
-                  onChanged: (String v) => setState(() => _search = v),
-                ),
-                AppSpacing.verticalSm,
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    ChoiceChip(
-                      label: Text('الكل (${allDocs.length})'),
-                      selected: _filter == 'all',
-                      onSelected: (_) => setState(() => _filter = 'all'),
-                    ),
-                    ChoiceChip(
-                      label: Text('بانتظار المدة ($pendingCount)'),
-                      selected: _filter == 'pending',
-                      onSelected: (_) => setState(() => _filter = 'pending'),
-                    ),
-                    ChoiceChip(
-                      label: Text('محددة المدة ($setCount)'),
-                      selected: _filter == 'set',
-                      onSelected: (_) => setState(() => _filter = 'set'),
-                    ),
-                  ],
-                ),
-                AppSpacing.verticalMd,
-                Expanded(
-                  child: filtered.isEmpty
-                      ? const AppEmpty(
+                  if (filtered.isEmpty)
+                    const SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.only(top: 24),
+                        child: AppEmpty(
                           icon: Icons.search_off,
                           message: 'لا توجد بنود مطابقة.',
-                        )
-                      : Scrollbar(
-                          controller: _listScrollController,
-                          thumbVisibility: true,
-                          trackVisibility: true,
-                          thickness: 8,
-                          child: ListView.separated(
-                          controller: _listScrollController,
-                          padding: const EdgeInsets.only(bottom: 90),
+                        ),
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.only(bottom: 90),
+                      sliver: SliverList.separated(
                           itemCount: filtered.length,
                           separatorBuilder: (_, __) => AppSpacing.verticalSm,
                           itemBuilder: (context, index) {
@@ -1184,11 +1206,11 @@ class _ContractDurationItemsViewState
                               ),
                             );
                           },
-                          ),
                         ),
-                ),
-              ],
-            );
+                      ),
+                    ],
+                  ),
+                );
           },
         ),
       ),

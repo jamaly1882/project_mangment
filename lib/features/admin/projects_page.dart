@@ -381,237 +381,225 @@ class _ProjectsPageState extends State<ProjectsPage> {
         textDirection: TextDirection.rtl,
         child: AppPage(
           scrollable: false,
-          child: Column(
-            crossAxisAlignment:
-                CrossAxisAlignment.stretch,
-            children: [
-              // ==================================================
-              // رأس الصفحة
-              // ==================================================
+          child: RefreshIndicator(
+            onRefresh: _refreshProjects,
+            child: StreamBuilder<
+                QuerySnapshot<Map<String, dynamic>>>(
+              stream: _projectSnapshots,
+              builder: (context, snapshot) {
+                // ==================================================
+                // سطح تمرير واحد للصفحة كلها
+                // (إصلاح اختفاء المشاريع في متصفح الهاتف)
+                // ==================================================
+                // كان الرأس والإحصائيات والبحث أجزاءً ثابتة فوق قائمة
+                // Expanded داخل صفحة غير قابلة للتمرير. على الهاتف
+                // تتكدس بطاقات الإحصائيات الأربع عموديًا فتستهلك مع
+                // الرأس والبحث كامل ارتفاع الشاشة تقريبًا، وتصبح قائمة
+                // المشاريع بلا ارتفاع فلا تظهر، ولا تظهر إلا في «وضع
+                // الكمبيوتر» حيث تصطف الإحصائيات في صف واحد. بوضع
+                // الرأس والإحصائيات والبحث والقائمة في سطح تمرير واحد
+                // (CustomScrollView) تظهر المشاريع دائمًا مهما كان
+                // ارتفاع شاشة الهاتف.
+                if (snapshot.hasError) {
+                  debugPrint(
+                    'Projects stream error: ${snapshot.error}',
+                  );
+                }
 
-              AppPageHeader(
-                title: widget.viewItemsOnly
-                    ? 'عرض المشاريع'
-                    : 'إدارة المشاريع',
-                subtitle: widget.viewItemsOnly
-                    ? 'اضغط على أي مشروع لعرض بنوده فقط'
-                    : widget.showExcelImport
-                        ? 'إضافة المشاريع واختيار أي مشروع لاستيراد أي ملف لبنوده (Excel / PDF / Word / CSV / أي ملف)'
-                        : 'إضافة ومتابعة وإدارة مشاريع النظام',
-                icon: Icons.business,
-              ),
+                final bool isWaiting =
+                    snapshot.connectionState ==
+                        ConnectionState.waiting;
 
-              AppSpacing.verticalMd,
+                final docs =
+                    snapshot.data?.docs ?? [];
 
-              // ==================================================
-              // الإحصائيات
-              // ==================================================
+                final filteredDocs =
+                    docs.where(
+                  (doc) {
+                    return _matchesSearch(
+                      doc.data(),
+                    );
+                  },
+                ).toList()
+                  ..sort((a, b) {
+                    final aDate = a.data()['createdAt'];
+                    final bDate = b.data()['createdAt'];
+                    final aMillis = aDate is Timestamp ? aDate.millisecondsSinceEpoch : 0;
+                    final bMillis = bDate is Timestamp ? bDate.millisecondsSinceEpoch : 0;
+                    return bMillis.compareTo(aMillis);
+                  });
 
-              _buildStatistics(),
+                return Scrollbar(
+                  controller: _listScrollController,
+                  thumbVisibility: true,
+                  trackVisibility: true,
+                  thickness: 8,
+                  child: CustomScrollView(
+                    controller: _listScrollController,
+                    physics:
+                        const AlwaysScrollableScrollPhysics(),
+                    slivers: <Widget>[
+                      // ==================================================
+                      // الرأس والإحصائيات والبحث وعنوان القسم
+                      // ==================================================
 
-              AppSpacing.verticalLg,
-
-              // ==================================================
-              // البحث
-              // ==================================================
-
-              AppTextField(
-                controller: _searchController,
-                label: 'البحث',
-                hint:
-                    'ابحث باسم المشروع أو الرقم أو المحافظة...',
-                prefixIcon: Icons.search,
-                suffixIcon:
-                    _searchText.isNotEmpty
-                        ? IconButton(
-                            tooltip: 'مسح البحث',
-                            onPressed: () {
-                              _searchController.clear();
-                            },
-                            icon: const Icon(
-                              Icons.clear,
+                      SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment:
+                              CrossAxisAlignment.stretch,
+                          children: [
+                            AppPageHeader(
+                              title: widget.viewItemsOnly
+                                  ? 'عرض المشاريع'
+                                  : 'إدارة المشاريع',
+                              subtitle: widget.viewItemsOnly
+                                  ? 'اضغط على أي مشروع لعرض بنوده فقط'
+                                  : widget.showExcelImport
+                                      ? 'إضافة المشاريع واختيار أي مشروع لاستيراد أي ملف لبنوده (Excel / PDF / Word / CSV / أي ملف)'
+                                      : 'إضافة ومتابعة وإدارة مشاريع النظام',
+                              icon: Icons.business,
                             ),
-                          )
-                        : null,
-              ),
-
-              AppSpacing.verticalLg,
-
-              // ==================================================
-              // عنوان المشاريع
-              // ==================================================
-
-              AppSectionTitle(
-                title: 'المشاريع المضافة',
-                subtitle: widget.viewItemsOnly
-                    ? 'اضغط على المشروع لعرض بنوده فقط'
-                    : widget.showExcelImport
-                        ? 'اختر المشروع لعرض تفاصيله أو لاستيراد أي ملف لبنود المشروع'
-                        : 'اضغط على المشروع لعرض تفاصيله',
-                icon: Icons.business_center,
-              ),
-
-              AppSpacing.verticalMd,
-
-              // ==================================================
-              // قائمة المشاريع
-              // ==================================================
-
-              Expanded(
-                child: RefreshIndicator(
-                  onRefresh: _refreshProjects,
-                  child: StreamBuilder<
-                      QuerySnapshot<
-                          Map<String, dynamic>>>(
-                    stream: _projectSnapshots,
-                    builder: (
-                      context,
-                      snapshot,
-                    ) {
-                      if (snapshot.connectionState ==
-                          ConnectionState.waiting) {
-                        return const AppLoading(
-                          message:
-                              'جاري تحميل المشاريع...',
-                        );
-                      }
-
-                      if (snapshot.hasError) {
-                        debugPrint(
-                          'Projects stream error: ${snapshot.error}',
-                        );
-
-                        return AppError(
-                          message:
-                              'حدث خطأ أثناء تحميل المشاريع',
-                          onRetry: () {
-                            setState(() {
-                              _projectSnapshots = _createProjectSnapshots();
-                            });
-                          },
-                        );
-                      }
-
-                      final docs =
-                          snapshot.data?.docs ?? [];
-
-                      final filteredDocs =
-                          docs.where(
-                        (doc) {
-                          return _matchesSearch(
-                            doc.data(),
-                          );
-                        },
-                      ).toList()
-                        ..sort((a, b) {
-                          final aDate = a.data()['createdAt'];
-                          final bDate = b.data()['createdAt'];
-                          final aMillis = aDate is Timestamp ? aDate.millisecondsSinceEpoch : 0;
-                          final bMillis = bDate is Timestamp ? bDate.millisecondsSinceEpoch : 0;
-                          return bMillis.compareTo(aMillis);
-                        });
-
-                      if (docs.isEmpty) {
-                        return const AppEmpty(
-                          icon:
-                              Icons.business_outlined,
-                          title:
-                              'لا توجد مشاريع',
-                          message:
-                              'لم تتم إضافة أي مشروع حتى الآن',
-                        );
-                      }
-
-                      if (filteredDocs.isEmpty) {
-                        return const AppEmpty(
-                          icon:
-                              Icons.search_off,
-                          title:
-                              'لا توجد نتائج',
-                          message:
-                              'لم يتم العثور على مشروع مطابق للبحث',
-                        );
-                      }
-
-                      return Scrollbar(
-                        controller: _listScrollController,
-                        thumbVisibility: true,
-                        trackVisibility: true,
-                        thickness: 8,
-                        child: ListView.separated(
-                        controller: _listScrollController,
-                        physics:
-                            const AlwaysScrollableScrollPhysics(),
-                        padding:
-                            EdgeInsets.only(
-                          bottom: widget.viewItemsOnly ? 24 : 100,
+                            AppSpacing.verticalMd,
+                            _buildStatistics(),
+                            AppSpacing.verticalLg,
+                            AppTextField(
+                              controller: _searchController,
+                              label: 'البحث',
+                              hint:
+                                  'ابحث باسم المشروع أو الرقم أو المحافظة...',
+                              prefixIcon: Icons.search,
+                              suffixIcon:
+                                  _searchText.isNotEmpty
+                                      ? IconButton(
+                                          tooltip: 'مسح البحث',
+                                          onPressed: () {
+                                            _searchController.clear();
+                                          },
+                                          icon: const Icon(
+                                            Icons.clear,
+                                          ),
+                                        )
+                                      : null,
+                            ),
+                            AppSpacing.verticalLg,
+                            AppSectionTitle(
+                              title: 'المشاريع المضافة',
+                              subtitle: widget.viewItemsOnly
+                                  ? 'اضغط على المشروع لعرض بنوده فقط'
+                                  : widget.showExcelImport
+                                      ? 'اختر المشروع لعرض تفاصيله أو لاستيراد أي ملف لبنود المشروع'
+                                      : 'اضغط على المشروع لعرض تفاصيله',
+                              icon: Icons.business_center,
+                            ),
+                            AppSpacing.verticalMd,
+                          ],
                         ),
-                        itemCount:
-                            filteredDocs.length,
-                        separatorBuilder:
-                            (
-                          context,
-                          index,
-                        ) =>
-                            AppSpacing.verticalSm,
-                        itemBuilder:
-                            (
-                          context,
-                          index,
-                        ) {
-                          final doc =
-                              filteredDocs[index];
+                      ),
 
-                          final data =
-                              doc.data();
+                      // ==================================================
+                      // حالات التحميل والخطأ والفراغ، أو قائمة المشاريع
+                      // ==================================================
 
-                          return _ProjectCard(
-                            projectId:
-                                doc.id,
-                            data: data,
-                            showExcelImport:
-                                widget.showExcelImport,
-                            viewItemsOnly:
-                                widget.viewItemsOnly,
-                            onOpenItems: () {
-                              _openProjectItems(
-                                doc.id,
-                                data,
+                      if (isWaiting)
+                        const SliverToBoxAdapter(
+                          child: AppLoading(
+                            message: 'جاري تحميل المشاريع...',
+                          ),
+                        )
+                      else if (snapshot.hasError)
+                        SliverToBoxAdapter(
+                          child: AppError(
+                            message:
+                                'حدث خطأ أثناء تحميل المشاريع',
+                            onRetry: () {
+                              setState(() {
+                                _projectSnapshots =
+                                    _createProjectSnapshots();
+                              });
+                            },
+                          ),
+                        )
+                      else if (docs.isEmpty)
+                        const SliverToBoxAdapter(
+                          child: AppEmpty(
+                            icon: Icons.business_outlined,
+                            title: 'لا توجد مشاريع',
+                            message:
+                                'لم تتم إضافة أي مشروع حتى الآن',
+                          ),
+                        )
+                      else if (filteredDocs.isEmpty)
+                        const SliverToBoxAdapter(
+                          child: AppEmpty(
+                            icon: Icons.search_off,
+                            title: 'لا توجد نتائج',
+                            message:
+                                'لم يتم العثور على مشروع مطابق للبحث',
+                          ),
+                        )
+                      else
+                        SliverPadding(
+                          padding: EdgeInsets.only(
+                            bottom:
+                                widget.viewItemsOnly ? 24 : 100,
+                          ),
+                          sliver: SliverList.separated(
+                            itemCount: filteredDocs.length,
+                            separatorBuilder:
+                                (context, index) =>
+                                    AppSpacing.verticalSm,
+                            itemBuilder: (context, index) {
+                              final doc =
+                                  filteredDocs[index];
+
+                              final data = doc.data();
+
+                              return _ProjectCard(
+                                projectId: doc.id,
+                                data: data,
+                                showExcelImport:
+                                    widget.showExcelImport,
+                                viewItemsOnly:
+                                    widget.viewItemsOnly,
+                                onOpenItems: () {
+                                  _openProjectItems(
+                                    doc.id,
+                                    data,
+                                  );
+                                },
+                                onImportExcel: () {
+                                  _openBoqImport(
+                                    doc.id,
+                                    data,
+                                  );
+                                },
+                                onEdit: () {
+                                  _showEditProjectDialog(
+                                    doc.id,
+                                    data,
+                                  );
+                                },
+                                onToggleStatus: () {
+                                  _toggleProjectStatus(
+                                    doc.id,
+                                    data,
+                                  );
+                                },
+                                onDelete: () {
+                                  _deleteProject(
+                                    doc.id,
+                                    data,
+                                  );
+                                },
                               );
                             },
-                            onImportExcel: () {
-                              _openBoqImport(
-                                doc.id,
-                                data,
-                              );
-                            },
-                            onEdit: () {
-                              _showEditProjectDialog(
-                                doc.id,
-                                data,
-                              );
-                            },
-                            onToggleStatus: () {
-                              _toggleProjectStatus(
-                                doc.id,
-                                data,
-                              );
-                            },
-                            onDelete: () {
-                              _deleteProject(
-                                doc.id,
-                                data,
-                              );
-                            },
-                          );
-                        },
+                          ),
                         ),
-                      );
-                    },
+                    ],
                   ),
-                ),
-              ),
-            ],
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -632,7 +620,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
         final docs = snapshot.data?.docs;
         if (docs == null) {
       return AppResponsiveGrid(
-        minItemWidth: 220,
+        minItemWidth: 150,
         spacing: 16,
         children: const [
           AppStatCard(
@@ -665,7 +653,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
 
         final stats = ProjectStatistics.fromProjects(docs.map((doc) => doc.data()));
         return AppResponsiveGrid(
-      minItemWidth: 220,
+      minItemWidth: 150,
       spacing: 16,
       children: [
         AppStatCard(
