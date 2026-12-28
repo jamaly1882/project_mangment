@@ -2840,7 +2840,7 @@ class _ProjectItemsInlineList extends StatelessWidget {
   });
 
   final String projectId;
-  final VoidCallback onOpenAll;
+  final VoidCallback? onOpenAll;
 
   String _formatQty(dynamic value) {
     final double number = value is num
@@ -2990,7 +2990,7 @@ class _ProjectItemsInlineList extends StatelessWidget {
                   },
                 ),
               ],
-              if (remaining > 0) ...[
+              if (remaining > 0 && onOpenAll != null) ...[
                 const SizedBox(height: 4),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
