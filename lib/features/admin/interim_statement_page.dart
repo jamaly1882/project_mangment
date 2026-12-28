@@ -170,7 +170,9 @@ class _InterimStatementPageState extends State<InterimStatementPage> {
               .tableCamaRef()
               .where('projectId', isEqualTo: widget.projectId)
               .get()
-              .then((snapshot) => snapshot.docs);
+              // tableCamaRef() معلمة خام، فتُحوَّل الوثائق صراحةً.
+              .then((snapshot) =>
+                  snapshot.docs.cast<QueryDocumentSnapshot<Map<String, dynamic>>>().toList());
 
       final List<QueryDocumentSnapshot<Map<String, dynamic>>> filtered =
           docs.where((doc) {
