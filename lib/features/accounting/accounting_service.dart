@@ -560,7 +560,7 @@ class AccountingService {
   /// بثّ لقطات مشاريع محددة بترتيب [projectIds] نفسه، فيقترن كل
   /// رصيد افتتاحي بمشروعه كما في القراءة الواحدة.
   Stream<List<AccountingSnapshot>> watchProjectSnapshots(
-    List<String> projectIds,
+    Iterable<String> projectIds,
   ) {
     return combineLatestAll<AccountingSnapshot>(
       <Stream<AccountingSnapshot>>[
@@ -573,7 +573,7 @@ class AccountingService {
   /// بثّ مدمج لمشاريع محددة ([mergeSnapshots])، وهو المكافئ
   /// المباشر لدمج قراءات `loadSnapshot` لكل مشروع على حدة.
   Stream<AccountingSnapshot> watchMergedSnapshot(
-    List<String> projectIds,
+    Iterable<String> projectIds,
   ) {
     final List<String> ids = <String>[
       for (final String projectId in projectIds)

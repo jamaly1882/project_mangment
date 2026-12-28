@@ -133,6 +133,9 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
   /// قراءة أي قائمة جانبية لا يوقف اللوحة (قيم افتراضية)، ونطاق
   /// المحافظة يبقى شرطًا صلبًا كما في التحميل الواحد.
   Stream<_DashboardData> _watch() async* {
+    await _resolveIdentity();
+    final GovernorateScope? governorate = _governorate;
+
     final Stream<AccountingSnapshot> snapshotStream =
         _service.watchSnapshot(projectId: widget.scope.projectId);
 
@@ -159,7 +162,7 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
       return;
     }
 
-    final Stream<(_AccountantInfo, Map<String, int>)> accountantsStream =
+    final Stream<(List<_AccountantInfo>, Map<String, int>)> accountantsStream =
         governorate
             .usersQuery(FirebaseFirestore.instance.collection('users'))
             .snapshots()
@@ -218,7 +221,7 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
         .handleError((Object _) => const <_ProjectRef>[]);
 
     yield* combineLatest3<AccountingSnapshot,
-            (_AccountantInfo, Map<String, int>), List<_ProjectRef>>(
+            (List<_AccountantInfo>, Map<String, int>), List<_ProjectRef>>(
       snapshotStream,
       accountantsStream,
       projectsStream,

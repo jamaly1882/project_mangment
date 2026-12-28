@@ -50,7 +50,7 @@ Stream<List<T>> combineLatestAll<T>(List<Stream<T>> sources) {
     },
     onCancel: () async {
       final List<StreamSubscription<T>> current =
-          subscriptions ?? const <StreamSubscription<T>>[];
+          subscriptions ?? <StreamSubscription<T>>[];
       subscriptions = null;
       for (final subscription in current) {
         await subscription.cancel();
