@@ -41,14 +41,14 @@ class _JournalEntriesPageState extends State<JournalEntriesPage> {
   final AccountingService _service = AccountingService();
   final TextEditingController _searchController = TextEditingController();
 
-  late Future<List<JournalEntry>> _future;
+  late Stream<List<JournalEntry>> _stream;
   String _search = '';
   String _sourceFilter = 'all'; // all | manual | vouchers
 
   @override
   void initState() {
     super.initState();
-    _future = _service.loadJournalEntries(
+    _stream = _service.watchJournalEntries(
       projectId: widget.scope.projectId,
     );
   }
@@ -61,7 +61,7 @@ class _JournalEntriesPageState extends State<JournalEntriesPage> {
 
   void _reload() {
     setState(() {
-      _future = _service.loadJournalEntries(
+      _stream = _service.watchJournalEntries(
         projectId: widget.scope.projectId,
       );
     });
@@ -309,8 +309,8 @@ class _JournalEntriesPageState extends State<JournalEntriesPage> {
               label: const Text('قيد يدوي'),
             )
           : null,
-      child: FutureBuilder<List<JournalEntry>>(
-        future: _future,
+      child: StreamBuilder<List<JournalEntry>>(
+        stream: _stream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return AppError(
@@ -410,7 +410,7 @@ class _JournalEntriesPageState extends State<JournalEntriesPage> {
                 child: RefreshIndicator(
                   onRefresh: () async {
                     _reload();
-                    await _future;
+                    await _stream.first;
                   },
                   child: all.isEmpty
                       ? ListView(

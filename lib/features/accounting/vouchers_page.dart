@@ -44,14 +44,14 @@ class _VouchersPageState extends State<VouchersPage> {
   final AccountingService _service = AccountingService();
   final TextEditingController _searchController = TextEditingController();
 
-  late Future<List<Voucher>> _future;
+  late Stream<List<Voucher>> _stream;
   PaymentMethod? _methodFilter;
   String _search = '';
 
   @override
   void initState() {
     super.initState();
-    _future = _service.loadVouchers(
+    _stream = _service.watchVouchers(
       kind: widget.kind,
       projectId: widget.scope.projectId,
     );
@@ -65,7 +65,7 @@ class _VouchersPageState extends State<VouchersPage> {
 
   void _reload() {
     setState(() {
-      _future = _service.loadVouchers(
+      _stream = _service.watchVouchers(
         kind: widget.kind,
         projectId: widget.scope.projectId,
       );
@@ -272,8 +272,8 @@ class _VouchersPageState extends State<VouchersPage> {
               label: Text('إضافة ${widget.kind.title}'),
             )
           : null,
-      child: FutureBuilder<List<Voucher>>(
-        future: _future,
+      child: StreamBuilder<List<Voucher>>(
+        stream: _stream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return AppError(
@@ -362,7 +362,7 @@ class _VouchersPageState extends State<VouchersPage> {
                 child: RefreshIndicator(
                   onRefresh: () async {
                     _reload();
-                    await _future;
+                    await _stream.first;
                   },
                   child: all.isEmpty
                       ? ListView(

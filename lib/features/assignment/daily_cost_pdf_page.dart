@@ -34,15 +34,17 @@ class DailyCostProjectPage extends StatefulWidget {
 }
 
 class _DailyCostProjectPageState extends State<DailyCostProjectPage> {
-  late Future<List<_Project>> _projects;
+  late Stream<List<_Project>> _projects;
 
   @override
   void initState() {
     super.initState();
-    _projects = _loadProjects();
+    _projects = _watchProjects();
   }
 
-  Future<List<_Project>> _loadProjects() async {
+  /// بثّ مباشر لقائمة المشاريع؛ بيانات التقرير والصور نفسها
+  /// تُولَّد عند الطلب كما كانت.
+  Stream<List<_Project>> _watchProjects() async* {
     final FirebaseFirestore db = FirebaseFirestore.instance;
     final Set<String> requested = widget.projectIds
         .map((id) => id.trim())
@@ -58,7 +60,7 @@ class _DailyCostProjectPageState extends State<DailyCostProjectPage> {
       throw StateError('أحد المشاريع المطلوبة خارج نطاق المحافظة أو الإسناد.');
     }
 
-    final documents = await access.projectsStream(db.collection('projects')).first;
+    yield* access.projectsStream(db.collection('projects')).map((documents) {
     final projects = documents
         .where((doc) => access.unrestricted
             ? requested.isEmpty || requested.contains(doc.id)
@@ -72,6 +74,7 @@ class _DailyCostProjectPageState extends State<DailyCostProjectPage> {
         .toList()
       ..sort((a, b) => a.name.compareTo(b.name));
     return projects;
+    });
   }
 
   static String _name(Map<String, dynamic> data) {
@@ -89,8 +92,8 @@ class _DailyCostProjectPageState extends State<DailyCostProjectPage> {
           appBar: AppBar(
             title: const AppBarBrandTitle('تقرير تكاليف المشرف'),
           ),
-          body: FutureBuilder<List<_Project>>(
-            future: _projects,
+          body: StreamBuilder<List<_Project>>(
+            stream: _projects,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return Center(
@@ -103,7 +106,7 @@ class _DailyCostProjectPageState extends State<DailyCostProjectPage> {
                       ),
                       TextButton(
                         onPressed: () =>
-                            setState(() => _projects = _loadProjects()),
+                            setState(() => _projects = _watchProjects()),
                         child: const Text('إعادة المحاولة'),
                       ),
                     ],

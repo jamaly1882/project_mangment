@@ -34,7 +34,7 @@ class _AccountsAuditPageState extends State<AccountsAuditPage> {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final AccountingService _service = AccountingService();
   ProjectAccess _access = ProjectAccess.pending;
-  Future<AccountingSnapshot>? _summaryFuture;
+  Stream<AccountingSnapshot>? _summaryStream;
 
   @override
   void initState() {
@@ -48,35 +48,16 @@ class _AccountsAuditPageState extends State<AccountsAuditPage> {
     setState(() {
       _access = access;
       if (access.isResolved && access.scope.isValid) {
-        _summaryFuture = _loadScopedSnapshot(access);
+        _summaryStream = _watchScopedSnapshot(access);
       }
     });
   }
 
-  Future<AccountingSnapshot> _loadScopedSnapshot(ProjectAccess access) async {
-    if (access.unrestricted) return _service.loadSnapshot();
-
-    final List<AccountingSnapshot> parts = await Future.wait(
-      access.projectIds.map(
-        (projectId) => _service.loadSnapshot(projectId: projectId),
-      ),
-    );
-    final List<Voucher> vouchers = <Voucher>[
-      for (final part in parts) ...part.vouchers,
-    ];
-    final List<JournalEntry> entries = <JournalEntry>[
-      for (final part in parts) ...part.entries,
-    ];
-    final OpeningBalance opening = OpeningBalance(
-      cash: parts.fold<double>(0, (sum, part) => sum + part.opening.cash),
-      bank: parts.fold<double>(0, (sum, part) => sum + part.opening.bank),
-    );
-    return AccountingSnapshot(
-      vouchers: vouchers,
-      entries: entries,
-      opening: opening,
-      movements: buildCashMovements(vouchers: vouchers, entries: entries),
-    );
+  /// بثّ مباشر لنفس نطاق المراجعة ودمجه: العام كاملًا أو
+  /// مشاريع الإسناد مدمجة، فيتحدث رصيدا الصندوق والبنك فورًا.
+  Stream<AccountingSnapshot> _watchScopedSnapshot(ProjectAccess access) {
+    if (access.unrestricted) return _service.watchSnapshot();
+    return _service.watchMergedSnapshot(access.projectIds);
   }
 
   String _auditFilter = 'all';
@@ -257,8 +238,8 @@ class _AccountsAuditPageState extends State<AccountsAuditPage> {
                     'مراجعة وتدقيق السندات والقيود اليومية وموازنات المشاريع واعتمادها.',
                 icon: Icons.fact_check_outlined,
               ),
-              FutureBuilder<AccountingSnapshot>(
-                future: _summaryFuture,
+              StreamBuilder<AccountingSnapshot>(
+                stream: _summaryStream,
                 builder: (context, snap) {
                   if (!snap.hasData) return const SizedBox.shrink();
                   final s = snap.data!;

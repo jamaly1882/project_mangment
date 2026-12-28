@@ -10,6 +10,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/admin_daily_summary.dart';
 import '../../core/utils/costs.dart';
+import '../../core/utils/stream_combine.dart';
 import '../../core/widgets/app_widgets.dart';
 import 'admin_totals_report_pdf.dart';
 
@@ -53,7 +54,8 @@ class AdminTotalsReportPage extends StatefulWidget {
 
 class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
   late DateTime _date;
-  late Future<AdminSummaryInput> _future;
+  late Stream<AdminSummaryInput> _stream;
+  AdminSummaryInput? _latestInput;
   String _projectFilter = 'all';
   bool _showAllItems = false;
   bool _printing = false;
@@ -65,12 +67,13 @@ class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
     super.initState();
     final now = widget.initialDate ?? DateTime.now();
     _date = DateTime(now.year, now.month, now.day);
-    _future = _load();
+    _stream = _watch();
   }
 
-  /// يقرأ البيانات الخام مرة واحدة؛ تغيير التصفية يعيد الحساب محليًا
-  /// دون قراءة Firestore من جديد.
-  Future<AdminSummaryInput> _load() async {
+  /// بيانات خام ببثّ مباشر من المجموعات السبع والمشاريع: أي
+  /// تسجيل صرف أو إنجاز في أي متصفح يصل فورًا إلى التقرير.
+  /// تغيير التصفية يعيد الحساب محليًا دون إعادة اشتراك.
+  Stream<AdminSummaryInput> _watch() async* {
     final Set<String> requestedIds = widget.projectIds
         .map((id) => id.trim())
         .where((id) => id.isNotEmpty)
@@ -85,7 +88,7 @@ class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
         !access.projectIds.containsAll(requestedIds)) {
       throw StateError('أحد المشاريع المطلوبة خارج نطاق المحافظة أو الإسناد.');
     }
-    return loadAdminSummaryInput(
+    yield* watchAdminSummaryInput(
       date: _date,
       access: access,
       projectIds: requestedIds,
@@ -99,7 +102,7 @@ class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
 
   void _reload() {
     setState(() {
-      _future = _load();
+      _stream = _watch();
     });
   }
 
@@ -118,7 +121,7 @@ class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
     if (picked == null) return;
     setState(() {
       _date = DateTime(picked.year, picked.month, picked.day);
-      _future = _load();
+      _stream = _watch();
     });
   }
 
@@ -228,14 +231,14 @@ class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
           tooltip: 'طباعة / حفظ PDF',
           icon: const Icon(Icons.picture_as_pdf_outlined),
           onPressed: () async {
-            final input = await _future;
+            final input = _latestInput ?? await _stream.first;
             if (!mounted) return;
             await _print(_kindSummary(_summaryFor(input)));
           },
         ),
       ],
-      child: FutureBuilder<AdminSummaryInput>(
-        future: _future,
+      child: StreamBuilder<AdminSummaryInput>(
+        stream: _stream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return AppError(
@@ -247,6 +250,7 @@ class _AdminTotalsReportPageState extends State<AdminTotalsReportPage> {
             return const AppLoading(message: 'جاري حساب كم صرف وكم أنجز...');
           }
           final input = snapshot.data!;
+          _latestInput = input;
           final summary = _kindSummary(_summaryFor(input));
           return _buildReport(context, summary, input.projects);
         },
@@ -1279,11 +1283,13 @@ class AdminSummaryInput {
 /// لا تعني [projectIds] الفارغة صلاحية عامة؛ النطاق العام يمنحه
 /// ProjectAccess للمشرف الرئيسي وحده. بقية الحسابات تُحصر في projectIds
 /// المسموحة المحسوبة من المحافظة والإسناد الصريح.
-Future<AdminSummaryInput> loadAdminSummaryInput({
+/// بثّ مباشر لبيانات التقرير بنفس قيود [loadAdminSummaryInput]
+/// ونطاقها تمامًا (المشاريع والمجموعات السبع مدمجة بأحدث قيمة).
+Stream<AdminSummaryInput> watchAdminSummaryInput({
   required DateTime date,
   required ProjectAccess access,
   Set<String> projectIds = const <String>{},
-}) async {
+}) {
   if (!access.isResolved || !access.scope.isValid) {
     throw StateError('تعذر التحقق من نطاق التقارير.');
   }
@@ -1307,50 +1313,58 @@ Future<AdminSummaryInput> loadAdminSummaryInput({
   ) =>
       <String, dynamic>{...doc.data(), 'id': doc.id};
 
-  Future<List<Map<String, dynamic>>> readProjectRecords(
-    String collection,
-  ) async {
-    final docs = await access.recordsOnce(db.collection(collection));
-    return docs
-        .where((doc) {
-          final String projectId =
-              (doc.data()['projectId'] ?? '').toString().trim();
-          return projectId.isNotEmpty &&
-              (allowedIds == null || allowedIds.contains(projectId));
-        })
-        .map(withId)
-        .toList(growable: false);
-  }
+  List<Map<String, dynamic>> projectRecords(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+  ) =>
+      docs
+          .where((doc) {
+            final String projectId =
+                (doc.data()['projectId'] ?? '').toString().trim();
+            return projectId.isNotEmpty &&
+                (allowedIds == null || allowedIds.contains(projectId));
+          })
+          .map(withId)
+          .toList(growable: false);
 
-  final projectDocs = await access.projectsStream(db.collection('projects')).first;
-  final projects = projectDocs
-      .where((doc) => allowedIds == null || allowedIds.contains(doc.id))
-      .map(withId)
-      .toList(growable: false);
-
-  final results = await Future.wait<List<Map<String, dynamic>>>(
-    <Future<List<Map<String, dynamic>>>>[
-      readProjectRecords('items'),
-      readProjectRecords('item_executions'),
-      readProjectRecords('item_cost_changes'),
-      readProjectRecords('vouchers'),
-      readProjectRecords('diesel_consumption_logs'),
-      readProjectRecords('maintenance_logs'),
-      readProjectRecords('daily_site_reports'),
+  return combineLatestAll<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+    <Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>>>[
+      access.projectsStream(db.collection('projects')),
+      access.recordsStream(db.collection('items')),
+      access.recordsStream(db.collection('item_executions')),
+      access.recordsStream(db.collection('item_cost_changes')),
+      access.recordsStream(db.collection('vouchers')),
+      access.recordsStream(db.collection('diesel_consumption_logs')),
+      access.recordsStream(db.collection('maintenance_logs')),
+      access.recordsStream(db.collection('daily_site_reports')),
     ],
+  ).map(
+    (values) => AdminSummaryInput(
+      date: dayStart,
+      projects: values[0]
+          .where((doc) => allowedIds == null || allowedIds.contains(doc.id))
+          .map(withId)
+          .toList(growable: false),
+      items: projectRecords(values[1]),
+      executions: projectRecords(values[2]),
+      costChanges: projectRecords(values[3]),
+      vouchers: projectRecords(values[4]),
+      dieselLogs: projectRecords(values[5]),
+      maintenanceLogs: projectRecords(values[6]),
+      siteReports: projectRecords(values[7]),
+    ),
   );
+}
 
-  return AdminSummaryInput(
-    date: dayStart,
-    projects: projects,
-    items: results[0],
-    executions: results[1],
-    costChanges: results[2],
-    vouchers: results[3],
-    dieselLogs: results[4],
-    maintenanceLogs: results[5],
-    siteReports: results[6],
-  );
+Future<AdminSummaryInput> loadAdminSummaryInput({
+  required DateTime date,
+  required ProjectAccess access,
+  Set<String> projectIds = const <String>{},
+}) async {
+  return watchAdminSummaryInput(
+    date: date,
+    access: access,
+    projectIds: projectIds,
+  ).first;
 }
 
 /// تسمية المشروع في القائمة المنسدلة.

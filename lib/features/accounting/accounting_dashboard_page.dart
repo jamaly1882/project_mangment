@@ -6,6 +6,7 @@ import '../../core/constants/roles.dart';
 import '../../core/services/governorate_scope.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/utils/stream_combine.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../admin/department_users_page.dart';
 import 'accounting_format.dart';
@@ -63,26 +64,33 @@ class AccountingDashboardPage extends StatefulWidget {
 class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
   final AccountingService _service = AccountingService();
 
-  late Future<_DashboardData> _future;
+  late Stream<_DashboardData> _stream;
 
   @override
   void initState() {
     super.initState();
-    _future = _load();
+    _stream = _watch();
   }
 
   void _reload() {
     setState(() {
-      _future = _load();
+      _stream = _watch();
     });
   }
 
-  Future<_DashboardData> _load() async {
-    final AccountingSnapshot snapshot =
-        await _service.loadSnapshot(projectId: widget.scope.projectId);
+  String _role = '';
+  String _userName = '';
+  GovernorateScope? _governorate;
 
-    String role = '';
-    String userName = '';
+  bool get isFinanceManager => _role == AppRoles.financialManager;
+  bool get canEdit => _role == AppRoles.projectAccountant;
+
+  /// هوية المستخدم ودوره للوحة: تُقرأ مرة واحدة عند بدء البث
+  /// لأنها تحدد النطاق نفسه، لكن الأرصدة والقوائم بثوث مباشرة
+  /// في [_watch] فتتحدث دون تحديث يدوي.
+  Future<void> _resolveIdentity() async {
+    String resolvedRole = '';
+    String resolvedName = '';
     final User? user = FirebaseAuth.instance.currentUser;
 
     if (user != null) {
@@ -94,101 +102,137 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
                 .get();
         final Map<String, dynamic> data = doc.data() ?? <String, dynamic>{};
 
-        role = AppRoles.normalize(data['role']?.toString());
-        userName = (data['name'] ?? '').toString().trim();
+        resolvedRole = AppRoles.normalize(data['role']?.toString());
+        resolvedName = (data['name'] ?? '').toString().trim();
       } catch (_) {
         // نكمل ببيانات حساب الدخول.
       }
     }
 
-    if (userName.isEmpty) {
-      userName = (user?.displayName ?? '').trim();
+    if (resolvedName.isEmpty) {
+      resolvedName = (user?.displayName ?? '').trim();
     }
 
-    final bool isFinanceManager = role == AppRoles.financialManager;
-    final bool canEdit = role == AppRoles.projectAccountant;
+    _role = resolvedRole;
+    _userName = resolvedName;
 
-    List<_AccountantInfo> accountants = const <_AccountantInfo>[];
-    List<_ProjectRef> projects = const <_ProjectRef>[];
-    Map<String, int> deptRoleCounts = const <String, int>{};
+    if (!isFinanceManager) return;
 
-    if (isFinanceManager) {
-      final GovernorateScope governorate =
-          await GovernorateScope.current();
-      if (!governorate.isValid || !governorate.isScoped) {
-        throw StateError('تعذر حسم نطاق المحافظة للمدير المالي.');
-      }
+    try {
+      _governorate = await GovernorateScope.current();
+    } catch (_) {
+      _governorate = null;
+    }
+  }
 
-      try {
-        final QuerySnapshot<Map<String, dynamic>> users = await governorate
+
+  /// بثّ مباشر للوحة: لقطة السندات والقيود والرصيد الافتتاحي من
+  /// [AccountingService.watchSnapshot]، ودور المستخدم وبيانات
+  /// المحاسبين والمشاريع (للمدير المالي) بثوثًا أيضًا، فنفس
+  /// الأرصدة والقوائم في أي متصفح آخر دون تحديث يدوي. تعذّر
+  /// قراءة أي قائمة جانبية لا يوقف اللوحة (قيم افتراضية)، ونطاق
+  /// المحافظة يبقى شرطًا صلبًا كما في التحميل الواحد.
+  Stream<_DashboardData> _watch() async* {
+    final Stream<AccountingSnapshot> snapshotStream =
+        _service.watchSnapshot(projectId: widget.scope.projectId);
+
+    if (!isFinanceManager) {
+      yield* snapshotStream.map(
+        (snapshot) => _DashboardData(
+          snapshot: snapshot,
+          role: _role,
+          userName: _userName,
+          isFinanceManager: isFinanceManager,
+          canEdit: canEdit,
+          accountants: const <_AccountantInfo>[],
+          projects: const <_ProjectRef>[],
+          deptRoleCounts: const <String, int>{},
+        ),
+      );
+      return;
+    }
+
+    if (governorate == null) {
+      yield* snapshotStream.map(
+        (_) => throw StateError('تعذّر حسم نطاق المحافظة للمدير المالي.'),
+      );
+      return;
+    }
+
+    final Stream<(_AccountantInfo, Map<String, int>)> accountantsStream =
+        governorate
             .usersQuery(FirebaseFirestore.instance.collection('users'))
-            .get();
+            .snapshots()
+            .map((users) {
+      final Map<String, int> counters = <String, int>{};
+      final List<_AccountantInfo> list = users.docs.where((doc) {
+        final Map<String, dynamic> data = doc.data();
+        final normalized = AppRoles.normalize(data['role']?.toString());
+        final AccountingScope accountantScope =
+            AccountingScope.fromUserData(data);
+        if (widget.scope.isScoped &&
+            accountantScope.projectId != widget.scope.projectId) {
+          return false;
+        }
+        counters[normalized] = (counters[normalized] ?? 0) + 1;
+        return normalized == AppRoles.projectAccountant;
+      }).map((doc) {
+        final Map<String, dynamic> data = doc.data();
+        final AccountingScope accountantScope =
+            AccountingScope.fromUserData(data);
 
-        final Map<String, int> roleCounts = <String, int>{};
-        accountants = users.docs
-            .where((doc) {
-              final Map<String, dynamic> data = doc.data();
-              final normalized = AppRoles.normalize(data['role']?.toString());
-              final AccountingScope accountantScope =
-                  AccountingScope.fromUserData(data);
-              if (widget.scope.isScoped &&
-                  accountantScope.projectId != widget.scope.projectId) {
-                return false;
-              }
-              roleCounts[normalized] = (roleCounts[normalized] ?? 0) + 1;
-              return normalized == AppRoles.projectAccountant;
-            })
-            .map((doc) {
-              final Map<String, dynamic> data = doc.data();
-              final AccountingScope accountantScope =
-                  AccountingScope.fromUserData(data);
+        return _AccountantInfo(
+          name: (data['name'] ?? '').toString().trim(),
+          username: (data['username'] ?? '').toString().trim(),
+          active: data['active'] != false,
+          projectId: accountantScope.projectId,
+          project: accountantScope.label,
+          hasProject: accountantScope.isScoped,
+        );
+      }).toList();
+      return (list, counters);
+    }).handleError((Object _) {
+      return (const <_AccountantInfo>[], const <String, int>{});
+    });
 
-              return _AccountantInfo(
-                name: (data['name'] ?? '').toString().trim(),
-                username: (data['username'] ?? '').toString().trim(),
-                active: data['active'] != false,
-                projectId: accountantScope.projectId,
-                project: accountantScope.label,
-                hasProject: accountantScope.isScoped,
-              );
-            })
-            .toList();
-        deptRoleCounts = roleCounts;
-      } catch (_) {
-        // القائمة اختيارية للعرض؛ تعذّرها لا يوسّع النطاق.
-      }
+    final Stream<List<_ProjectRef>> projectsStream = governorate
+        .projectsQuery(FirebaseFirestore.instance.collection('projects'))
+        .snapshots()
+        .map(
+          (projSnap) => projSnap.docs
+              .where(
+                (d) =>
+                    d.data()['isActive'] != false &&
+                    (!widget.scope.isScoped || d.id == widget.scope.projectId),
+              )
+              .map(
+                (d) => _ProjectRef(
+                  id: d.id,
+                  code: (d.data()['code'] ?? '').toString().trim(),
+                  name: (d.data()['name'] ?? '').toString().trim(),
+                ),
+              )
+              .toList()
+            ..sort((a, b) => a.name.compareTo(b.name)),
+        )
+        .handleError((Object _) => const <_ProjectRef>[]);
 
-      try {
-        final QuerySnapshot<Map<String, dynamic>> projSnap = await governorate
-            .projectsQuery(FirebaseFirestore.instance.collection('projects'))
-            .get();
-        projects = projSnap.docs
-            .where((d) =>
-                d.data()['isActive'] != false &&
-                (!widget.scope.isScoped || d.id == widget.scope.projectId))
-            .map(
-              (d) => _ProjectRef(
-                id: d.id,
-                code: (d.data()['code'] ?? '').toString().trim(),
-                name: (d.data()['name'] ?? '').toString().trim(),
-              ),
-            )
-            .toList()
-          ..sort((a, b) => a.name.compareTo(b.name));
-      } catch (_) {
-        // القائمة الاختيارية لا توسّع نطاق المحافظة.
-      }
-    }
-
-    return _DashboardData(
-      snapshot: snapshot,
-      role: role,
-      userName: userName,
-      isFinanceManager: isFinanceManager,
-      canEdit: canEdit,
-      accountants: accountants,
-      projects: projects,
-      deptRoleCounts: deptRoleCounts,
+    yield* combineLatest3<AccountingSnapshot,
+            (_AccountantInfo, Map<String, int>), List<_ProjectRef>>(
+      snapshotStream,
+      accountantsStream,
+      projectsStream,
+    ).map(
+      (values) => _DashboardData(
+        snapshot: values.$1,
+        role: _role,
+        userName: _userName,
+        isFinanceManager: isFinanceManager,
+        canEdit: canEdit,
+        accountants: values.$2.$1,
+        projects: values.$3,
+        deptRoleCounts: values.$2.$2,
+      ),
     );
   }
 
@@ -257,8 +301,8 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
           onPressed: _logout,
         ),
       ],
-      child: FutureBuilder<_DashboardData>(
-        future: _future,
+      child: StreamBuilder<_DashboardData>(
+        stream: _stream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return AppError(
@@ -311,7 +355,7 @@ class _AccountingDashboardPageState extends State<AccountingDashboardPage> {
           return RefreshIndicator(
             onRefresh: () async {
               _reload();
-              await _future;
+              await _stream.first;
             },
             child: AppContentFrame(
               maxWidth: 1280,

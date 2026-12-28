@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../core/services/project_access.dart';
 import '../../core/utils/costs.dart';
+import '../../core/utils/stream_combine.dart';
 import 'accounting_models.dart';
 
 // ============================================================
@@ -209,17 +212,12 @@ class AccountingService {
   // القراءة
   // ==========================================================
 
-  /// يقرأ السندات.
-  ///
-  /// [projectId] غير الفارغ يقيّد القراءة بسندات هذا المشروع فقط
-  /// (سندات بلا مشروع لا تظهر).
-  Future<List<Voucher>> loadVouchers({
+  Query<Map<String, dynamic>> _vouchersQuery({
     VoucherKind? kind,
-    String projectId = '',
-  }) async {
+    String scope = '',
+  }) {
     Query<Map<String, dynamic>> query = _vouchers;
 
-    final String scope = projectId.trim();
     if (scope.isNotEmpty) {
       // projectId وحده يمنع تنزيل سندات المحافظات الأخرى.
       query = query.where('projectId', isEqualTo: scope);
@@ -228,7 +226,14 @@ class AccountingService {
       query = query.where('kind', isEqualTo: kind.key);
     }
 
-    final QuerySnapshot<Map<String, dynamic>> snapshot = await query.get();
+    return query;
+  }
+
+  List<Voucher> _vouchersFrom(
+    QuerySnapshot<Map<String, dynamic>> snapshot,
+    String scope,
+    VoucherKind? kind,
+  ) {
     final List<Voucher> vouchers = snapshot.docs
         .map((doc) => Voucher.fromMap(doc.id, doc.data()))
         .where((voucher) =>
@@ -251,17 +256,45 @@ class AccountingService {
     return vouchers;
   }
 
-  /// يقرأ القيود اليومية، ومتى مُرِّر [projectId] يقتصر على قيود
-  /// هذا المشروع فقط.
-  Future<List<JournalEntry>> loadJournalEntries({
+  /// يقرأ السندات.
+  ///
+  /// [projectId] غير الفارغ يقيّد القراءة بسندات هذا المشروع فقط
+  /// (سندات بلا مشروع لا تظهر).
+  Future<List<Voucher>> loadVouchers({
+    VoucherKind? kind,
     String projectId = '',
   }) async {
     final String scope = projectId.trim();
+    final QuerySnapshot<Map<String, dynamic>> snapshot =
+        await _vouchersQuery(kind: kind, scope: scope).get();
+    return _vouchersFrom(snapshot, scope, kind);
+  }
+
+  /// بثّ مباشر للسندات بنفس قيود [loadVouchers] تمامًا: أي سند
+  /// يُنشأ أو يُعدَّل أو يُحذف في أي متصفح يصل فورًا إلى كل
+  /// الشاشات المفتوحة على هذا البث دون تحديث يدوي.
+  Stream<List<Voucher>> watchVouchers({
+    VoucherKind? kind,
+    String projectId = '',
+  }) {
+    final String scope = projectId.trim();
+    return _vouchersQuery(kind: kind, scope: scope)
+        .snapshots()
+        .map((snapshot) => _vouchersFrom(snapshot, scope, kind));
+  }
+
+  Query<Map<String, dynamic>> _journalQuery(String scope) {
     Query<Map<String, dynamic>> query = _journal;
     if (scope.isNotEmpty) {
       query = query.where('projectId', isEqualTo: scope);
     }
-    final QuerySnapshot<Map<String, dynamic>> snapshot = await query.get();
+    return query;
+  }
+
+  List<JournalEntry> _entriesFrom(
+    QuerySnapshot<Map<String, dynamic>> snapshot,
+    String scope,
+  ) {
     final List<JournalEntry> entries = snapshot.docs
         .map((doc) => JournalEntry.fromMap(doc.id, doc.data()))
         .where((entry) => scope.isEmpty || entry.projectId == scope)
@@ -282,6 +315,27 @@ class AccountingService {
     return entries;
   }
 
+  /// يقرأ القيود اليومية، ومتى مُرِّر [projectId] يقتصر على قيود
+  /// هذا المشروع فقط.
+  Future<List<JournalEntry>> loadJournalEntries({
+    String projectId = '',
+  }) async {
+    final String scope = projectId.trim();
+    final QuerySnapshot<Map<String, dynamic>> snapshot =
+        await _journalQuery(scope).get();
+    return _entriesFrom(snapshot, scope);
+  }
+
+  /// بثّ مباشر للقيود اليومية بنفس قيود [loadJournalEntries].
+  Stream<List<JournalEntry>> watchJournalEntries({
+    String projectId = '',
+  }) {
+    final String scope = projectId.trim();
+    return _journalQuery(scope)
+        .snapshots()
+        .map((snapshot) => _entriesFrom(snapshot, scope));
+  }
+
   /// الرصيد الافتتاحي: للمشروع [projectId] إن مُرِّر، وإلا رصيد
   /// الوحدة كاملة.
   Future<OpeningBalance> loadOpeningBalance({
@@ -292,6 +346,44 @@ class AccountingService {
 
     final DocumentSnapshot<Map<String, dynamic>> snapshot = await ref.get();
     return OpeningBalance.fromMap(snapshot.data());
+  }
+
+  /// بثّ مباشر للرصيد الافتتاحي بنفس قاعدة [loadOpeningBalance].
+  Stream<OpeningBalance> watchOpeningBalance({
+    String projectId = '',
+  }) {
+    final DocumentReference<Map<String, dynamic>> ref =
+        projectId.trim().isEmpty ? _openingRef : _openingRefFor(projectId);
+
+    return ref
+        .snapshots()
+        .map((snapshot) => OpeningBalance.fromMap(snapshot.data()));
+  }
+
+  /// يضيف رصيدًا افتتاحيًا واحدًا إلى [opening] بقاعدة النطاق
+  /// نفسها التي استخدمها [loadOpeningBalances] قبل البث المباشر.
+  void _collectOpeningInto(
+    Map<String, OpeningBalance> opening,
+    String documentId,
+    Map<String, dynamic> data,
+    ProjectAccess access,
+  ) {
+    final bool looksLikeOpening = documentId == 'opening' ||
+        documentId.startsWith('opening_') ||
+        data.containsKey('cash') ||
+        data.containsKey('bank');
+    if (!looksLikeOpening) return;
+
+    String projectId = (data['projectId'] ?? '').toString().trim();
+    if (projectId.isEmpty && documentId.startsWith('opening_')) {
+      projectId = documentId.substring('opening_'.length);
+    }
+    if (projectId.isEmpty) {
+      if (!access.unrestricted) return;
+    } else if (!access.allows(projectId)) {
+      return;
+    }
+    opening[projectId] = OpeningBalance.fromMap(data);
   }
 
   /// الأرصدة الافتتاحية للمشاريع المسموحة فقط. الحساب العام وحده
@@ -307,32 +399,13 @@ class AccountingService {
 
     final Map<String, OpeningBalance> opening = <String, OpeningBalance>{};
 
-    void addOpening(String documentId, Map<String, dynamic> data) {
-      final bool looksLikeOpening = documentId == 'opening' ||
-          documentId.startsWith('opening_') ||
-          data.containsKey('cash') ||
-          data.containsKey('bank');
-      if (!looksLikeOpening) return;
-
-      String projectId = (data['projectId'] ?? '').toString().trim();
-      if (projectId.isEmpty && documentId.startsWith('opening_')) {
-        projectId = documentId.substring('opening_'.length);
-      }
-      if (projectId.isEmpty) {
-        if (!resolvedAccess.unrestricted) return;
-      } else if (!resolvedAccess.allows(projectId)) {
-        return;
-      }
-      opening[projectId] = OpeningBalance.fromMap(data);
-    }
-
     final CollectionReference<Map<String, dynamic>> settings =
         _db.collection('finance_settings');
     if (resolvedAccess.unrestricted) {
       final QuerySnapshot<Map<String, dynamic>> snapshot =
           await settings.get();
       for (final doc in snapshot.docs) {
-        addOpening(doc.id, doc.data());
+        _collectOpeningInto(opening, doc.id, doc.data(), resolvedAccess);
       }
       return opening;
     }
@@ -343,12 +416,76 @@ class AccountingService {
       try {
         final DocumentSnapshot<Map<String, dynamic>> doc =
             await _openingRefFor(projectId).get();
-        if (doc.exists) addOpening(doc.id, doc.data() ?? <String, dynamic>{});
+        if (doc.exists) {
+          _collectOpeningInto(
+            opening,
+            doc.id,
+            doc.data() ?? <String, dynamic>{},
+            resolvedAccess,
+          );
+        }
       } catch (_) {
         // سجل قديم أو خارج النطاق لا يوسّع الصلاحية ولا يوقف بقية المشاريع.
       }
     }
     return opening;
+  }
+
+  /// بثّ مباشر للأرصدة الافتتاحية بنفس قاعدة [loadOpeningBalances]
+  /// ونطاقها تمامًا، فيتحدث الرصيد الافتتاحي في كل الشاشات فور
+  /// حفظه من أي متصفح.
+  Stream<Map<String, OpeningBalance>> watchOpeningBalances({
+    ProjectAccess? access,
+  }) async* {
+    final ProjectAccess resolvedAccess = access ?? await ProjectAccess.resolve();
+    if (!resolvedAccess.isResolved || !resolvedAccess.scope.isValid) {
+      throw StateError('تعذر التحقق من نطاق الأرصدة الافتتاحية.');
+    }
+
+    if (resolvedAccess.unrestricted) {
+      yield* _db.collection('finance_settings').snapshots().map((snapshot) {
+        final Map<String, OpeningBalance> opening =
+            <String, OpeningBalance>{};
+        for (final doc in snapshot.docs) {
+          _collectOpeningInto(opening, doc.id, doc.data(), resolvedAccess);
+        }
+        return opening;
+      });
+      return;
+    }
+
+    final List<String> projectIds = resolvedAccess.projectIds.toList()..sort();
+    final List<Stream<Map<String, OpeningBalance>>> streams =
+        <Stream<Map<String, OpeningBalance>>>[
+      for (final String projectId in projectIds)
+        if (resolvedAccess.allows(projectId))
+          _openingRefFor(projectId).snapshots().map((doc) {
+            final Map<String, OpeningBalance> opening =
+                <String, OpeningBalance>{};
+            if (doc.exists) {
+              _collectOpeningInto(
+                opening,
+                doc.id,
+                doc.data() ?? <String, dynamic>{},
+                resolvedAccess,
+              );
+            }
+            return opening;
+          }),
+    ];
+
+    if (streams.isEmpty) {
+      yield <String, OpeningBalance>{};
+      return;
+    }
+
+    yield* combineLatestAll<Map<String, OpeningBalance>>(streams).map((maps) {
+      final Map<String, OpeningBalance> opening = <String, OpeningBalance>{};
+      for (final map in maps) {
+        opening.addAll(map);
+      }
+      return opening;
+    });
   }
 
   /// يقرأ السندات والقيود والرصيد الافتتاحي معًا.
@@ -370,6 +507,81 @@ class AccountingService {
       movements: buildCashMovements(vouchers: vouchers, entries: entries),
       scopeProjectId: scope,
     );
+  }
+
+  /// يدمج لقطات عدة مشاريع في لقطة واحدة: سندات وقيود كلها،
+  /// ورصيد افتتاحي مجموع. كانت هذه القاعدة مكررة في صفحات
+  /// التقارير والمراجعة والميزانية؛ جُمعت هنا حتى لا تنحرف.
+  static AccountingSnapshot mergeSnapshots(
+    List<AccountingSnapshot> parts,
+  ) {
+    final List<Voucher> vouchers = <Voucher>[
+      for (final part in parts) ...part.vouchers,
+    ];
+    final List<JournalEntry> entries = <JournalEntry>[
+      for (final part in parts) ...part.entries,
+    ];
+    final OpeningBalance opening = OpeningBalance(
+      cash: parts.fold<double>(0, (sum, part) => sum + part.opening.cash),
+      bank: parts.fold<double>(0, (sum, part) => sum + part.opening.bank),
+    );
+    return AccountingSnapshot(
+      vouchers: vouchers,
+      entries: entries,
+      opening: opening,
+      movements: buildCashMovements(vouchers: vouchers, entries: entries),
+    );
+  }
+
+  /// بثّ مباشر للسندات والقيود والرصيد الافتتاحي معًا، بقيود
+  /// [loadSnapshot] نفسها: أي كتابة مالية في أي متصفح تصل فورًا
+  /// إلى الشاشات المفتوحة على هذا البث (صندوق/تقارير/ميزانية/
+  /// مراجعة) دون تحديث يدوي.
+  Stream<AccountingSnapshot> watchSnapshot({String projectId = ''}) {
+    final String scope = projectId.trim();
+    return combineLatest3<List<Voucher>, List<JournalEntry>, OpeningBalance>(
+      watchVouchers(projectId: scope),
+      watchJournalEntries(projectId: scope),
+      watchOpeningBalance(projectId: scope),
+    ).map(
+      (values) => AccountingSnapshot(
+        vouchers: values.$1,
+        entries: values.$2,
+        opening: values.$3,
+        movements: buildCashMovements(
+          vouchers: values.$1,
+          entries: values.$2,
+        ),
+        scopeProjectId: scope,
+      ),
+    );
+  }
+
+  /// بثّ لقطات مشاريع محددة بترتيب [projectIds] نفسه، فيقترن كل
+  /// رصيد افتتاحي بمشروعه كما في القراءة الواحدة.
+  Stream<List<AccountingSnapshot>> watchProjectSnapshots(
+    List<String> projectIds,
+  ) {
+    return combineLatestAll<AccountingSnapshot>(
+      <Stream<AccountingSnapshot>>[
+        for (final String projectId in projectIds)
+          watchSnapshot(projectId: projectId),
+      ],
+    );
+  }
+
+  /// بثّ مدمج لمشاريع محددة ([mergeSnapshots])، وهو المكافئ
+  /// المباشر لدمج قراءات `loadSnapshot` لكل مشروع على حدة.
+  Stream<AccountingSnapshot> watchMergedSnapshot(
+    List<String> projectIds,
+  ) {
+    final List<String> ids = <String>[
+      for (final String projectId in projectIds)
+        if (projectId.trim().isNotEmpty) projectId.trim(),
+    ];
+    if (ids.isEmpty) return watchSnapshot();
+    if (ids.length == 1) return watchSnapshot(projectId: ids.first);
+    return watchProjectSnapshots(ids).map(mergeSnapshots);
   }
 
   // ==========================================================
@@ -999,19 +1211,42 @@ class AccountingService {
     return itemTaxRateOverrideOf(itemData);
   }
 
-  Future<List<ProjectCashAccount>> loadProjectCashAccounts({
-    String projectId = '',
-  }) async {
-    final String scope = projectId.trim();
-    Query<Map<String, dynamic>> query = _db.collection('project_cash_accounts');
+  Query<Map<String, dynamic>> _cashAccountsQuery(String scope) {
+    Query<Map<String, dynamic>> query =
+        _db.collection('project_cash_accounts');
     if (scope.isNotEmpty) {
       query = query.where('projectId', isEqualTo: scope);
     }
-    final snapshot = await query.get();
+    return query;
+  }
+
+  List<ProjectCashAccount> _cashAccountsFrom(
+    QuerySnapshot<Map<String, dynamic>> snapshot,
+    String scope,
+  ) {
     return snapshot.docs
         .map((d) => ProjectCashAccount.fromMap(d.id, d.data()))
         .where((acc) => scope.isEmpty || acc.projectId == scope)
         .toList();
+  }
+
+  Future<List<ProjectCashAccount>> loadProjectCashAccounts({
+    String projectId = '',
+  }) async {
+    final String scope = projectId.trim();
+    final snapshot = await _cashAccountsQuery(scope).get();
+    return _cashAccountsFrom(snapshot, scope);
+  }
+
+  /// بثّ مباشر لحسابات صندوق المشروع بنفس قيود
+  /// [loadProjectCashAccounts].
+  Stream<List<ProjectCashAccount>> watchProjectCashAccounts({
+    String projectId = '',
+  }) {
+    final String scope = projectId.trim();
+    return _cashAccountsQuery(scope)
+        .snapshots()
+        .map((snapshot) => _cashAccountsFrom(snapshot, scope));
   }
 
   Future<ProjectCashAccount> ensureProjectCashBox(String projectId) async {

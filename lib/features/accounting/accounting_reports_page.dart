@@ -57,16 +57,18 @@ class _AccountingReportsPageState extends State<AccountingReportsPage> {
         canViewAllProjects: widget.canViewAllProjects,
       );
 
-  late Future<AccountingSnapshot> _future;
+  late Stream<AccountingSnapshot> _stream;
   _ReportPeriod _period = _ReportPeriod.thisMonth;
 
   @override
   void initState() {
     super.initState();
-    _future = _loadSnapshot();
+    _stream = _watchSnapshot();
   }
 
-  Future<AccountingSnapshot> _loadSnapshot() async {
+  /// بثّ مباشر بنفس نطاق التحميل الواحد وقاعدة الدمج:
+  /// مشروع واحد، أو العام كله، أو دمج مشاريع الإسناد كلها.
+  Stream<AccountingSnapshot> _watchSnapshot() async* {
     final ProjectAccess? access = widget.access;
     final String projectId = widget.scope.projectId.trim();
     if (access != null && (!access.isResolved || !access.scope.isValid)) {
@@ -76,38 +78,20 @@ class _AccountingReportsPageState extends State<AccountingReportsPage> {
       if (access != null && !access.allows(projectId)) {
         throw StateError('المشروع خارج نطاق المحافظة أو الإسناد.');
       }
-      return _service.loadSnapshot(projectId: projectId);
+      yield* _service.watchSnapshot(projectId: projectId);
+      return;
     }
     if (access == null || access.unrestricted) {
-      return _service.loadSnapshot();
+      yield* _service.watchSnapshot();
+      return;
     }
 
-    final List<AccountingSnapshot> parts = await Future.wait(
-      access.projectIds.map(
-        (id) => _service.loadSnapshot(projectId: id),
-      ),
-    );
-    final List<Voucher> vouchers = <Voucher>[
-      for (final part in parts) ...part.vouchers,
-    ];
-    final List<JournalEntry> entries = <JournalEntry>[
-      for (final part in parts) ...part.entries,
-    ];
-    final OpeningBalance opening = OpeningBalance(
-      cash: parts.fold<double>(0, (sum, part) => sum + part.opening.cash),
-      bank: parts.fold<double>(0, (sum, part) => sum + part.opening.bank),
-    );
-    return AccountingSnapshot(
-      vouchers: vouchers,
-      entries: entries,
-      opening: opening,
-      movements: buildCashMovements(vouchers: vouchers, entries: entries),
-    );
+    yield* _service.watchMergedSnapshot(access.projectIds);
   }
 
   void _reload() {
     setState(() {
-      _future = _loadSnapshot();
+      _stream = _watchSnapshot();
     });
   }
 
@@ -157,8 +141,8 @@ class _AccountingReportsPageState extends State<AccountingReportsPage> {
           onPressed: _reload,
         ),
       ],
-      child: FutureBuilder<AccountingSnapshot>(
-        future: _future,
+      child: StreamBuilder<AccountingSnapshot>(
+        stream: _stream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return AppError(
@@ -211,7 +195,7 @@ class _AccountingReportsPageState extends State<AccountingReportsPage> {
           return RefreshIndicator(
             onRefresh: () async {
               _reload();
-              await _future;
+              await _stream.first;
             },
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
