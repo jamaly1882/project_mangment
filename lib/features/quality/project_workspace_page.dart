@@ -143,7 +143,7 @@ class ProjectWorkspacePage extends StatelessWidget {
               color: AppColors.info,
               title: 'استيراد الكلفة',
               subtitle:
-                  'اختر ملف Excel الخاص بهذا المشروع: بنود العقد وتكاليف '
+                  'اختر ملف Excel واحدًا يحتوي كل شيء: بنود العقد وتكاليف '
                   'المواد الأولية وغير الأولية والمعدات وأجور السائقين '
                   'والعمالة والمصروفات الأخرى، بعد المعاينة.',
               onTap: () => _openExcelImport(context),

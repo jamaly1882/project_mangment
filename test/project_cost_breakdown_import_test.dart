@@ -386,6 +386,36 @@ void main() {
       CostBreakdownCategory.driversSupervisors,
     );
 
+    // حتى بلا اسم ورقة: عنوان القسم يكفي (ملف متراكم في ورقة واحدة).
+    expect(
+      CostBreakdownExcelParser.detectCategory(
+        '',
+        'تكلفة الأجور المباشره ( السائقين )',
+        'رقم البند | تفاصيل عقد المشروع | تفاصيل الاجور | العدد | سعر الوحده',
+      ),
+      CostBreakdownCategory.driversSupervisors,
+    );
+
+    // قسم المواد الأولية يُعرف من أعمدته حتى لو فقد عنوانه (ملف متراكم).
+    expect(
+      CostBreakdownExcelParser.detectCategory(
+        '',
+        '',
+        'رقم البند | تفاصيل عقد المشروع | صنف المادة | الوحدة | سعر الوحده',
+      ),
+      CostBreakdownCategory.rawMaterial,
+    );
+
+    // و«غير أولية» تفوز بأولويتها على «المواد المباشرة» من العنوان.
+    expect(
+      CostBreakdownExcelParser.detectCategory(
+        '',
+        'تكلفة المواد المباشره ( الغير أولية )',
+        'رقم البند | تفاصيل عقد المشروع | صنف المادة | الوحدة | سعر الوحده',
+      ),
+      CostBreakdownCategory.nonRawMaterial,
+    );
+
     expect(
       CostBreakdownExcelParser.detectCategory(
         'المعدات',
@@ -667,5 +697,129 @@ void main() {
     // البند الأول يحمل سطريه (المواسير واللي) والصفوف المدمجة بلا أسماء
     // لا تضيف أسطرًا.
     expect(result.groups.first.lines[CostLineKind.rawMaterial]!.length, 2);
+  });
+
+  test('كل الأقسام متتابعة في ورقة واحدة تُقرأ كلها بأقسامها الصحيحة', () {
+    // ملف واحد بورقة واحدة: كل قسم له عنوانه وصف أعمدته الخاص، والأقسام
+    // متتابعة تحت بعضها كما تُصدَّر من نظام التكلفة.
+    final List<List<String>> rows = <List<String>>[
+      <String>['التكلفة التقديرية والموازنة لمشروع تاهيل وترميم شارع 28'],
+      ..._contractItemsSheet().sublist(1),
+      <String>['تكلفة المواد المباشره ( ألاولية :- اسمنت - كري - رمل - احجار - حديد - اسفلت )'],
+      ..._materialsSheet().sublist(1),
+      <String>['تكلفة المواد المباشره ( الغير أولية )'],
+      ..._materialsSheet(nonRaw: true).sublist(1),
+      <String>['تكلفة الأجور المباشره ( العمالة )'],
+      ..._laborSheet().sublist(1),
+      <String>['تكلفة الأجور المباشره ( السائقين )'],
+      ..._laborSheet(drivers: true).sublist(1),
+      <String>['تكلفة مصروفات المعدات'],
+      ..._equipmentSheet().sublist(1),
+      <String>['تكلفة المصروفات الأخرى المباشرة غير المواد والأجور'],
+      ..._otherExpensesSheet().sublist(1),
+    ];
+
+    final CostBreakdownParseResult result = CostBreakdownExcelParser.parseSheets(
+      <BoqRawSheet>[BoqRawSheet(name: 'التكلفة التقديرية', rows: rows)],
+    );
+
+    expect(result.ok, isTrue);
+    expect(result.groups.length, 2);
+    expect(result.foundCategories.length, 6);
+    expect(result.foundCategories, containsAll(<CostLineKind>[
+      CostLineKind.rawMaterial,
+      CostLineKind.nonRawMaterial,
+      CostLineKind.labor,
+      CostLineKind.driversSupervisors,
+      CostLineKind.equipment,
+      CostLineKind.otherExpense,
+    ]));
+    expect(result.contractItemsCount, 2);
+    expect(result.warnings, isEmpty);
+
+    // البند الأول يحمل أسطر كل الأقسام الستة.
+    final CostBreakdownGroup first =
+        result.groups.firstWhere((CostBreakdownGroup g) => g.serialNumber == 1);
+    expect(first.itemName, contains('انابيب PVC'));
+    expect(first.lines[CostLineKind.rawMaterial]!.length, 2);
+    expect(first.lines[CostLineKind.nonRawMaterial]!.length, 2);
+    expect(first.lines[CostLineKind.labor]!.length, 2);
+    expect(first.lines[CostLineKind.driversSupervisors]!.length, 2);
+    expect(first.lines[CostLineKind.equipment]!.length, 2);
+    expect(first.lines[CostLineKind.otherExpense]!.length, 2);
+
+    // الأقسام لم تتداخل: كل سطر في قسمه.
+    expect(first.lines[CostLineKind.labor]![0]['job'], 'معلم بناء');
+    expect(
+      first.lines[CostLineKind.driversSupervisors]![0]['job'],
+      'سائق قلاب 30 طن',
+    );
+    expect(first.lines[CostLineKind.equipment]![0]['equipmentType'], 'قلاب 30 طن');
+    expect(first.lines[CostLineKind.otherExpense]![0]['expenseName'], 'نقل الحديد');
+
+    // مجاميع الأقسام مطابقة لقراءة الأوراق المنفصلة.
+    final Map<CostLineKind, double> totals = result.totals();
+    expect(totals[CostLineKind.rawMaterial], 4070000 + 480000 + 51600 + 102000);
+    expect(totals[CostLineKind.equipment], 660000 + 560000 + 210000);
+  });
+
+  test('تكرار رأس القسم عند انتقال الصفحات يُعد استمرارًا لا قسمًا جديدًا', () {
+    // ورقة المعدات: الرأس يتكرر في منتصف بيانات البند الأول (نفس أعمدة
+    // القسم)، فتُقرأ الأسطر بعده كسطور لنفس البند لا قسمًا جديدًا.
+    final List<List<String>> body = _equipmentSheet().sublist(1);
+    final List<List<String>> rows = <List<String>>[
+      <String>['تكلفة مصروفات المعدات'],
+      body[0],
+      body[1],
+      body[0],
+      body[2],
+      body[3],
+    ];
+
+    final CostBreakdownParseResult result = CostBreakdownExcelParser.parseSheets(
+      <BoqRawSheet>[BoqRawSheet(name: 'المعدات', rows: rows)],
+    );
+
+    expect(result.ok, isTrue);
+    expect(result.groups.length, 2);
+    expect(result.foundCategories, <CostLineKind>{CostLineKind.equipment});
+    expect(result.warnings, isEmpty);
+
+    // البند الأول يحمل قلاب + دركتل (قبل وبعد الرأس المكرر).
+    final CostBreakdownGroup first =
+        result.groups.firstWhere((CostBreakdownGroup g) => g.serialNumber == 1);
+    expect(first.lines[CostLineKind.equipment]!.length, 2);
+    expect(first.lines[CostLineKind.equipment]![0]['equipmentType'], 'قلاب 30 طن');
+    expect(first.lines[CostLineKind.equipment]![1]['equipmentType'], 'دركتل D155');
+
+    final CostBreakdownGroup second =
+        result.groups.firstWhere((CostBreakdownGroup g) => g.serialNumber == 2);
+    expect(second.lines[CostLineKind.equipment]!.length, 1);
+    expect(second.lines[CostLineKind.equipment]![0]['equipmentType'], 'شيول 950');
+  });
+
+  test('قسم بنود العقد وحده في ورقة متراكمة يغذي أسماء البنود دون أسطر', () {
+    // ورقة متراكمة: بنود العقد ثم مصروفات أخرى — بنود العقد تُستخدم
+    // للأسماء فقط ولا تُنتج أسطر تكلفة.
+    final List<List<String>> rows = <List<String>>[
+      <String>['التكلفة التقديرية والموازنة'],
+      ..._contractItemsSheet().sublist(1),
+      <String>['تكلفة المصروفات الأخرى المباشرة غير المواد والأجور'],
+      ..._otherExpensesSheet().sublist(1),
+    ];
+
+    final CostBreakdownParseResult result = CostBreakdownExcelParser.parseSheets(
+      <BoqRawSheet>[BoqRawSheet(name: 'Sheet1', rows: rows)],
+    );
+
+    expect(result.ok, isTrue);
+    expect(result.foundCategories, <CostLineKind>{CostLineKind.otherExpense});
+    expect(result.groups.length, 2);
+    expect(result.contractItemsCount, 2);
+    // أسماء البنود اكتملت من ورقة بنود العقد.
+    expect(
+      result.groups.first.itemName,
+      contains('انابيب PVC'),
+    );
   });
 }

@@ -25,9 +25,11 @@ import 'project_cost_sync.dart';
 //
 // كل بند من بنود العقد يبدأ برقم في عمود «رقم البند» (خلية مدمجة تظهر
 // في أول صف من صفوف البند)، وتشترك صفوف البند في الرقم نفسه حتى يظهر
-// رقم جديد. أسطر التكلفة تُكتب في حقول CostLines الستة المعتمدة على
-// البند (rawMaterialLines ...) مع التكلفة اليدوية عندما لا يطابق
-// الإجمالي معادلة القسم، ثم تُحدَّث مجاميع المشروع.
+// رقم جديد. الأقسام إما ورقة لكل قسم أو كلها متتابعة في ورقة واحدة
+// بفاصل عنوان ورأس أعمدة قبل كل قسم، وقد يتكرر رأس القسم عند انتقال
+// الصفحات فيُعامل استمرارًا. أسطر التكلفة تُكتب في حقول CostLines الستة
+// المعتمدة على البند (rawMaterialLines ...) مع التكلفة اليدوية عندما لا
+// يطابق الإجمالي معادلة القسم، ثم تُحدَّث مجاميع المشروع.
 // =============================================================
 
 /// نوع ورقة/قسم في ملف التكلفة.
@@ -175,15 +177,17 @@ class CostBreakdownImportResult {
 class CostBreakdownExcelParser {
   CostBreakdownExcelParser._();
 
-  /// أقصى عدد صفوف يُفحص لاكتشاف صف الأعمدة.
-  static const int _headerScanLimit = 30;
-
   /// خلية رقمية بالكامل: أرقام وفواصل ومسافات ورموز نسبة/عملة فقط.
   static final RegExp _numericOnlyPattern = RegExp(
     r'^[0-9\u0660-\u0669\u06F0-\u06F9\s,.\u066C\u066B\u066A%\-]+$',
   );
 
-  /// يقرأ كل أوراق الملف ويجمع بنود التكلفة من الأوراق المعروفة.
+  /// يقرأ كل أوراق الملف ويجمع بنود التكلفة من الأقسام المعروفة.
+  ///
+  /// يدعم شكلين للملف:
+  ///   • ورقة لكل قسم (بنود العقد، المواد الأولية وغير الأولية، ...).
+  ///   • كل الأقسام متتابعة في ورقة واحدة، بفاصل عنوان ورأس أعمدة
+  ///     «رقم البند ...» قبل كل قسم، مع تكرار رأس القسم عند انتقال الصفحات.
   static CostBreakdownParseResult parseSheets(List<BoqRawSheet> sheets) {
     final List<CostBreakdownGroup> groups = <CostBreakdownGroup>[];
     final Set<CostLineKind> found = <CostLineKind>{};
@@ -192,56 +196,113 @@ class CostBreakdownExcelParser {
     int contractItemsCount = 0;
 
     for (final BoqRawSheet sheet in sheets) {
-      final int headerRowIndex = _findHeaderRow(sheet.rows);
-      if (headerRowIndex < 0) {
+      final List<int> headerRows = _findAllHeaderRows(sheet.rows);
+      if (headerRows.isEmpty) {
         // ورقة بلا صف أعمدة (مثل ورقة المعلمات العامة) — لا تُستورد.
         continue;
       }
 
-      final String titleText = _rowsText(sheet.rows, 0, headerRowIndex);
-      final String headerText = _rowsText(
-        sheet.rows,
-        headerRowIndex,
-        math.min(headerRowIndex + 2, sheet.rows.length),
-      );
+      // فتح مقطع قسم عند صف الأعمدة، وإغلاقه عند صف الأعمدة التالي
+      // أو نهاية الورقة. رأس مكرر للقسم نفسه يُعد استمرارًا للصفحات.
+      int segmentStart = -1;
+      CostBreakdownCategory segmentCategory = CostBreakdownCategory.unknown;
+      String? prevHeaderSignature;
+      CostBreakdownCategory? lastDetectedCategory;
 
-      final CostBreakdownCategory category =
-          detectCategory(sheet.name, titleText, headerText);
-
-      if (category == CostBreakdownCategory.unknown) continue;
-
-      if (category == CostBreakdownCategory.contractItems) {
-        contractItemsCount +=
-            _collectContractNames(sheet.rows, headerRowIndex, contractNames);
-        continue;
-      }
-
-      final CostLineKind kind = _kindOf(category);
-      final Map<int, CostBreakdownGroup> parsed =
-          _readRows(sheet.rows, headerRowIndex, category);
-      if (parsed.isEmpty) {
-        warnings.add(
-          'الورقة «${sheet.name}» لم تُقرأ منها أسطر تكلفة — '
-          'تحقق من أعمدتها.',
-        );
-        continue;
-      }
-
-      found.add(kind);
-      parsed.forEach((int serialNumber, CostBreakdownGroup sheetGroup) {
-        if (!sheetGroup.hasLines) return;
-        final CostBreakdownGroup group = _findOrAdd(
-          groups,
-          serial: sheetGroup.serial,
-          serialNumber: serialNumber,
-          itemName: sheetGroup.itemName,
-        );
-        sheetGroup.lines.forEach((CostLineKind k, List<Map<String, dynamic>> imported) {
-          for (final Map<String, dynamic> line in imported) {
-            group.addLine(kind, line);
+      void closeSegment(int endRowIndex) {
+        if (segmentStart < 0) return;
+        if (segmentCategory == CostBreakdownCategory.contractItems) {
+          contractItemsCount += _collectContractNames(
+            sheet.rows,
+            segmentStart,
+            endRowIndex,
+            contractNames,
+          );
+        } else {
+          final CostLineKind kind = _kindOf(segmentCategory);
+          final Map<int, CostBreakdownGroup> parsed = _readRows(
+            sheet.rows,
+            segmentStart,
+            endRowIndex,
+            segmentCategory,
+          );
+          if (parsed.isEmpty) {
+            warnings.add(
+              'القسم «${_segmentTitle(sheet.rows, segmentStart)}» '
+              'لم يُقرأ منه أي سطر تكلفة — تحقق من أعمدته.',
+            );
+          } else {
+            found.add(kind);
+            parsed.forEach((int serialNumber, CostBreakdownGroup sheetGroup) {
+              if (!sheetGroup.hasLines) return;
+              final CostBreakdownGroup group = _findOrAdd(
+                groups,
+                serial: sheetGroup.serial,
+                serialNumber: serialNumber,
+                itemName: sheetGroup.itemName,
+              );
+              sheetGroup.lines.forEach(
+                (CostLineKind k, List<Map<String, dynamic>> imported) {
+                  for (final Map<String, dynamic> line in imported) {
+                    group.addLine(kind, line);
+                  }
+                },
+              );
+            });
           }
-        });
-      });
+        }
+        segmentStart = -1;
+        segmentCategory = CostBreakdownCategory.unknown;
+      }
+
+      for (int i = 0; i < headerRows.length; i++) {
+        final int headerRowIndex = headerRows[i];
+        final String titleText = _rowsText(
+          sheet.rows,
+          segmentStart < 0 ? 0 : segmentStart + 1,
+          headerRowIndex,
+        );
+        final String headerText = _rowsText(
+          sheet.rows,
+          headerRowIndex,
+          headerRowIndex + 1,
+        );
+
+        // في الملف متعدد الأوراق اسم الورقة يدل على القسم؛ وفي الملف
+        // المتراكم في ورقة واحدة يُعتمد عنوان القسم وأعمدته فقط.
+        final bool includeSheetName = i == 0;
+        CostBreakdownCategory category = detectCategory(
+          includeSheetName ? sheet.name : '',
+          titleText,
+          headerText,
+        );
+
+        final String signature = _headerSignature(sheet.rows[headerRowIndex]);
+
+        // رأس بلا عناوين معروفة لكنه مطابق لرأس القسم السابق:
+        // تكرار صفحات لنفس القسم (استمرار) وليس قسمًا جديدًا.
+        if (category == CostBreakdownCategory.unknown &&
+            lastDetectedCategory != null &&
+            prevHeaderSignature == signature) {
+          category = lastDetectedCategory;
+        }
+        prevHeaderSignature = signature;
+
+        // رأس غير معروف إطلاقًا: يُتجاهل ويبقى المقطع المفتوح مستمرًا.
+        if (category == CostBreakdownCategory.unknown) continue;
+
+        // رأس مكرر للقسم المفتوح: استمرار صفحات — لا مقطعًا جديدًا.
+        if (segmentCategory == category) continue;
+
+        // قسم جديد: إغلاق المقطع المفتوح وبدء مقطع جديد.
+        closeSegment(headerRowIndex);
+        segmentStart = headerRowIndex;
+        segmentCategory = category;
+        lastDetectedCategory = category;
+      }
+
+      // إغلاق المقطع الأخير حتى نهاية الورقة.
+      closeSegment(sheet.rows.length);
     }
 
     // إكمال الأسماء من ورقة بنود العقد إن كانت فاضية.
@@ -355,7 +416,9 @@ class CostBreakdownExcelParser {
 
   /// يكتشف نوع الورقة من اسمها وعنوانها وصف أعمدتها.
   ///
-  /// النصوص مطبَّعة (بدون همزات وتاء مربوطة) كما في [normalizeArabic].
+  /// النصوص تُطبَّع طرفًا لطرف عبر [_norm] فلا يتأثر الاكتشاف
+  /// بالهمزات أو التاء المربوطة أو الياء الأصلية (السائقين ← السايقين،
+  /// الضرائب ← الضرايب بعد التطبيع).
   static CostBreakdownCategory detectCategory(
     String sheetName,
     String titleText,
@@ -368,64 +431,74 @@ class CostBreakdownExcelParser {
     final String all = '$name $title $header';
     final String titleAndName = '$name $title';
 
-    bool has(String needle) => all.contains(needle);
+    // الإبر تُطبَّع قبل المقارنة حتى تطابق النص المطبَّع دائمًا.
+    bool has(String needle) => all.contains(_norm(needle));
+    bool titleHas(String needle) => titleAndName.contains(_norm(needle));
 
     // ورقة معلمات عامة تذكر كل الأقسام معًا (لوحة النسب والصناديق)
     // لا تُستورد: لا قاعدة أعمدة واحدة تحكمها.
     final int distinctCategoryHints = <String>{
       'السائقين',
-      'العماله',
-      'نوع المعده',
-      'المصروفات الاخري',
-      'الاوليه',
-      'المواد المباشر',
-    }.where((String needle) => titleAndName.contains(needle)).length;
+      'العمالة',
+      'نوع المعدة',
+      'المصروفات الأخرى',
+      'الأولية',
+      'المواد المباشرة',
+    }.where(titleHas).length;
     if (distinctCategoryHints >= 3) {
       return CostBreakdownCategory.unknown;
     }
 
     // 1) ورقة بنود العقد.
-    if (has('بند الاعمال') || has('بنود العقد')) {
+    if (has('بند الأعمال') || has('بنود العقد')) {
       return CostBreakdownCategory.contractItems;
     }
 
-    // 2) أجور السائقين (عنوانها يذكر السائقين وأعمدتها كأعمدة الأجور).
-    if (titleAndName.contains('سائقين') && !has('نوع المعده')) {
-      return CostBreakdownCategory.driversSupervisors;
+    // 2) أجور السائقين والمشرفين (عنوانها يذكرهم وأعمدتها كأعمدة الأجور).
+    if (titleHas('السائقين') || titleHas('المشرفين')) {
+      if (!has('نوع المعدة')) {
+        return CostBreakdownCategory.driversSupervisors;
+      }
     }
 
     // 3) مصروفات المعدات.
-    if (has('نوع المعده') ||
+    if (has('نوع المعدة') ||
         has('مصروفات المعدات') ||
         has('استهلاك الديزل')) {
       return CostBreakdownCategory.equipment;
     }
 
     // 4) تكلفة العمالة.
-    if (has('تفاصيل الاجور') ||
-        has('الاجور المباشر') ||
-        has('العماله') ||
-        has('اجور العماله')) {
+    if (has('تفاصيل الأجور') ||
+        has('الأجور المباشرة') ||
+        has('العمالة') ||
+        has('أجور العمالة')) {
       return CostBreakdownCategory.labor;
     }
 
     // 5) المواد غير الأولية (عنوانها يحمل «الغير أولية»).
-    if (has('غير اوليه') || has('الغير اوليه')) {
+    if (has('غير أولية') || has('الغير أولية')) {
       return CostBreakdownCategory.nonRawMaterial;
     }
 
-    // 6) المواد الأولية.
-    if (has('المواد المباشر') ||
-        has('مواد اوليه') ||
-        has('الاوليه') ||
-        has('اسمنت')) {
+    // 6) المواد الأولية: بعنوانها، أو بأعمدة «صنف/نوع المادة».
+    if (has('المواد المباشرة') ||
+        has('مواد أولية') ||
+        has('الأولية')) {
+      return CostBreakdownCategory.rawMaterial;
+    }
+    if (header.contains(_norm('صنف المادة')) ||
+        header.contains(_norm('نوع المادة'))) {
+      // عنوان القسم قد يكون مفقودًا أو مدمجًا؛ أعمدة المواد تحسم النوع،
+      // و«غير أولية» فُحصت قبلها من العنوان.
       return CostBreakdownCategory.rawMaterial;
     }
 
     // 7) المصروفات الأخرى.
-    if (has('المصروفات الاخري') ||
-        has('مصروفات اخري') ||
-        has('تفاصيل المصروفات')) {
+    if (has('المصروفات الأخرى') ||
+        has('مصروفات أخرى') ||
+        has('تفاصيل المصروفات') ||
+        has('اجمالي تكلفة المصروفات')) {
       return CostBreakdownCategory.otherExpense;
     }
 
@@ -436,23 +509,43 @@ class CostBreakdownExcelParser {
   // قراءة ورقة قسم واحد
   // ============================================================
 
-  /// صف الأعمدة: أول صف يحتوي خلية «رقم البند».
-  static int _findHeaderRow(List<List<String>> rows) {
-    final int limit = math.min(rows.length, _headerScanLimit);
-    for (int r = 0; r < limit; r++) {
+  /// كل صفوف الأعمدة في الورقة: كل صف يحتوي خلية «رقم البند».
+  ///
+  /// في ملف متراكم بورقة واحدة يظهر صف الأعمدة قبل كل قسم، وقد
+  /// يتكرر رأس القسم نفسه عند انتقال الصفحات.
+  static List<int> _findAllHeaderRows(List<List<String>> rows) {
+    final List<int> result = <int>[];
+    for (int r = 0; r < rows.length; r++) {
       for (final String cell in rows[r]) {
         final String n = _norm(cell);
         if (n.contains('رقم البند') || n.contains('رقمالبند')) {
-          return r;
+          result.add(r);
+          break;
         }
       }
     }
-    return -1;
+    return result;
+  }
+
+  /// بصمة صف الأعمدة للمقارنة بين الأقسام وتكرار الصفحات.
+  static String _headerSignature(List<String> headerRow) =>
+      _norm(headerRow.join('|'));
+
+  /// عنوان المقطع من أول سطر نصي قبله (لبناء رسائل التحذير).
+  static String _segmentTitle(List<List<String>> rows, int headerRowIndex) {
+    for (int r = headerRowIndex - 1; r >= 0 && r >= headerRowIndex - 6; r--) {
+      for (final String cell in rows[r]) {
+        final String text = cell.trim();
+        if (text.length >= 4 && _serialNumber(text) == null) return text;
+      }
+    }
+    return 'غير معنون';
   }
 
   static Map<int, CostBreakdownGroup> _readRows(
     List<List<String>> rows,
     int headerRowIndex,
+    int endRowIndex,
     CostBreakdownCategory category,
   ) {
     final _ColumnMap cols = _mapColumns(rows[headerRowIndex], category);
@@ -461,7 +554,8 @@ class CostBreakdownExcelParser {
     final Map<int, CostBreakdownGroup> groups = <int, CostBreakdownGroup>{};
     CostBreakdownGroup? current;
 
-    for (int r = headerRowIndex + 1; r < rows.length; r++) {
+    final int lastRow = math.min(endRowIndex, rows.length);
+    for (int r = headerRowIndex + 1; r < lastRow; r++) {
       final List<String> row = rows[r];
       final String serialText =
           cols.serialColumn == null ? '' : _cell(row, cols.serialColumn!);
@@ -526,12 +620,13 @@ class CostBreakdownExcelParser {
       if (h.isEmpty) continue;
 
       if (cols.serialColumn == null &&
-          (h.contains('رقم البند') || h.contains('رقمالبند'))) {
+          (h.contains(_norm('رقم البند')) || h.contains('رقمالبند'))) {
         cols.serialColumn = c;
         continue;
       }
       if (cols.descColumn == null &&
-          (h.contains('تفاصيل عقد') || h.contains('عقد المشروع'))) {
+          (h.contains(_norm('تفاصيل عقد')) ||
+              h.contains(_norm('عقد المشروع')))) {
         cols.descColumn = c;
         continue;
       }
@@ -540,64 +635,70 @@ class CostBreakdownExcelParser {
         case CostBreakdownCategory.rawMaterial:
         case CostBreakdownCategory.nonRawMaterial:
           if (cols.nameColumn == null &&
-              (h.contains('صنف الماده') || h.contains('نوع الماده'))) {
+              (h.contains(_norm('صنف المادة')) ||
+                  h.contains(_norm('نوع المادة')))) {
             cols.nameColumn = c;
           } else if (cols.unitColumn == null && _isUnitHeader(h)) {
             cols.unitColumn = c;
-          } else if (cols.priceColumn == null && h.contains('سعر الوحده')) {
+          } else if (cols.priceColumn == null &&
+              h.contains(_norm('سعر الوحدة'))) {
             cols.priceColumn = c;
           } else if (cols.quantityColumn == null && _isPlainQuantityHeader(h)) {
             cols.quantityColumn = c;
           } else if (cols.totalQuantityColumn == null &&
-              h.contains('اجمالي الكميه')) {
+              h.contains(_norm('اجمالي الكمية'))) {
             cols.totalQuantityColumn = c;
           } else if (cols.perUnitQuantityColumn == null &&
-              h.contains('الكميه') &&
-              h.contains('لانتاج')) {
+              h.contains(_norm('الكمية')) &&
+              h.contains(_norm('لأنتاج'))) {
             cols.perUnitQuantityColumn = c;
           }
           break;
 
         case CostBreakdownCategory.labor:
         case CostBreakdownCategory.driversSupervisors:
-          if (cols.nameColumn == null && h.contains('تفاصيل الاجور')) {
+          if (cols.nameColumn == null &&
+              h.contains(_norm('تفاصيل الأجور'))) {
             cols.nameColumn = c;
           } else if (cols.unitColumn == null && _isUnitHeader(h)) {
             cols.unitColumn = c;
-          } else if (cols.priceColumn == null && h.contains('سعر الوحده')) {
+          } else if (cols.priceColumn == null &&
+              h.contains(_norm('سعر الوحدة'))) {
             cols.priceColumn = c;
           } else if (cols.countColumn == null && _isCountHeader(h)) {
             cols.countColumn = c;
           } else if (cols.totalQuantityColumn == null &&
-              h.contains('اجمالي الكميه')) {
+              h.contains(_norm('اجمالي الكمية'))) {
             cols.totalQuantityColumn = c;
           } else if (cols.perUnitQuantityColumn == null &&
-              h.contains('الكميه') &&
-              h.contains('لانتاج')) {
+              h.contains(_norm('الكمية')) &&
+              h.contains(_norm('لأنتاج'))) {
             cols.perUnitQuantityColumn = c;
           }
           break;
 
         case CostBreakdownCategory.equipment:
-          if (cols.nameColumn == null && h.contains('نوع المعده')) {
+          if (cols.nameColumn == null && h.contains(_norm('نوع المعدة'))) {
             cols.nameColumn = c;
           } else if (cols.unitColumn == null &&
-              (h.contains('وحده عمل المعده') || h == 'وحده عمل')) {
+              (h.contains(_norm('وحدة عمل المعدة')) ||
+                  h == _norm('وحدة عمل'))) {
             cols.unitColumn = c;
-          } else if (cols.countColumn == null && h.contains('عدد المعده')) {
+          } else if (cols.countColumn == null &&
+              h.contains(_norm('عدد المعدات'))) {
             cols.countColumn = c;
           } else if (cols.workUnitsColumn == null &&
-              h.contains('عدد وحدات العمل')) {
+              h.contains(_norm('عدد وحدات العمل'))) {
             cols.workUnitsColumn = c;
           } else if (cols.quantityColumn == null &&
-              h.contains('عدد وحدات عمل المعده')) {
+              h.contains(_norm('عدد وحدات عمل المعدة'))) {
             cols.quantityColumn = c;
           } else if (cols.adminColumn == null &&
-              h.contains('الرقم الاداري')) {
+              h.contains(_norm('الرقم الإداري'))) {
             cols.adminColumn = c;
-          } else if (cols.priceColumn == null && h.contains('ايجار')) {
+          } else if (cols.priceColumn == null && h.contains(_norm('ايجار'))) {
             // السعر المفضل: شامل المحروقات، وإلا غير شامل.
-            if (h.contains('شامل') && !h.contains('غير')) {
+            if (h.contains(_norm('شامل')) && !h.contains(_norm('غير'))) {
               cols.priceColumn = c;
             } else if (!cols.fallbackPriceColumnFound) {
               cols.fallbackPriceColumn = c;
@@ -607,17 +708,19 @@ class CostBreakdownExcelParser {
           break;
 
         case CostBreakdownCategory.otherExpense:
-          if (cols.nameColumn == null && h.contains('تفاصيل المصروفات')) {
+          if (cols.nameColumn == null &&
+              h.contains(_norm('تفاصيل المصروفات'))) {
             cols.nameColumn = c;
           } else if (cols.unitColumn == null && _isUnitHeader(h)) {
             cols.unitColumn = c;
-          } else if (cols.priceColumn == null && h.contains('سعر الوحده')) {
+          } else if (cols.priceColumn == null &&
+              h.contains(_norm('سعر الوحدة'))) {
             cols.priceColumn = c;
           } else if (cols.quantityColumn == null && _isPlainQuantityHeader(h)) {
             cols.quantityColumn = c;
           } else if (cols.totalColumn == null &&
-              h.contains('اجمالي') &&
-              h.contains('المصروفات')) {
+              h.contains(_norm('اجمالي')) &&
+              h.contains(_norm('المصروفات'))) {
             cols.totalColumn = c;
           }
           break;
@@ -629,13 +732,13 @@ class CostBreakdownExcelParser {
 
       // أعمدة الإجمالي قبل/بعد الضرائب مشتركة بين كل الأقسام.
       if (cols.beforeTaxColumn == null &&
-          h.contains('التكلفه') &&
-          h.contains('قبل')) {
+          h.contains(_norm('التكلفة')) &&
+          h.contains(_norm('قبل'))) {
         cols.beforeTaxColumn = c;
       } else if (cols.withTaxColumn == null &&
-          h.contains('الضرائب') &&
-          h.contains('شامل') &&
-          !h.contains('قبل')) {
+          h.contains(_norm('الضرائب')) &&
+          h.contains(_norm('شامل')) &&
+          !h.contains(_norm('قبل'))) {
         cols.withTaxColumn = c;
       }
     }
@@ -761,10 +864,12 @@ class CostBreakdownExcelParser {
   static int _collectContractNames(
     List<List<String>> rows,
     int headerRowIndex,
+    int endRowIndex,
     Map<String, String> names,
   ) {
     int count = 0;
-    for (int r = headerRowIndex + 1; r < rows.length; r++) {
+    final int lastRow = math.min(endRowIndex, rows.length);
+    for (int r = headerRowIndex + 1; r < lastRow; r++) {
       final List<String> row = rows[r];
       for (int c = 0; c < row.length; c++) {
         final int? serial = _serialNumber(row[c]);
@@ -844,31 +949,33 @@ class CostBreakdownExcelParser {
   }
 
   static bool _isUnitHeader(String h) {
-    if (h.contains('وحده عمل')) return false;
-    if (h.contains('نسب الضرائب')) return false;
-    return h == 'الوحده' || h.contains('الوحده ');
+    if (h.contains(_norm('وحدة عمل'))) return false;
+    if (h.contains(_norm('نسب الضرائب'))) return false;
+    return h == _norm('الوحدة') || h.contains(_norm('الوحدة '));
   }
 
   /// عمود الكمية العادي: ليس الإجمالية ولا لكل إنتاج وحدة.
   static bool _isPlainQuantityHeader(String h) {
-    if (!h.contains('كميه') && !h.contains('الكمية')) return false;
-    if (h.contains('اجمالي') || h.contains('إجمالي')) return false;
-    if (h.contains('لانتاج')) return false;
+    if (!h.contains(_norm('كمية'))) return false;
+    if (h.contains(_norm('اجمالي'))) return false;
+    if (h.contains(_norm('لأنتاج'))) return false;
     return true;
   }
 
   /// عمود العدد: «العدد» أو «عدد المعدات» فقط.
   static bool _isCountHeader(String h) {
-    if (h.contains('عدد وحدات')) return false;
-    if (h.contains('عدد المعده')) return true;
-    return h == 'العدد';
+    if (h.contains(_norm('عدد وحدات'))) return false;
+    if (h.contains(_norm('عدد المعدات'))) return true;
+    return h == _norm('العدد');
   }
 
   /// أساس الأجرة من وحدة الورقة.
+  ///
+  /// الإبر من الجذر (يوم/ساع) لتطابق المفرد والجمع بعد التطبيع.
   static String _wageBasisOf(String unit) {
     final String n = _norm(unit);
-    if (n.contains('يوم')) return 'يومي';
-    if (n.contains('ساع')) return 'ساعي';
+    if (n.contains(_norm('يوم'))) return 'يومي';
+    if (n.contains(_norm('ساع'))) return 'ساعي';
     return 'للوحدة';
   }
 
