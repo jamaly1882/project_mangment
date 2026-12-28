@@ -379,6 +379,9 @@ class _InterimStatementEditorPageState
 
   final List<InterimSectionDraft> _sections = <InterimSectionDraft>[];
 
+  /// بنود المشروع (الاسم، الوحدة، الرقم) لتعبئة بيان العمل من البنود.
+  List<Map<String, String>> _projectItems = <Map<String, String>>[];
+
   /// متحكمات حقول الصفوف حسب معرف الصف (تُنشأ كسولًا وتُتخلص عند الخروج).
   final Map<String, Map<String, TextEditingController>> _rowControllers =
       <String, Map<String, TextEditingController>>{};
@@ -402,6 +405,8 @@ class _InterimStatementEditorPageState
     _serialController = TextEditingController(
       text: serial is num ? serial.round().toString() : '1',
     );
+
+    _loadProjectItems();
 
     if (data != null) {
       _docId = widget.session!.id;
@@ -439,6 +444,158 @@ class _InterimStatementEditorPageState
       }
     }
     super.dispose();
+  }
+
+  // ============================================================
+  // بنود المشروع: تعبئة بيان العمل ووحدة السطر من بند مختار
+  // ============================================================
+
+  Future<void> _loadProjectItems() async {
+    try {
+      final List<QueryDocumentSnapshot<Map<String, dynamic>>> docs =
+          await _firestore
+              .collection('items')
+              .where('projectId', isEqualTo: widget.projectId)
+              .get()
+              .then((snapshot) => snapshot.docs);
+
+      final List<Map<String, String>> items = <Map<String, String>>[];
+      for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in docs) {
+        final Map<String, dynamic> data = doc.data();
+        final String name = (data['name'] ?? '').toString().trim();
+        if (name.isEmpty) continue;
+        items.add(<String, String>{
+          'name': name,
+          'unit': (data['unit'] ?? '').toString().trim(),
+          'code': (data['code'] ?? '').toString().trim(),
+        });
+      }
+      items.sort((a, b) {
+        final int? ca = int.tryParse(a['code'] ?? '');
+        final int? cb = int.tryParse(b['code'] ?? '');
+        if (ca != null && cb != null) return ca.compareTo(cb);
+        return (a['name'] ?? '').compareTo(b['name'] ?? '');
+      });
+
+      if (!mounted) return;
+      setState(() => _projectItems = items);
+    } catch (_) {
+      // فشل جلب البنود يبقي الإدخال اليدوي متاحًا كما هو.
+    }
+  }
+
+  Future<void> _pickItemForRow(
+    InterimRowDraft row,
+    Map<String, TextEditingController> controllers,
+  ) async {
+    if (_projectItems.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'لا توجد بنود محملة لهذا المشروع — أدخل بيان العمل يدويًا.',
+            textDirection: TextDirection.rtl,
+          ),
+        ),
+      );
+      return;
+    }
+
+    final Map<String, String>? selected = await _showItemPicker();
+    if (selected == null || !mounted) return;
+    setState(() {
+      row.work = selected['name'] ?? '';
+      row.unit = selected['unit'] ?? '';
+      controllers['work']!.text = row.work;
+      controllers['unit']!.text = row.unit;
+    });
+  }
+
+  /// حوار اختيار البند مع بحث بالاسم أو الرقم.
+  Future<Map<String, String>?> _showItemPicker() async {
+    final TextEditingController search = TextEditingController();
+
+    Future<Map<String, String>?> result = showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: StatefulBuilder(
+          builder: (context, setDialogState) {
+            final String query = search.text.trim().toLowerCase();
+            final List<Map<String, String>> filtered = query.isEmpty
+                ? _projectItems
+                : _projectItems
+                    .where((item) =>
+                        (item['name'] ?? '')
+                            .toLowerCase()
+                            .contains(query) ||
+                        (item['code'] ?? '').contains(query))
+                    .toList(growable: false);
+
+            return AlertDialog(
+              title: const Text('اختر البند من بنود المشروع'),
+              content: SizedBox(
+                width: 460,
+                height: 440,
+                child: Column(
+                  children: <Widget>[
+                    TextField(
+                      controller: search,
+                      onChanged: (_) => setDialogState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'بحث باسم البند أو رقمه',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                        prefixIcon: Icon(Icons.search),
+                      ),
+                    ),
+                    AppSpacing.verticalSm,
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? const Center(
+                              child: Text('لا توجد بنود مطابقة للبحث.'),
+                            )
+                          : ListView.separated(
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, __) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (context, index) {
+                                final Map<String, String> item =
+                                    filtered[index];
+                                final String code = item['code'] ?? '';
+                                final String unit = item['unit'] ?? '';
+                                return ListTile(
+                                  title: Text(item['name'] ?? ''),
+                                  subtitle: Text(
+                                    code.isEmpty
+                                        ? (unit.isEmpty ? 'بند المشروع' : 'الوحدة: $unit')
+                                        : 'رقم: $code'
+                                            '${unit.isEmpty ? '' : ' — الوحدة: $unit'}',
+                                  ),
+                                  trailing: const Icon(Icons.chevron_left),
+                                  onTap: () => Navigator.pop(
+                                      dialogContext, item),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('إلغاء'),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+
+    await result;
+    if (mounted) search.dispose();
+    return result;
   }
 
   /// متحكمات صف واحد — تُنشأ مرة واحدة لكل حقل ويُحفظ نصها في النموذج.
@@ -795,6 +952,12 @@ class _InterimStatementEditorPageState
               ),
             ],
           ),
+          AppSpacing.verticalXs,
+          Text(
+            'استخدم زر «اختيار بند من المشروع» في كل سطر لتعبئة بيان '
+            'العمل ووحدته من بنود المشروع المستوردة.',
+            style: AppTextStyles.small,
+          ),
           AppSpacing.verticalSm,
           for (var rowIndex = 0; rowIndex < section.rows.length; rowIndex++)
             _buildRowEditor(sectionIndex, rowIndex),
@@ -848,6 +1011,20 @@ class _InterimStatementEditorPageState
                   controller: controllers['unit']!,
                   label: 'الوحدة',
                   onChanged: (value) => row.unit = value,
+                ),
+              ),
+              AppSpacing.horizontalSm,
+              SizedBox(
+                width: 34,
+                child: Align(
+                  alignment: Alignment.center,
+                  child: IconButton(
+                    tooltip: 'اختيار بند من المشروع',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.list_alt_outlined,
+                        color: AppColors.info),
+                    onPressed: () => _pickItemForRow(row, controllers),
+                  ),
                 ),
               ),
               AppSpacing.horizontalSm,
