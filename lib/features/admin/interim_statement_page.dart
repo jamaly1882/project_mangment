@@ -9,7 +9,7 @@ import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/costs.dart';
 import '../../core/utils/hijri_date.dart';
 import '../../core/widgets/app_widgets.dart';
-import '../../core/services/firestore_service.dart';
+import '../../firestore_service.dart';
 import 'interim_statement_pdf.dart';
 
 // =============================================================
