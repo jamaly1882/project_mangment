@@ -201,55 +201,69 @@ class _ContractDurationPickerPageState
                   _text(data['unit']).toLowerCase().contains(query);
             }).toList();
 
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                header,
-                AppSpacing.verticalMd,
-                AppTextField(
-                  controller: _searchController,
-                  label: 'البحث عن بند',
-                  hint: 'ابحث باسم البند أو رقمه أو الوحدة',
-                  prefixIcon: Icons.search,
-                  onChanged: (String value) =>
-                      setState(() => _search = value),
-                ),
-                AppSpacing.verticalSm,
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    ChoiceChip(
-                      label: Text('الكل (${allDocs.length})'),
-                      selected: _filter == 'all',
-                      onSelected: (_) => setState(() => _filter = 'all'),
+            // سطح تمرير واحد: الرأس والبحث والمرشحات ثم قائمة البنود،
+            // حتى لا تحجز الأجزاء الثابتة ارتفاعَ الشاشة على الهاتف
+            // (كعند فتح لوحة مفاتيح البحث) فتنكمش القائمة أو تختفي.
+            return Scrollbar(
+              controller: _listScrollController,
+              thumbVisibility: true,
+              trackVisibility: true,
+              thickness: 8,
+              child: CustomScrollView(
+                controller: _listScrollController,
+                slivers: <Widget>[
+                  SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        header,
+                        AppSpacing.verticalMd,
+                        AppTextField(
+                          controller: _searchController,
+                          label: 'البحث عن بند',
+                          hint: 'ابحث باسم البند أو رقمه أو الوحدة',
+                          prefixIcon: Icons.search,
+                          onChanged: (String value) =>
+                              setState(() => _search = value),
+                        ),
+                        AppSpacing.verticalSm,
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: <Widget>[
+                            ChoiceChip(
+                              label: Text('الكل (${allDocs.length})'),
+                              selected: _filter == 'all',
+                              onSelected: (_) => setState(() => _filter = 'all'),
+                            ),
+                            ChoiceChip(
+                              label: Text('بانتظار المدة ($pendingCount)'),
+                              selected: _filter == 'pending',
+                              onSelected: (_) => setState(() => _filter = 'pending'),
+                            ),
+                            ChoiceChip(
+                              label: Text('محددة المدة ($setCount)'),
+                              selected: _filter == 'set',
+                              onSelected: (_) => setState(() => _filter = 'set'),
+                            ),
+                          ],
+                        ),
+                        AppSpacing.verticalMd,
+                      ],
                     ),
-                    ChoiceChip(
-                      label: Text('بانتظار المدة ($pendingCount)'),
-                      selected: _filter == 'pending',
-                      onSelected: (_) => setState(() => _filter = 'pending'),
-                    ),
-                    ChoiceChip(
-                      label: Text('محددة المدة ($setCount)'),
-                      selected: _filter == 'set',
-                      onSelected: (_) => setState(() => _filter = 'set'),
-                    ),
-                  ],
-                ),
-                AppSpacing.verticalMd,
-                Expanded(
-                  child: filtered.isEmpty
-                      ? const AppEmpty(
+                  ),
+                  if (filtered.isEmpty)
+                    const SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.only(top: 24),
+                        child: AppEmpty(
                           icon: Icons.search_off,
                           message: 'لا توجد بنود مطابقة.',
-                        )
-                      : Scrollbar(
-                          controller: _listScrollController,
-                          thumbVisibility: true,
-                          trackVisibility: true,
-                          thickness: 8,
-                          child: ListView.separated(
-                            controller: _listScrollController,
+                        ),
+                      ),
+                    )
+                  else
+                    SliverList.separated(
                             itemCount: filtered.length,
                             separatorBuilder: (_, __) => AppSpacing.verticalSm,
                             itemBuilder: (context, index) {
@@ -287,10 +301,9 @@ class _ContractDurationPickerPageState
                               );
                             },
                           ),
-                        ),
-                ),
-              ],
-            );
+                    ],
+                  ),
+                );
           },
         ),
       ),
