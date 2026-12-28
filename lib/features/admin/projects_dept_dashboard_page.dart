@@ -8,6 +8,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_widgets.dart';
 import 'department_users_page.dart';
 import 'final_statement_page.dart';
+import 'interim_statement_page.dart';
 import 'project_boq_import_page.dart';
 import 'projects_page.dart';
 import 'sectors_page.dart';
@@ -15,13 +16,15 @@ import 'sectors_page.dart';
 /// لوحة مدير إدارة المشاريع.
 ///
 /// الهيكل الجديد: تبقى «القطاعات» كما هي، وتُستبدل بقية الأقسام
-/// (طلبات التجاوز والإحصاءات والأدوات وقوائم المعاينة) بخمس أيقونات:
+/// (طلبات التجاوز والإحصاءات والأدوات وقوائم المعاينة) بست أيقونات:
 ///   • إضافة مشروع: يفتح نموذج إنشاء مشروع جديد مباشرة.
 ///   • إضافة مستخدم: يفتح صفحة مستخدمي الإدارة على نموذج الإنشاء.
 ///   • إضافة بنود المشروع: اختيار المشروع ثم استيراد ملف إكسل بنوده.
 ///   • عرض المشاريع: قائمة مشاريع المحافظة، والضغط على مشروع يعرض بنوده فقط.
 ///   • مستخلص نهائي: اختيار المشروع ثم إظهار ملف المخالصة الختامية
 ///     (جدول البنود والبدلات والمستحق) مع طباعته PDF.
+///   • مستخلص جاري: اختيار المشروع ثم إعداد جداول قياس الأعمال
+///     المنفذة (المقاطع والأبعاد والإجمالي) وطباعتها PDF.
 ///
 /// إن كان الحساب تابعًا لمحافظة (ينشئه مشرف المحافظة) فلا يرى إلا مشاريع
 /// محافظته ومستخدميها؛ وإن كان من المشرف الرئيسي العام يرى الكل.
@@ -266,6 +269,95 @@ class _ProjectsDeptDashboardPageState
     );
   }
 
+  /// اختيار مشروع ثم فتح المستخلص الجاري (جداول قياس الأعمال المنفذة).
+  Future<void> _chooseProjectForInterimStatement(BuildContext context) async {
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> projects;
+    try {
+      projects = await _scope
+          .projectsQuery(FirebaseFirestore.instance.collection('projects'))
+          .get()
+          .then((snapshot) => snapshot.docs);
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تعذر تحميل المشاريع. تحقق من الاتصال والصلاحيات.'),
+        ),
+      );
+      return;
+    }
+
+    if (!context.mounted) return;
+    if (projects.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('لا توجد مشاريع بعد. أضف مشروعًا أولًا.')),
+      );
+      return;
+    }
+
+    final List<QueryDocumentSnapshot<Map<String, dynamic>>> sorted =
+        List<QueryDocumentSnapshot<Map<String, dynamic>>>.from(projects)
+          ..sort((a, b) => (a.data()['name'] ?? '')
+              .toString()
+              .compareTo((b.data()['name'] ?? '').toString()));
+
+    final QueryDocumentSnapshot<Map<String, dynamic>>? selected =
+        await showDialog<QueryDocumentSnapshot<Map<String, dynamic>>>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('اختر المشروع للمستخلص الجاري'),
+          content: SizedBox(
+            width: 460,
+            height: 420,
+            child: ListView.separated(
+              itemCount: sorted.length,
+              separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (context, index) {
+                final doc = sorted[index];
+                final data = doc.data();
+                final name = (data['name'] ?? 'مشروع بدون اسم').toString();
+                final code = (data['code'] ?? '').toString().trim();
+                return ListTile(
+                  title: Text(name),
+                  subtitle: Text(
+                    code.isEmpty
+                        ? 'اضغط لإعداد جداول قياس الأعمال المنفذة'
+                        : 'رقم: $code — اضغط لإعداد جداول قياس الأعمال',
+                  ),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.pop(dialogContext, doc),
+                );
+              },
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (selected == null || !context.mounted) return;
+    final data = selected.data();
+    _push(
+      context,
+      InterimStatementPage(
+        projectId: selected.id,
+        projectName: (data['name'] ?? 'مشروع بدون اسم').toString(),
+        projectCode: (data['code'] ?? '').toString(),
+        governorateName: (data['governorateName'] ?? '')
+            .toString()
+            .trim(),
+      ),
+    );
+  }
+
   Future<void> _logout(BuildContext context) async {
     await FirebaseAuth.instance.signOut();
     if (!context.mounted) return;
@@ -394,6 +486,20 @@ class _ProjectsDeptDashboardPageState
                               '(البنود والبدلات والمستحق) وطباعته PDF',
                           onTap: () =>
                               _chooseProjectForFinalStatement(context),
+                        ),
+                      ),
+                      SizedBox(
+                        width: width,
+                        child: _actionTile(
+                          context,
+                          icon: Icons.square_foot_outlined,
+                          color: AppColors.secondary,
+                          title: 'مستخلص جاري',
+                          subtitle:
+                              'اختر المشروع لإعداد جداول قياس الأعمال '
+                              'المنفذة (الأبعاد والإجمالي) وطباعتها PDF',
+                          onTap: () =>
+                              _chooseProjectForInterimStatement(context),
                         ),
                       ),
                     ];
