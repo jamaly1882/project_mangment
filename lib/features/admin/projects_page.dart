@@ -1086,7 +1086,7 @@ class _ProjectCardState
             ),
           ),
 
-          // في وضع العرض فقط: تلميح لعدد البنود والضغط لعرضها (بلا استيراد).
+          // في وضع العرض فقط: عرض بنود المشروع مباشرة مع إمكانية فتح التفاصيل الكاملة.
           if (widget.viewItemsOnly) ...[
             AppSpacing.verticalSm,
             Row(
@@ -1106,6 +1106,11 @@ class _ProjectCardState
                   ),
                 ),
               ],
+            ),
+            AppSpacing.verticalSm,
+            _ProjectItemsInlineList(
+              projectId: widget.projectId,
+              onOpenAll: widget.onOpenItems,
             ),
           ],
 
@@ -2823,6 +2828,183 @@ class _ProjectFormDialogState
           ),
         ),
       ),
+    );
+  }
+}
+
+/// قائمة مدمجة لبنود المشروع تُعرض مباشرة في وضع «عرض المشاريع».
+class _ProjectItemsInlineList extends StatelessWidget {
+  const _ProjectItemsInlineList({
+    required this.projectId,
+    required this.onOpenAll,
+  });
+
+  final String projectId;
+  final VoidCallback onOpenAll;
+
+  String _formatQty(dynamic value) {
+    final double number = value is num
+        ? value.toDouble()
+        : (double.tryParse(value?.toString() ?? '') ?? 0);
+    if (number == number.roundToDouble()) {
+      return number.toInt().toString();
+    }
+    return number.toStringAsFixed(2);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('items')
+          .where('projectId', isEqualTo: projectId)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                SizedBox(width: 8),
+                Text('جاري تحميل البنود...', style: AppTextStyles.small),
+              ],
+            ),
+          );
+        }
+
+        if (snapshot.hasError) {
+          return Text(
+            'تعذر تحميل البنود',
+            style: AppTextStyles.small.copyWith(color: AppColors.danger),
+          );
+        }
+
+        final docs = List<QueryDocumentSnapshot<Map<String, dynamic>>>.from(
+          snapshot.data?.docs ?? const [],
+        );
+
+        if (docs.isEmpty) {
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceSubtle,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Text(
+              'لا توجد بنود مضافة لهذا المشروع بعد',
+              style: AppTextStyles.small,
+            ),
+          );
+        }
+
+        docs.sort((a, b) {
+          final da = a.data();
+          final db = b.data();
+          final sa = da['serialNumber'] ?? da['code'] ?? '';
+          final sb = db['serialNumber'] ?? db['code'] ?? '';
+          return sa.toString().compareTo(sb.toString());
+        });
+
+        const int maxPreview = 5;
+        final preview = docs.take(maxPreview).toList();
+        final remaining = docs.length - preview.length;
+
+        return Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceSubtle,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.list_alt_outlined,
+                    size: 16,
+                    color: AppColors.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'البنود (${docs.length})',
+                      style: AppTextStyles.small.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              for (final doc in preview) ...[
+                Builder(
+                  builder: (context) {
+                    final item = doc.data();
+                    final String itemName =
+                        (item['name'] ?? 'بند بدون اسم').toString().trim();
+                    final String code =
+                        (item['code'] ?? item['serialNumber'] ?? '')
+                            .toString()
+                            .trim();
+                    final String unit = (item['unit'] ?? '').toString().trim();
+                    final String qty = _formatQty(item['contractQuantity']);
+
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (code.isNotEmpty) ...[
+                            Text(
+                              '$code • ',
+                              style: AppTextStyles.small.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                          ],
+                          Expanded(
+                            child: Text(
+                              itemName.isEmpty ? 'بند بدون اسم' : itemName,
+                              style: AppTextStyles.small.copyWith(
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            unit.isEmpty ? qty : '$qty $unit',
+                            style: AppTextStyles.small,
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ],
+              if (remaining > 0) ...[
+                const SizedBox(height: 4),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: onOpenAll,
+                    icon: const Icon(Icons.open_in_new, size: 16),
+                    label: Text('عرض كل البنود (+$remaining بند إضافي)'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 }
