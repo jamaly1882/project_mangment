@@ -338,10 +338,12 @@ pw.Widget _itemsTable(ArabicPdfFonts fonts, FinalStatementData data) {
       for (var i = 0; i < widths.length; i++)
         pw.FixedColumnWidth(widths[i]),
     ]),
-    repeatHeaders: true,
     children: <pw.TableRow>[
+      // صف الأعمدة يُكرَّر أعلى كل صفحة — علامة repeat على الصف نفسه
+      // (إصدارة pdf 3.11 لا تملك معلمة repeatHeaders على الجدول).
       for (final List<pw.Widget> row in rows)
         pw.TableRow(
+          repeat: identical(row, rows.first),
           decoration: pw.BoxDecoration(
             color: identical(row, rows.first)
                 ? _headerBg
