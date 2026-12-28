@@ -41,7 +41,11 @@ class ProjectWorkspacePage extends StatelessWidget {
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
   }
 
-  /// يفتح ملف Excel للمشروع المختار فقط، دون جدول أسعار مرجعي عام.
+  /// يفتح ملف الكلفة للمشروع المختار فقط، دون جدول أسعار مرجعي عام.
+  ///
+  /// الصفحة تقبل ملف «التكلفة التقديرية والموازنة» بأوراقه (بنود العقد
+  /// والمواد الأولية وغير الأولية والمعدات وأجور السائقين والعمالة
+  /// والمصروفات الأخرى) وملفات أسعار جدول الكميات.
   void _openExcelImport(BuildContext context) {
     _push(
       context,
@@ -133,14 +137,15 @@ class ProjectWorkspacePage extends StatelessWidget {
             ),
             AppSpacing.verticalMd,
 
-            // استيراد ملف Excel خاص بالمشروع المختار فقط.
+            // استيراد ملف الكلفة الخاص بالمشروع المختار فقط.
             _buildTile(
               icon: Icons.price_change_outlined,
               color: AppColors.info,
-              title: 'استيراد التكاليف للمشروع',
+              title: 'استيراد الكلفة',
               subtitle:
-                  'اختر ملف Excel الخاص بهذا المشروع وطابق تكاليف بنوده '
-                  'الموجودة بعد المعاينة.',
+                  'اختر ملف Excel الخاص بهذا المشروع: بنود العقد وتكاليف '
+                  'المواد الأولية وغير الأولية والمعدات وأجور السائقين '
+                  'والعمالة والمصروفات الأخرى، بعد المعاينة.',
               onTap: () => _openExcelImport(context),
               footer: AppOutlinedButton(
                 text: 'إدخال تكاليف لبند محدد',
