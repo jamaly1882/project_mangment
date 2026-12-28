@@ -3,17 +3,28 @@ import 'package:flutter/material.dart';
 import '../../core/services/excel_boq_parser.dart';
 import '../../core/services/media_picker_service.dart';
 import '../../core/services/project_access.dart';
+import '../../core/services/project_cost_breakdown_import.dart';
 import '../../core/services/project_cost_excel_import.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/utils/cost_lines.dart';
 import '../../core/utils/costs.dart';
 import '../../core/widgets/app_widgets.dart';
 
 // =============================================================
-// استيراد أسعار Excel إلى بنود مشروع واحد — مدير التكلفة والإنتاج
+// استيراد الكلفة إلى بنود مشروع واحد — مدير التكلفة والإنتاج
 // =============================================================
 // المشروع ثابت من الصفحة السابقة. الملف يُقرأ محليًا، ثم تُعرض المطابقات
 // قبل أي كتابة. لا يوجد اختيار مشروع آخر ولا جدول أسعار مرجعي مضمّن.
+//
+// وضعان يُكتشفان تلقائيًا من الملف:
+//   • كلفة تفصيلية: ملف «التكلفة التقديرية والموازنة» بأوراقه
+//     (بنود العقد، المواد الأولية وغير الأولية، المعدات، أجور
+//     السائقين، العمالة، المصروفات الأخرى) — يُستورد كل سطر تكلفة
+//     إلى أقسام البنود الستة مع تحديث مجاميع المشروع.
+//   • أسعار فقط: قالب جدول الكميات (اسم البند/السعر/الإجمالي) —
+//     يُحدّث سعر الوحدة والإجمالي دون مس الكميات أو قيمة العقد.
+// =============================================================
 
 class ProjectCostExcelImportPage extends StatefulWidget {
   const ProjectCostExcelImportPage({
@@ -34,17 +45,32 @@ class ProjectCostExcelImportPage extends StatefulWidget {
 
 class _ProjectCostExcelImportPageState
     extends State<ProjectCostExcelImportPage> {
+  // وضع الأسعار فقط.
   BoqParseResult? _parseResult;
   List<ProjectCostExcelMatch> _matches = <ProjectCostExcelMatch>[];
+
+  // وضع الكلفة التفصيلية.
+  CostBreakdownParseResult? _breakdown;
+  List<CostBreakdownMatch> _breakdownMatches = <CostBreakdownMatch>[];
+  final Map<CostLineKind, double> _breakdownTotals =
+      <CostLineKind, double>{};
+
   int _projectItemsCount = 0;
 
   bool _pickingFile = false;
   bool _loadingMatches = false;
   bool _saving = false;
 
-  int get _matchedCount =>
-      _matches.where((match) => match.canImport).length;
-  int get _unmatchedCount => _matches.length - _matchedCount;
+  bool get _breakdownMode => _breakdown != null && _breakdown!.ok;
+
+  int get _matchedCount => _breakdownMode
+      ? _breakdownMatches.where((match) => match.canImport).length
+      : _matches.where((match) => match.canImport).length;
+
+  int get _unmatchedCount =>
+      (_breakdownMode ? _breakdownMatches.length : _matches.length) -
+      _matchedCount;
+
   bool get _busy => _pickingFile || _loadingMatches || _saving;
 
   Future<void> _pickFile() async {
@@ -71,19 +97,30 @@ class _ProjectCostExcelImportPageState
       );
       if (!mounted) return;
 
+      // ملف الكلفة التفصيلية: أوراق الأقسام الستة وبنود العقد.
+      final CostBreakdownParseResult breakdown =
+          CostBreakdownExcelParser.parseSheets(result.rawSheets);
+      if (breakdown.ok) {
+        await _applyBreakdown(result, breakdown);
+        return;
+      }
+
       final BoqParsedSheet? sheet = result.selectedSheet;
       if (!result.ok || sheet == null || sheet.items.isEmpty) {
         setState(() {
           _parseResult = result;
           _matches = <ProjectCostExcelMatch>[];
+          _breakdown = null;
+          _breakdownMatches = <CostBreakdownMatch>[];
           _projectItemsCount = 0;
         });
         AppWidgets.showError(
           context,
           result.errorMessage.isNotEmpty
               ? result.errorMessage
-              : 'لم يُعثر على بنود صالحة. تأكد من وجود أعمدة اسم البند '
-                  'والسعر والإجمالي في القالب الأول.',
+              : 'لم يُعثر على بنود صالحة. تأكد من أن الملف يحتوي على أوراق '
+                  'التكلفة (بنود العقد والمواد والأجور والمعدات) أو قالب '
+                  'جدول الكميات باسم البند والسعر والإجمالي.',
         );
         return;
       }
@@ -96,6 +133,152 @@ class _ProjectCostExcelImportPageState
       if (mounted) setState(() => _pickingFile = false);
     }
   }
+
+  // ============================================================
+  // وضع الكلفة التفصيلية
+  // ============================================================
+
+  Future<void> _applyBreakdown(
+    BoqParseResult result,
+    CostBreakdownParseResult breakdown,
+  ) async {
+    setState(() {
+      _parseResult = result;
+      _breakdown = breakdown;
+      _breakdownMatches = <CostBreakdownMatch>[];
+      _projectItemsCount = 0;
+      _loadingMatches = true;
+    });
+
+    try {
+      // هذا الاستعلام مقيد بمعرّف المشروع المختار فقط.
+      final List<ProjectCostExcelItem> projectItems =
+          await ProjectCostExcelImportService.loadProjectItems(
+        widget.projectId,
+      );
+
+      final List<CostBreakdownMatch> matches =
+          CostBreakdownExcelParser.matchGroups(breakdown.groups, projectItems);
+
+      final Map<CostLineKind, double> totals = <CostLineKind, double>{};
+      for (final CostBreakdownMatch match in matches) {
+        if (!match.canImport) continue;
+        match.group.lines
+            .forEach((CostLineKind kind, List<Map<String, dynamic>> _) {
+          totals[kind] =
+              (totals[kind] ?? 0) + match.group.totalOf(kind);
+        });
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _breakdownMatches = matches;
+        _breakdownTotals
+          ..clear()
+          ..addAll(totals);
+        _projectItemsCount = projectItems.length;
+        _loadingMatches = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loadingMatches = false);
+      AppWidgets.showError(
+        context,
+        'تعذر مطابقة ملف الكلفة مع بنود المشروع:\n$e',
+      );
+    }
+  }
+
+  Future<void> _saveBreakdown() async {
+    if (_matchedCount == 0 || _busy) {
+      AppWidgets.showWarning(
+        context,
+        'لا توجد بنود مطابقة وجاهزة للحفظ.',
+      );
+      return;
+    }
+
+    final double grandTotal = _breakdownTotals.values
+        .fold<double>(0, (double sum, value) => sum + value);
+
+    final bool confirmed = await AppWidgets.showConfirmDialog(
+      context: context,
+      title: 'تأكيد استيراد الكلفة التفصيلية',
+      message: 'سيتم تحديث كلفة ${_matchedCount} بندًا في '
+          '«${widget.projectName}» من ملف التكلفة:\n\n'
+          '• الأقسام الموجودة في الملف (المواد الأولية وغير الأولية '
+          'والمعدات وأجور السائقين والعمالة والمصروفات الأخرى) تُستبدل '
+          'بأسطرها من الملف.\n'
+          '• الأقسام الغائبة عن الملف تبقى كما هي.\n\n'
+          'الإجمالي المستورد: ${ProjectCosts.formatMoney(grandTotal)}\n\n'
+          'لن يتم إنشاء أو حذف بنود، ولن تتغير الكميات أو مدة العقد أو '
+          'قيمة العقد.',
+      confirmText: 'استيراد الكلفة',
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _saving = true);
+    try {
+      final CostBreakdownImportResult result =
+          await CostBreakdownImportService.importMatches(
+        projectId: widget.projectId,
+        matches: _breakdownMatches,
+        fileName: _parseResult?.fileName ?? '',
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _parseResult = null;
+        _breakdown = null;
+        _breakdownMatches = <CostBreakdownMatch>[];
+        _breakdownTotals.clear();
+        _projectItemsCount = 0;
+      });
+
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('نتيجة استيراد الكلفة'),
+            content: SingleChildScrollView(
+              child: Text(
+                <String>[
+                  'تم تحديث كلفة ${result.updatedItems} بندًا من '
+                      '${result.totalProjectItems} بندًا في المشروع '
+                      '(${result.updatedLines} سطر تكلفة).',
+                  if (result.projectTotalsSynced)
+                    'تم تحديث مجاميع تكاليف المشروع من بنوده.'
+                  else
+                    'تم حفظ البنود لكن تعذرت مزامنة مجاميع المشروع.',
+                  if (result.unmatched.isNotEmpty)
+                    'بنود لم تُحفظ (${result.unmatched.length}):\n'
+                        '${result.unmatched.join('\n')}',
+                  'لم يتم إنشاء أو حذف بنود أو تغيير قيمة العقد.',
+                ].join('\n\n'),
+                style: AppTextStyles.body,
+              ),
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('حسنًا'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      AppWidgets.showError(context, 'تعذر حفظ الاستيراد:\n$e');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  // ============================================================
+  // وضع الأسعار فقط
+  // ============================================================
 
   Future<void> _applyResult(BoqParseResult result) async {
     setState(() {
@@ -218,14 +401,14 @@ class _ProjectCostExcelImportPageState
   Widget build(BuildContext context) {
     if (!widget.access.isResolved) {
       return AppScaffold(
-        title: 'استيراد تكاليف المشروع',
+        title: 'استيراد كلفة المشروع',
         showBackButton: true,
         child: const AppLoading(message: 'جاري التحقق من صلاحية المشروع...'),
       );
     }
     if (!widget.access.allows(widget.projectId)) {
       return AppScaffold(
-        title: 'استيراد تكاليف المشروع',
+        title: 'استيراد كلفة المشروع',
         showBackButton: true,
         child: const AppError(
           message: 'هذا المشروع خارج نطاق صلاحيتك أو غير مسند إلى حسابك.',
@@ -237,9 +420,10 @@ class _ProjectCostExcelImportPageState
         ? 'المشروع المختار'
         : widget.projectName;
     final BoqParseResult? parseResult = _parseResult;
+    final bool breakdownMode = _breakdownMode;
 
     return AppScaffold(
-      title: 'استيراد تكاليف المشروع من Excel',
+      title: 'استيراد كلفة المشروع من Excel',
       showBackButton: true,
       child: AppPage(
         scrollable: false,
@@ -248,9 +432,13 @@ class _ProjectCostExcelImportPageState
           children: <Widget>[
             AppPageHeader(
               title: projectName,
-              subtitle:
-                  'اختر ملف Excel الخاص بهذا المشروع فقط. ستطابق الصفوف '
-                  'ببنوده الموجودة، ثم تظهر المعاينة قبل الحفظ.',
+              subtitle: breakdownMode
+                  ? 'ملف الكلفة التفصيلية مقروء — راجع الأقسام '
+                      'والمطابقة ثم احفظ.'
+                  : 'اختر ملف الكلفة الذي يحتوي كل الأقسام (بنود العقد '
+                      'والمواد الأولية وغير الأولية والمعدات وأجور السائقين '
+                      'والعمالة والمصروفات الأخرى) في ورقة واحدة أو عدة '
+                      'أوراق، أو قالب الأسعار. تظهر المعاينة قبل الحفظ.',
               icon: Icons.upload_file_outlined,
             ),
             AppCard(
@@ -258,8 +446,9 @@ class _ProjectCostExcelImportPageState
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   Text(
-                    'القالب المتوقع: م/كود، اسم البند، الوحدة، الكمية، '
-                    'سعر الوحدة، الإجمالي.',
+                    'ملف الكلفة التقديرية: بنود العقد + المواد الأولية '
+                    'وغير الأولية + المعدات + أجور السائقين + العمالة '
+                    '+ المصروفات الأخرى — في ورقة واحدة أو عدة أوراق.',
                     style: AppTextStyles.bodySecondary,
                   ),
                   AppSpacing.verticalSm,
@@ -283,37 +472,18 @@ class _ProjectCostExcelImportPageState
                 ],
               ),
             ),
-            if (parseResult != null && parseResult.sheets.length > 1) ...<Widget>[
-              AppSpacing.verticalSm,
-              DropdownButtonFormField<int>(
-                initialValue: parseResult.selectedSheetIndex,
-                decoration: const InputDecoration(
-                  labelText: 'ورقة Excel',
-                  border: OutlineInputBorder(),
-                ),
-                items: <DropdownMenuItem<int>>[
-                  for (int i = 0; i < parseResult.sheets.length; i++)
-                    DropdownMenuItem<int>(
-                      value: i,
-                      child: Text(parseResult.sheets[i].sheetName),
-                    ),
-                ],
-                onChanged: _busy
-                    ? null
-                    : (int? index) {
-                        if (index != null) {
-                          _applyResult(parseResult.selectSheet(index));
-                        }
-                      },
-              ),
-            ],
             AppSpacing.verticalMd,
             if (_loadingMatches)
-              const AppLoading(message: 'جاري مطابقة الصفوف مع بنود المشروع...')
+              const AppLoading(
+                  message: 'جاري مطابقة الملف مع بنود المشروع...')
             else if (parseResult == null)
               const AppEmpty(
                 icon: Icons.table_view_outlined,
                 message: 'اختر ملف Excel لعرض المعاينة. لن يتم أي حفظ قبل تأكيدك.',
+              )
+            else if (breakdownMode)
+              Expanded(
+                child: _buildBreakdownPreview(),
               )
             else if (_matches.isEmpty)
               const AppEmpty(
@@ -364,6 +534,121 @@ class _ProjectCostExcelImportPageState
     );
   }
 
+  // ============================================================
+  // معاينة الكلفة التفصيلية
+  // ============================================================
+
+  Widget _buildBreakdownPreview() {
+    final CostBreakdownParseResult breakdown = _breakdown!;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        // ملخص الأقسام.
+        AppCard(
+          color: AppColors.info.withValues(alpha: 0.06),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                'بنود الملف: ${breakdown.groups.length}  |  '
+                'أسطر التكلفة: ${breakdown.lineCount}  |  '
+                'بنود المشروع: $_projectItemsCount  |  '
+                'جاهزة للحفظ: $_matchedCount  |  '
+                'غير المطابقة: $_unmatchedCount',
+                style: AppTextStyles.body,
+              ),
+              if (breakdown.warnings.isNotEmpty) ...<Widget>[
+                AppSpacing.verticalXs,
+                Text(
+                  breakdown.warnings.join('\n'),
+                  style: AppTextStyles.small.copyWith(
+                    color: AppColors.warning,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        AppSpacing.verticalSm,
+        // مجاميع الأقسام الستة.
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text('مجاميع الأقسام المستوردة', style: AppTextStyles.sectionTitle),
+              AppSpacing.verticalSm,
+              for (final CostLineSchema schema in CostLineSchema.ordered)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    children: <Widget>[
+                      Icon(
+                        breakdown.foundCategories.contains(schema.kind)
+                            ? Icons.check_circle
+                            : Icons.remove_circle_outline,
+                        size: 18,
+                        color: breakdown.foundCategories.contains(schema.kind)
+                            ? AppColors.success
+                            : AppColors.textLight,
+                      ),
+                      AppSpacing.horizontalSm,
+                      Expanded(
+                        child: Text(
+                          schema.title,
+                          style: AppTextStyles.bodySecondary,
+                        ),
+                      ),
+                      Text(
+                        ProjectCosts.formatMoney(
+                          _breakdownTotals[schema.kind] ?? 0,
+                        ),
+                        style: AppTextStyles.body.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: schema.categoryColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        AppSpacing.verticalSm,
+        Expanded(
+          child: _breakdownMatches.isEmpty
+              ? const AppEmpty(
+                  icon: Icons.search_off_outlined,
+                  message: 'لا توجد بنود تكلفة مقروءة في الملف.',
+                )
+              : ListView.separated(
+                  itemCount: _breakdownMatches.length,
+                  separatorBuilder: (_, __) => AppSpacing.verticalSm,
+                  itemBuilder: (context, index) =>
+                      _buildBreakdownMatchCard(_breakdownMatches[index]),
+                ),
+        ),
+        AppSpacing.verticalMd,
+        AppButton(
+          label: _matchedCount == 0
+              ? 'لا توجد بنود جاهزة للحفظ'
+              : 'استيراد كلفة $_matchedCount بندًا',
+          icon: Icons.save_outlined,
+          expanded: true,
+          loading: _saving,
+          onPressed: _matchedCount == 0 || _busy ? null : _saveBreakdown,
+        ),
+        AppSpacing.verticalSm,
+        Text(
+          'الحفظ يستبدل أقسام الملف في البنود المطابقة فقط، ولا ينشئ أو '
+          'يحذف بنودًا ولا يغيّر الكميات أو قيمة العقد.',
+          style: AppTextStyles.small,
+          textAlign: TextAlign.center,
+        ),
+      ],
+    );
+  }
+
   Widget _buildMatchCard(ProjectCostExcelMatch match) {
     final BoqExcelItem row = match.row;
     final ProjectCostExcelItem? item = match.item;
@@ -402,6 +687,87 @@ class _ProjectCostExcelImportPageState
               'الإجمالي: ${ProjectCosts.formatMoney(row.totalPrice)}',
             ].join('  |  '),
             style: AppTextStyles.small,
+          ),
+          if (item != null) ...<Widget>[
+            AppSpacing.verticalXs,
+            Text(
+              'البند المطابق: ${item.name.isEmpty ? item.code : item.name}',
+              style: AppTextStyles.bodySecondary,
+            ),
+          ],
+          if (match.error != null) ...<Widget>[
+            AppSpacing.verticalXs,
+            Text(
+              match.error!,
+              style: AppTextStyles.small.copyWith(
+                color: AppColors.danger,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// بطاقة معاينة مجموعة كلفة (بند من الملف) وأسطر أقسامه.
+  Widget _buildBreakdownMatchCard(CostBreakdownMatch match) {
+    final CostBreakdownGroup group = match.group;
+    final ProjectCostExcelItem? item = match.item;
+    final bool valid = match.canImport;
+
+    return AppCard(
+      color: valid ? null : AppColors.warning.withValues(alpha: 0.06),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Icon(
+                valid ? Icons.check_circle_outline : Icons.warning_amber_outlined,
+                color: valid ? AppColors.success : AppColors.warning,
+              ),
+              AppSpacing.horizontalSm,
+              Expanded(
+                child: Text(
+                  group.itemName.trim().isEmpty
+                      ? 'بند رقم ${group.serial}'
+                      : group.itemName,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.cardTitle,
+                ),
+              ),
+              AppSpacing.horizontalSm,
+              Text(
+                ProjectCosts.formatMoney(group.grandTotal),
+                style: AppTextStyles.body.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.primary,
+                ),
+              ),
+            ],
+          ),
+          AppSpacing.verticalXs,
+          Text(
+            'رقم البند في الملف: ${group.serial}',
+            style: AppTextStyles.small,
+          ),
+          AppSpacing.verticalXs,
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: <Widget>[
+              for (final CostLineSchema schema in CostLineSchema.ordered)
+                if (group.lines[schema.kind]?.isNotEmpty ?? false)
+                  Text(
+                    '${schema.title}: ${group.lines[schema.kind]!.length} '
+                    '(${ProjectCosts.formatMoney(group.totalOf(schema.kind))})',
+                    style: AppTextStyles.small.copyWith(
+                      color: schema.categoryColor,
+                    ),
+                  ),
+            ],
           ),
           if (item != null) ...<Widget>[
             AppSpacing.verticalXs,
