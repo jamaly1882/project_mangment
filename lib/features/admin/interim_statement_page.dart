@@ -228,6 +228,9 @@ class _InterimStatementPageState extends State<InterimStatementPage> {
       title: 'مستخلص جاري',
       showBackButton: true,
       child: AppPage(
+        // false: القائمة تستخدم Expanded داخل ارتفاع محدود — التمرير
+        // الافتراضي هنا يكسر التخطيط فتظهر الصفحة فارغة.
+        scrollable: false,
         child: _loading
             ? const AppLoading(message: 'جاري تحميل المستخلصات...')
             : Column(
@@ -615,15 +618,14 @@ class _InterimStatementEditorPageState
 
   @override
   Widget build(BuildContext context) {
-    final double grandTotal = _sections.fold(
-      0,
-      (sum, section) => sum + section.sectionTotal,
-    );
-
     return AppScaffold(
       title: 'تحرير المستخلص الجاري',
       showBackButton: true,
+      // الحفظ والطباعة والمجموع في شريط سفلي ثابت ظاهر دائمًا.
+      bottomBar: _buildEditorBottomBar(),
       child: AppPage(
+        // false: قائمة المقاطع تستخدم Expanded داخل ارتفاع محدود.
+        scrollable: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
@@ -692,31 +694,59 @@ class _InterimStatementEditorPageState
               expanded: true,
               onPressed: _addSection,
             ),
-            AppSpacing.verticalSm,
-            AppCard(
-              color: AppColors.info.withValues(alpha: 0.06),
-              child: Text(
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// الشريط السفلي الثابت: المجموع الكلي + حفظ + عرض وطباعة PDF.
+  Widget _buildEditorBottomBar() {
+    final double grandTotal = _sections.fold(
+      0,
+      (sum, section) => sum + section.sectionTotal,
+    );
+
+    return Material(
+      color: AppColors.surface,
+      elevation: 10,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(
                 'عدد المقاطع: ${_sections.length}  |  '
                 'إجمالي القياس: ${ProjectCosts.formatMoney(grandTotal)}',
-                style: AppTextStyles.body,
+                style: AppTextStyles.small,
+                textAlign: TextAlign.center,
               ),
-            ),
-            AppSpacing.verticalSm,
-            AppButton(
-              label: _saving ? 'جارٍ الحفظ...' : 'حفظ المستخلص',
-              icon: Icons.save_outlined,
-              expanded: true,
-              loading: _saving,
-              onPressed: _save,
-            ),
-            AppSpacing.verticalSm,
-            AppButton(
-              label: 'عرض الملف وطباعته (PDF)',
-              icon: Icons.picture_as_pdf_outlined,
-              expanded: true,
-              onPressed: _openPdfPreview,
-            ),
-          ],
+              AppSpacing.verticalSm,
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: AppButton(
+                      label: _saving ? 'جارٍ الحفظ...' : 'حفظ المستخلص',
+                      icon: Icons.save_outlined,
+                      loading: _saving,
+                      onPressed: _save,
+                    ),
+                  ),
+                  AppSpacing.horizontalSm,
+                  Expanded(
+                    child: AppButton(
+                      label: 'عرض وطباعة (PDF)',
+                      icon: Icons.picture_as_pdf_outlined,
+                      onPressed: _openPdfPreview,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
